@@ -1,0 +1,290 @@
+package server
+
+import (
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"mime"
+	"net"
+	"net/http"
+	"net/url"
+	"path"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/HeGuanhao/desk-tycoon/internal/game"
+)
+
+// Server owns the room directory. Room locks are never held while writing to
+// a slow client. Waiters listen to the room's change channel instead of polling.
+type Server struct {
+	mu       sync.Mutex
+	rooms    map[string]*room
+	links    func() []string
+	static   http.Handler
+	dir      string
+	reserved map[string]bool
+}
+
+func New(web fs.FS, links func() []string) *Server {
+	return &Server{rooms: make(map[string]*room), links: links, static: http.FileServer(http.FS(web))}
+}
+
+func (s *Server) Run(ctx context.Context) {
+	timer := time.NewTicker(200 * time.Millisecond)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-timer.C:
+			s.tick(now)
+		}
+	}
+}
+
+func (s *Server) tick(now time.Time) {
+	s.mu.Lock()
+	all := make([]*room, 0, len(s.rooms))
+	for _, r := range s.rooms {
+		all = append(all, r)
+	}
+	s.mu.Unlock()
+	for _, r := range all {
+		r.mu.Lock()
+		r.update(now)
+		expired := r.expired
+		r.mu.Unlock()
+		if expired {
+			s.mu.Lock()
+			if s.rooms[r.code] == r {
+				delete(s.rooms, r.code)
+			}
+			s.mu.Unlock()
+		}
+	}
+}
+
+func (s *Server) create(a request, now time.Time) (*room, error) {
+	if !settings(a.Limit, a.Rounds) {
+		return nil, errors.New("人数应为 2 至 4，请选择有效的经营周期")
+	}
+	r := &room{limit: a.Limit, rounds: a.Rounds, updated: make(chan struct{}), rules: game.DefaultRules()}
+	if a.Rules != nil {
+		r.rules = *a.Rules
+	}
+	if _, err := r.enter(a.Name, now); err != nil {
+		return nil, err
+	}
+	if a.Quick {
+		r.start(now)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.rooms) >= maxRooms {
+		return nil, errors.New("服务繁忙，请稍后重试")
+	}
+	for {
+		r.code = newCode()
+		if s.rooms[r.code] == nil && !s.reserved[r.code] {
+			break
+		}
+	}
+	if s.dir != "" {
+		r.file = filepath.Join(s.dir, r.code+fileExt)
+		r.persist()
+	}
+	s.rooms[r.code] = r
+	return r, nil
+}
+
+func (s *Server) find(code string) *room {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.rooms[code]
+}
+
+func encode(v any) []byte {
+	b, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+func send(w http.ResponseWriter, req *http.Request, status int, b []byte) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Add("Vary", "Accept-Encoding")
+	if len(b) > 2048 && strings.Contains(req.Header.Get("Accept-Encoding"), "gzip") {
+		w.Header().Set("Content-Encoding", "gzip")
+		w.WriteHeader(status)
+		gz, _ := gzip.NewWriterLevel(w, gzip.BestSpeed)
+		_, _ = gz.Write(b)
+		_ = gz.Close()
+		return
+	}
+	w.WriteHeader(status)
+	_, _ = w.Write(b)
+}
+
+func fail(w http.ResponseWriter, req *http.Request, status int, msg string) {
+	send(w, req, status, encode(map[string]string{"error": msg}))
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	h := w.Header()
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("X-Frame-Options", "DENY")
+	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'")
+	route := req.URL.Path
+	if !strings.HasPrefix(route, "/api/") {
+		if req.Method != http.MethodGet && req.Method != http.MethodHead {
+			http.Error(w, "Method not allowed", 405)
+			return
+		}
+		switch path.Ext(route) {
+		case ".js":
+			h.Set("Content-Type", "text/javascript; charset=utf-8")
+		case ".css":
+			h.Set("Content-Type", "text/css; charset=utf-8")
+		case ".svg":
+			h.Set("Content-Type", "image/svg+xml")
+		case ".html":
+		default:
+			if route != "/" {
+				http.NotFound(w, req)
+				return
+			}
+		}
+		h.Set("Cache-Control", "no-cache")
+		s.static.ServeHTTP(w, req)
+		return
+	}
+	if (route == "/api/config" || route == "/api/links") && req.Method == http.MethodGet {
+		links := []string{}
+		// Clients that reached us via LAN already have a working origin.
+		// Do not disclose the host's other interfaces to those clients.
+		if host, _, _ := net.SplitHostPort(req.RemoteAddr); net.ParseIP(host).IsLoopback() && s.links != nil {
+			if discovered := s.links(); discovered != nil {
+				links = discovered
+			}
+		}
+		if route == "/api/links" {
+			send(w, req, 200, encode(links))
+		} else {
+			send(w, req, 200, encode(map[string]any{"catalog": game.Catalog(), "links": links}))
+		}
+		return
+	}
+	if req.Method != http.MethodPost {
+		fail(w, req, 405, "需要 POST 请求")
+		return
+	}
+	if origin := req.Header.Get("Origin"); origin != "" {
+		u, err := url.Parse(origin)
+		if err != nil || !strings.EqualFold(u.Host, req.Host) || (u.Scheme != "http" && u.Scheme != "https") {
+			fail(w, req, 403, "仅接受同源操作")
+			return
+		}
+	}
+	mt, _, _ := mime.ParseMediaType(req.Header.Get("Content-Type"))
+	if mt != "application/json" {
+		fail(w, req, 415, "请使用 JSON 格式")
+		return
+	}
+	var a request
+	dec := json.NewDecoder(http.MaxBytesReader(w, req.Body, 4096))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&a); err != nil || dec.Decode(new(any)) != io.EOF {
+		fail(w, req, 400, "请求内容无效")
+		return
+	}
+	now := time.Now()
+	if route == "/api/create" {
+		r, err := s.create(a, now)
+		if err != nil {
+			fail(w, req, 400, err.Error())
+			return
+		}
+		r.mu.Lock()
+		b := encode(r.view(0, now, true))
+		r.mu.Unlock()
+		send(w, req, 200, b)
+		return
+	}
+	if route != "/api/join" && route != "/api/watch" && route != "/api/action" {
+		fail(w, req, 404, "未找到接口")
+		return
+	}
+	r := s.find(a.Code)
+	if r == nil {
+		fail(w, req, 404, "未找到协作，请确认编号与服务器地址")
+		return
+	}
+	r.mu.Lock()
+	if route == "/api/join" {
+		id, err := r.enter(a.Name, now)
+		if err != nil {
+			r.mu.Unlock()
+			fail(w, req, 409, err.Error())
+			return
+		}
+		b := encode(r.view(id, now, true))
+		r.mu.Unlock()
+		send(w, req, 200, b)
+		return
+	}
+	id := r.lookup(a.Token)
+	if id < 0 {
+		r.mu.Unlock()
+		fail(w, req, 401, errSession.Error())
+		return
+	}
+	r.touch(id, now)
+	if route == "/api/watch" && r.version == a.Version {
+		signal := r.updated
+		r.mu.Unlock()
+		timeout := time.NewTimer(watchPeriod)
+		defer timeout.Stop()
+		select {
+		case <-req.Context().Done():
+			return
+		case <-timeout.C:
+			w.WriteHeader(http.StatusNoContent)
+			return
+		case <-signal:
+		}
+		r.mu.Lock()
+		id = r.lookup(a.Token)
+		if id < 0 {
+			r.mu.Unlock()
+			fail(w, req, 401, errSession.Error())
+			return
+		}
+		now = time.Now()
+		r.touch(id, now)
+	}
+	if route == "/api/action" {
+		if err := r.apply(id, a, now); err != nil {
+			r.mu.Unlock()
+			fail(w, req, 409, err.Error())
+			return
+		}
+		if a.Type == "leave" {
+			r.mu.Unlock()
+			send(w, req, 200, []byte(`{"left":true}`))
+			return
+		}
+		// Returning to the lobby may compact the list of seats.
+		id = r.lookup(a.Token)
+	}
+	b := encode(r.view(id, now, false))
+	r.mu.Unlock()
+	send(w, req, 200, b)
+}

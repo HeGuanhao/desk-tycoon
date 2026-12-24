@@ -1,0 +1,279 @@
+import { xy, round, plane, rect, box, shade, trees, lamp, bench, sign } from './town.js'
+import { lot } from './architecture.js'
+import { facilities } from './facilities.js'
+import { road, turns, large, streets, sites, marks, symbolName } from './plan-data.js'
+import { team } from './people.js'
+
+const badgeColors = {
+  pay: '#388b73',
+  chance: '#9170b5',
+  lottery: '#ce7569',
+  shop: '#477d9f',
+  turn: '#cf893c',
+  hospital: '#cc6867',
+  jail: '#647586',
+  gift: '#daa043',
+  pit: '#c86e41',
+  meeting: '#587294',
+}
+export function streetIcon(type, x = 0, y = 0, scale = 1) {
+  type = { pit: 'pit', cash: 'pay', ticket: 'lottery', audit: 'jail' }[type] || type
+  const color = badgeColors[type]
+  const glyph = {
+    pit: '<path d="M-14 14 -5-16H5l9 30Z" fill="#fcf5d3"/><path d="M-10 0H10L12 6H-12Z" fill="#cf7955"/><path d="M-16 14h32" stroke="white" stroke-width="3"/>',
+    meeting:
+      '<rect x="-13" y="-12" width="26" height="25" rx="3" fill="white"/><path d="M-8-15V-7M8-15V-7M-13-4H13M-6 3l5 4 8-8" fill="none" stroke="#587294" stroke-width="3"/>',
+    chance:
+      '<text font-family="Arial" text-anchor="middle" y="14" font-size="39" font-weight="bold" fill="white">?</text>',
+    lottery:
+      '<g transform="rotate(-18)"><path d="M-18-11H18V-5Q10 0 18 5V11H-18V5Q-10 0-18-5Z" fill="#fff9eb"/><path d="M7-11V11" stroke="#c36853" stroke-width="2.5" stroke-dasharray="4 2"/><path d="M-4-8-2-3 4-3 0 1 1 6-4 4-9 6-8 1-12-3-6-3Z" fill="#d87458"/></g>',
+    shop: '<path d="M-14-2h28v16h-28" fill="#f6fcff"/><path d="M-10 3h8v7h-8zm13 0h7v11H3Z" fill="#477a94"/><path d="M-18-3l4-12h28l4 12q-3 7-9 1-4 6-9 0-4 6-9 0-5 6-9-1" fill="#fdf9ec"/><path d="M-8-15h5l-1 13q-3 6-7 0zm11 0h5l3 13q-4 6-7 0z" fill="#f4b35c"/>',
+    turn: '<path d="M-10 13V-4a10 10 0 0 1 20 0V5M2-2l8 9 8-9" fill="none" stroke="white" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>',
+    pay: '<path d="M-11-13 0 0 11-13M0 0v16M-11 0h22M-11 7h22" stroke="white" stroke-width="4" fill="none" stroke-linecap="round"/>',
+    hospital: '<path d="M0-15v30M-15 0h30" stroke="#fff" stroke-width="10"/>',
+    jail: '<path d="M-9-2v-7a9 9 0 0 1 18 0v7" stroke="#fff" stroke-width="4" fill="none"/><rect x="-14" y="-4" width="28" height="20" rx="3" fill="white"/><path d="M0 2v7" stroke="#59697c" stroke-width="5" stroke-linecap="round"/>',
+  }
+  if (type === 'gift')
+    return `<g transform="translate(${x} ${y}) scale(${scale})">
+    <ellipse cy="14" rx="23" ry="9" fill="#45545144"/>
+    <path d="M-17-9V11L7 17V-4Z" fill="#f4c45b" stroke="#ad742c" stroke-width="1.7"/>
+    <path d="M7-4 20-13V7L7 17Z" fill="#d69633" stroke="#b97729" stroke-width="1.7"/>
+    <path d="M-19-10-6-19 21-14 8-4Z" fill="#ffe49a" stroke="#b97729" stroke-width="1.7"/>
+    <path d="M-5 14V-7L9-16M14 12V-9L-12-15" fill="none" stroke="#c25e46" stroke-width="5"/>
+    <path d="M1-12C-23-16-4-32 1-12 3-33 22-19 1-12" stroke="#cf7054" stroke-width="4" fill="none"/>
+    <path d="M20-31v13m-6-6.5h12M-19-29v8m-4-4h8" stroke="#fff8ce" stroke-width="3.5" stroke-linecap="round"/></g>`
+  return `<g transform="translate(${x} ${y}) scale(${scale})">
+    <circle r="24" cy="3" fill="#48615e44"/><circle cy="-1" r="23" fill="${color}" stroke="#fff" stroke-width="3"/>
+    ${glyph[type] || ''}</g>`
+}
+function streetscape() {
+  const points = turns.map((a) => a.join(',')).join(' ')
+  const path = (size, color, offset) =>
+    plane(
+      `<polygon points="${points}" fill="none" stroke-width="${size}" stroke="${color}" stroke-linejoin="round"/>`,
+      offset,
+    )
+  let out =
+    path(1.12, '#cbd4d1', -4) +
+    path(1.08, '#fafcf9', 0) +
+    path(0.91, '#91a3a6', 0) +
+    path(0.87, '#aebdc0', 2)
+  for (const {
+    pos: [x, y],
+    id,
+    sx,
+    sy,
+    corner,
+    plot: p,
+  } of road) {
+    const owner = p?.owner ?? -1
+    const ink = team[owner]?.ink || '#91a59d'
+    const special = marks[id]
+    const band = p?.big
+    const a = corner ? 0.94 : sx ? 0.99 : 0.86,
+      b = corner ? 0.94 : sy ? 0.99 : 0.86
+    const tile = band
+      ? shade(ink, 0.52)
+      : special && special !== 'gift'
+        ? shade(badgeColors[special] || '#869fa4', 0.58)
+        : '#bcc9cc'
+    out +=
+      `<g data-road="${id}">` +
+      plane(
+        rect(
+          x - a / 2,
+          y - b / 2,
+          a,
+          b,
+          tile,
+          corner ? 0.13 : 0.032,
+          `stroke="${band ? shade(ink, 0.09) : '#e2ebea'}" stroke-width="${band ? 0.04 : 0.025}"`,
+        ),
+        2.5,
+      )
+    if (band) {
+      out += plane(
+        `<circle cx="${x}" cy="${y}" r=".115" stroke="white" stroke-width=".044" fill="${ink}"/>`,
+        4,
+      )
+    } else if (!special) {
+      const angle = sx < 0 ? 180 : sy === 1 ? 90 : sy === -1 ? -90 : 0
+      const symbol =
+        corner || id % 3 === 0
+          ? '<path d="M-.10-.145 .07 0-.10.145" fill="none" stroke="#fafdfd" stroke-width=".08" stroke-linecap="round" stroke-linejoin="round"/>'
+          : rect(-0.12, -0.022, 0.24, 0.044, '#f1f6f5', 0.02)
+      out += plane(`<g transform="translate(${x} ${y}) rotate(${angle})">${symbol}</g>`, 4)
+    }
+    out += '</g>'
+  }
+  return out
+}
+function scenery() {
+  const base = '#e8eee8'
+  let surface = '',
+    out = ''
+  const pad = (x, y, w, h, c = base) => rect(x, y, w, h, c, 0.17, 'stroke="#d8e3df" stroke-width=".026"')
+  surface += pad(6.61, 1.61, 18.78, 3.78) + pad(1.6, 5.61, 10.78, 4.78) + pad(13.65, 6.64, 12.86, 4.73)
+  surface += pad(1.64, 10.06, 2.75, 6.3) + pad(10.63, 12.62, 14.72, 3.74) + pad(5.65, 11.65, 3.74, 5.9)
+  // Secondary paths, kept clear of the numbered road.
+  for (const [x, y, w, h] of [
+    [7.4, 3.32, 16.8, 0.36],
+    [12.11, 1.6, 0.23, 3.8],
+    [14.12, 2.66, 0.21, 2.62],
+    [18.19, 1.6, 0.27, 3.78],
+    [21.91, 2.65, 0.22, 1.72],
+    [3.58, 6.82, 0.29, 9.51],
+    [5.65, 5.64, 0.17, 4],
+    [7.4, 7.45, 5, 0.2],
+    [10.5, 9.86, 0.72, 1.7],
+    [8.52, 13.7, 0.23, 3.55],
+    [12.8, 13.42, 10.71, 0.37],
+    [18.7, 12.74, 0.19, 3.55],
+    [15.56, 8.75, 10.51, 0.25],
+  ]) {
+    surface += rect(x, y, w, h, '#dce4e1', 0.05, 'stroke="#f9fbf8" stroke-width=".04"')
+  }
+  surface += rect(3.94, 6.88, 7.45, 2.62, '#d2e4cc', 0.22)
+  surface += `<path d="M6.21 5.69H10.9Q11.69 5.69 11.54 6.5L11.26 8.76Q11.16 9.55 10.75 9.66H9.2L5.79 8.23Z" fill="#d3e6cf"/>
+    <path d="M4.5 8.04Q5.75 7.2 7.35 7.47T9.36 7Q10.55 5.55 11.86 6.67M7.26 9.65Q7.24 8.64 6.53 7.73T6.45 5.56" fill="none" stroke="#faf4df" stroke-width=".23"/>
+    <path d="M7 6.64Q8 6.02 8.85 6.41T10.15 7.77Q11.77 8.55 10.76 9.2T8.47 8.9Q7.86 8.14 6.86 7.97T7 6.64" fill="#87baba" stroke="#b6cfae" stroke-width=".15"/>
+    <path d="M7 6.72Q8.05 6.14 8.82 6.51T10.12 7.86Q11.61 8.51 10.69 9.12T8.54 8.83Q7.92 8.04 6.91 7.89T7 6.72" fill="#aed8d5"/>
+    <path d="M7.43 7.1h.6m-.19.25h.54m1.14 1.05h.8m-.15.3h.39" stroke="#eaf8f6" stroke-width=".047" stroke-linecap="round"/>`
+  surface += rect(16.39, 6.68, 9.79, 2.59, '#d7e8cf', 0.22)
+  surface += `<path d="M16.28 7.57H18Q18.85 7.59 19.32 8.31T20.63 8.9H22.9Q24.35 8.86 24.93 7.8L25.58 6.69" stroke="#fffbe9" stroke-width=".33" fill="none"/>
+    <path d="M16.28 7.57H18Q18.85 7.59 19.32 8.31T20.63 8.9H22.9Q24.35 8.86 24.93 7.8L25.58 6.69" stroke="#b9caa9" stroke-width=".045" stroke-dasharray=".15 .15" fill="none"/>`
+  // Parking and a small sports court in the negative space between blocks.
+  surface += rect(19.65, 13.06, 3.84, 1.25, '#c9d6d5', 0.08)
+  for (let j = 0; j < 7; j++) surface += rect(19.8 + j * 0.58, 13.18, 0.025, 1.03, 'white')
+  surface +=
+    rect(13.65, 12.86, 3.18, 1.38, '#93c4aa', 0.1) +
+    rect(13.77, 12.96, 2.94, 1.18, 'none', 0, 'stroke="white" stroke-width=".023"')
+  surface +=
+    '<path d="M15.24 12.96V14.14M13.77 13.23H16.71M13.77 13.87H16.71" stroke="white" stroke-width=".024"/>'
+  out += plane(surface)
+  for (const [x, c] of [
+    [19.89, '#e2e7e8'],
+    [20.47, '#90aebe'],
+    [21.63, '#faf8ec'],
+    [22.79, '#7e9b9d'],
+  ]) {
+    out += box(x, 13.23, 0.38, 0.85, 12, c) + box(x + 0.035, 13.41, 0.31, 0.44, 9, '#6d858c', 12, c)
+  }
+  for (let j = 0; j < 9; j++) out += box(8.48, 7.37 + j * 0.107, 0.48, 0.098, 8, '#b69670')
+  out += box(8.45, 7.34, 0.04, 1, 12, '#9c815e', 8) + box(8.99, 7.34, 0.04, 1, 12, '#9c815e', 8)
+  out += trees([
+    [4.28, 7.7, 0.84],
+    [4.46, 8.2, 0.62],
+    [5.01, 7.35, 0.94],
+    [5.54, 8.91, 0.99],
+    [5.12, 8.76, 0.8],
+    [6.1, 8.55, 0.89],
+    [6.8, 6.21, 0.74],
+    [7.19, 6.06, 0.8],
+    [9.7, 6.43, 0.7],
+    [10.16, 6.81, 0.95],
+    [10.85, 7.71, 0.84],
+    [10.52, 7.44, 0.6],
+    [10.78, 10.21, 0.83],
+    [10.38, 9.97, 0.64],
+    [3.93, 9.74, 0.68],
+    [3.29, 11.27, 0.82],
+    [3.18, 11.74, 0.74],
+    [9.58, 4.61, 0.88],
+    [8.93, 4.43, 0.82],
+    [8.25, 4.7, 0.63],
+    [10.66, 4.84, 0.82],
+    [11.31, 4.2, 0.68],
+    [12.82, 4.73, 0.77],
+    [13.42, 4.75, 0.84],
+    [14.88, 2.15, 0.71],
+    [17.83, 4.86, 0.75],
+    [23.64, 3.37, 0.61],
+    [23.29, 3.27, 0.72],
+    [14.12, 9.08, 1],
+    [14.62, 8.99, 0.87],
+    [16.08, 7.08, 0.8],
+    [16.59, 7.04, 0.7],
+    [16.92, 8.42, 0.95],
+    [18.42, 8.6, 0.82],
+    [18.74, 8.73, 0.73],
+    [19.24, 7.12, 0.9],
+    [19.61, 7.37, 1.12],
+    [20, 7.49, 0.77],
+    [21.57, 7.3, 0.72],
+    [22, 7.54, 0.86],
+    [22.36, 7.37, 1.03],
+    [22.67, 7.28, 0.62],
+    [23.5, 8.11, 1.15],
+    [24.86, 8.74, 0.96],
+    [25.39, 8.34, 0.69],
+    [24.64, 10.8, 1],
+    [25.22, 10.57, 0.75],
+    [25.33, 10.25, 0.62],
+    [23.61, 10.73, 0.81],
+    [24.48, 15.82, 0.86],
+    [24.78, 15.29, 0.68],
+    [24.19, 15.43, 0.73],
+    [18.1, 13.16, 0.78],
+    [17.66, 13.33, 0.66],
+    [13.22, 13.55, 0.93],
+    [13.09, 14.1, 0.77],
+    [8.95, 15.35, 0.83],
+    [8.67, 15.86, 0.73],
+    [8.19, 15.07, 0.76],
+    [3.93, 15.49, 0.81],
+    [3.99, 16.05, 0.69],
+    [3.23, 14.99, 0.72],
+  ])
+  for (const [x, y] of [
+    [4.64, 8.52],
+    [7, 8.73],
+    [10.23, 4.21],
+    [11.86, 4.12],
+    [20.52, 7.83],
+    [22.61, 8.24],
+    [16.04, 8.34],
+    [7.44, 15.92],
+  ])
+    out += bench(x, y)
+  for (const [x, y] of [
+    [5.62, 6.02],
+    [8.59, 5.24],
+    [13.76, 5.3],
+    [19.38, 2.81],
+    [12.6, 7.22],
+    [19, 11.31],
+    [23.38, 8.56],
+    [12.85, 12.96],
+    [3.84, 13.41],
+    [10.7, 11.51],
+  ])
+    out += lamp(x, y)
+  return out
+}
+function streetSigns() {
+  return streets
+    .map((s) => {
+      const [x, y] = s.label,
+        [u, v] = xy(x, y, 1)
+      const len = s.lots.length * 33
+      return `<g transform="translate(${u} ${v}) rotate(${s.vertical ? -70.52 : 7.66})">
+      <path d="M-${len}-5v5H-48M48 0H${len}v-5" stroke="#97afa1" stroke-width="1.7" fill="none"/>
+      <text text-anchor="middle" y="6.8" font-size="20.5" letter-spacing="2.3" fill="#3d5e56" stroke="#eef4ee" stroke-width="5.5" paint-order="stroke" font-weight="600">${s.name}</text></g>`
+    })
+    .join('')
+}
+export function graphics(rules) {
+  const pieces = sites.slice().sort((a, b) => xy(a.x, a.y)[1] - xy(b.x, b.y)[1])
+  let out = scenery() + facilities(rules) + streetscape() + pieces.map(lot).join('') + streetSigns()
+  for (const p of large) {
+    const ink = team[p.owner]?.ink || '#657970'
+    out += `<g data-plot="${p.id}">${sign(p.x + 0.04, p.y + 0.76, 1, p.type + (p.level ? ' ' + p.level + '级' : '') + ' · 3格', ink, 18, '#fffffff5', p.type.length === 3 ? 170 : 152)}</g>`
+  }
+  for (const p of road) {
+    const type = marks[p.id]
+    if (type)
+      out += `<g data-road="${p.id}"><title>${symbolName[type]} · 第 ${p.id + 1} 格</title>${streetIcon(type, ...p.screen, 0.93)}</g>`
+  }
+  return out
+}

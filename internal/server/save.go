@@ -1,0 +1,185 @@
+package server
+
+import (
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/HeGuanhao/desk-tycoon/internal/game"
+)
+
+// Only matches in progress are saved. The directory is outside the static
+// website. Chat, raw session tokens, and transient connectivity stay in memory.
+type savedSeat struct {
+	ID   string `json:"id,omitempty"`
+	Auto bool   `json:"auto,omitempty"`
+}
+type savedRoom struct {
+	Format   int             `json:"format"`
+	Code     string          `json:"code"`
+	Revision uint64          `json:"revision"`
+	Waiting  time.Time       `json:"waiting"`
+	PausedAt time.Time       `json:"pausedAt"`
+	Host     int             `json:"host"`
+	Seats    []savedSeat     `json:"seats"`
+	Match    game.Checkpoint `json:"match"`
+}
+
+const fileExt = ".gwroom"
+
+func seatKey(token string) string {
+	if token == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+func (m member) key() string {
+	if m.savedKey != "" {
+		return m.savedKey
+	}
+	return seatKey(m.token)
+}
+
+func (r *room) save() error {
+	if r.file == "" {
+		return nil
+	}
+	if r.expired || r.g == nil || r.g.Phase == "done" {
+		if !r.saved {
+			return nil
+		}
+		err := os.Remove(r.file)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		r.saved = false
+		return nil
+	}
+	data := savedRoom{Format: 1, Code: r.code, Revision: r.version, Host: r.host, Waiting: r.waiting,
+		PausedAt: r.pausedAt, Match: r.g.Checkpoint()}
+	for _, m := range r.members {
+		data.Seats = append(data.Seats, savedSeat{ID: m.key(), Auto: m.Auto})
+	}
+	f, err := os.CreateTemp(filepath.Dir(r.file), ".saving-*")
+	if err != nil {
+		return err
+	}
+	name := f.Name()
+	defer os.Remove(name)
+	err = json.NewEncoder(f).Encode(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if e := f.Close(); err == nil {
+		err = e
+	}
+	if err != nil {
+		return err
+	}
+	if err = os.Rename(name, r.file); err != nil {
+		return err
+	}
+	r.saved = true
+	return nil
+}
+func (r *room) persist() {
+	if err := r.save(); err != nil {
+		if !r.saveFailed {
+			log.Printf("房间 %s 暂未保存：%v", r.code, err)
+		}
+		r.saveFailed = true
+	} else {
+		r.saveFailed = false
+	}
+}
+
+func readRoom(file, code string, now time.Time) (*room, error) {
+	f, err := os.Open(file)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var data savedRoom
+	d := json.NewDecoder(io.LimitReader(f, 4<<20))
+	if err = d.Decode(&data); err != nil {
+		return nil, err
+	}
+	invalid := errors.New("房间存档无效")
+	if d.Decode(new(any)) != io.EOF || data.Format != 1 || data.Code != code || data.Waiting.IsZero() ||
+		data.Host < 0 || data.Host >= len(data.Seats) || data.Revision > 1<<52 {
+		return nil, invalid
+	}
+	g, err := data.Match.Restore(int64(binary.LittleEndian.Uint64(randomBytes(8))))
+	if err != nil {
+		return nil, err
+	}
+	if !settings(len(data.Seats), g.Rounds) || len(g.Players) != len(data.Seats) {
+		return nil, invalid
+	}
+	r := &room{code: code, file: file, saved: true, host: data.Host, limit: len(data.Seats), rounds: g.Rounds, rules: g.Rules,
+		waiting: data.Waiting, pausedAt: data.PausedAt, paused: !data.PausedAt.IsZero(), g: g,
+		version: max(data.Revision+1, uint64(now.UnixMilli())), lastSeen: now, updated: make(chan struct{})}
+	for i, p := range data.Seats {
+		m := member{Name: g.Players[i].Name, Bot: p.ID == "", savedKey: p.ID, Auto: p.Auto, seen: now}
+		if !validText(m.Name, 12) {
+			return nil, invalid
+		}
+		if !m.Bot {
+			if b, err := hex.DecodeString(p.ID); err != nil || len(b) != sha256.Size {
+				return nil, invalid
+			}
+		}
+		r.members = append(r.members, m)
+	}
+	if r.members[r.host].Bot {
+		return nil, invalid
+	}
+	r.schedule(now)
+	return r, nil
+}
+
+// Load must run before the HTTP listener or bot clock starts. Unreadable saves
+// are left untouched and their numbers are reserved against reuse.
+func (s *Server) Load(dir string) (int, error) {
+	if dir == "" {
+		return 0, nil
+	}
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return 0, err
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0, err
+	}
+	s.dir = dir
+	s.reserved = map[string]bool{}
+	now := time.Now()
+	for _, entry := range entries {
+		name := entry.Name()
+		code := strings.TrimSuffix(name, fileExt)
+		if !entry.Type().IsRegular() || code == name || len(code) != 6 || strings.Trim(code, "0123456789") != "" {
+			continue
+		}
+		if len(s.rooms) >= maxRooms {
+			return len(s.rooms), fmt.Errorf("活动房间超过 %d 个", maxRooms)
+		}
+		r, err := readRoom(filepath.Join(dir, name), code, now)
+		if err != nil {
+			log.Printf("跳过存档 %s：%v", name, err)
+			s.reserved[code] = true
+			continue
+		}
+		s.rooms[code] = r
+	}
+	return len(s.rooms), nil
+}

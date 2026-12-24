@@ -1,0 +1,23 @@
+# 本地构建产物
+/bin/
+desk-tycoon-data/
+gongwei-data/
+*.gwroom
+.saving-*
+/dist/
+/desk-tycoon
+/gongwei
+*.exe
+*.test
+*.out
+*.log
+*.zip
+*.tar.gz
+
+# 开发环境
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+/web/_local/

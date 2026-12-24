@@ -1,0 +1,678 @@
+import {
+  S,
+  $,
+  $$,
+  esc,
+  icon,
+  button,
+  game,
+  me,
+  mine,
+  rollable,
+  host,
+  toast,
+  randomName,
+  put,
+  setRules,
+  visibleTabs,
+  settingsLabels,
+  waitLabel,
+  canRemind,
+  indicator,
+  isSmallScreen,
+} from './ui.js'
+import { boot, stored, remember, openRoom, command, refreshInvites } from './client.js'
+import { chrome, formula, status } from './chrome.js'
+import { panel } from './panel.js'
+import { roomLinks, selectLink } from './invite.js'
+import { dialog, dismiss } from './dialogs.js'
+import { drawSheet, selectCell } from './sheets.js'
+import { drawMap, showGuides, resetMap, locate, disposeMap } from './map.js'
+import { setupBook, syncFormat, bookAction, closeMenus, arrow, setZoom, copyText } from './book.js'
+
+let lastSelection = {},
+  scrollPositions = {},
+  restore = null
+const grid = $('#grid')
+const playableTab = (k) => ['ledger', 'map', 'logs', 'stocks'].includes(k)
+const isReady = () => S.cat && !S.pending
+const isInput = (el) => !!el.closest('input,textarea,select,[contenteditable]')
+function toggleSide(show) {
+  if (S.report) return
+  if (isSmallScreen()) S.mobileSide = show ?? !S.mobileSide
+  else S.side = show ?? !S.side
+  $('#workspace').classList.toggle('folded', !S.side)
+  $('#workspace').classList.toggle('mobile-show', S.mobileSide)
+  $('.toggle-side')?.classList.toggle('chosen', isSmallScreen() ? S.mobileSide : S.side)
+}
+function updateClock() {
+  if (!S.room?.game || S.report) return
+  $$('.elapsed').forEach((el) => (el.textContent = waitLabel()))
+  const r = S.room,
+    g = r.game,
+    p = r.members[g.current]
+  const status = $('#wait-status')
+  if (status)
+    status.textContent =
+      g.phase === 'done'
+        ? '本场已结算'
+        : r.paused
+          ? '暂停中'
+          : p.bot || p.auto
+            ? ''
+            : p.name + ' · ' + (g.phase === 'roll' ? '等待掷骰' : '等待确认') + ' ' + waitLabel()
+  const dot = $('#indicate')
+  if (dot) dot.textContent = indicator()
+}
+function renderSide() {
+  const side = $('#side')
+  if (S.report) {
+    side.innerHTML = ''
+    return
+  }
+  const before = side.querySelector('.panel-body')?.scrollTop || 0
+  const focused = document.activeElement
+  const input = focused?.id === 'comment' || focused?.id === 'nickname' || focused?.id === 'roomcode'
+  const start = input ? focused.selectionStart : null
+  side.innerHTML = panel()
+  if (!S.room && S.recover) {
+    $('.start-section').insertAdjacentHTML(
+      'afterbegin',
+      button('recover', icon('cycle', 15) + '返回上次协作 · ' + esc(S.recover.code), 'recover outline'),
+    )
+  }
+  const content = side.querySelector('.panel-body')
+  if (content) content.scrollTop = before
+  if (S.sub === 'comments' || !S.room?.game) {
+    const notes = $('.feed-items')
+    if (notes) notes.scrollTop = notes.scrollHeight
+  }
+  if (input && S.dialog == null) {
+    const el = document.getElementById(focused.id)
+    if (el) {
+      el.focus({ preventScroll: true })
+      el.setSelectionRange(start, start)
+    }
+  }
+  updateClock()
+}
+function pick(i, person) {
+  S.pos = i
+  formula()
+  showGuides()
+  dialog(person == null ? 'property:' + i : 'person:' + person)
+}
+function draw() {
+  if (!S.cat) return
+  if (S.tab === 'map') drawMap(pick)
+  else drawSheet()
+  formula()
+  syncFormat()
+  updateClock()
+}
+function saveTab() {
+  lastSelection[S.tab] = S.selected
+  scrollPositions[S.tab] = [grid.scrollLeft, grid.scrollTop]
+  if (S.tab === 'map') disposeMap()
+}
+function go(tab) {
+  if (!S.cat) return
+  if (tab === 'report' && !S.report) {
+    cover(true)
+    return
+  }
+  if (tab === 'stocks' && !S.rules.stocks) {
+    toast('本房间未启用股票市场')
+    return
+  }
+  if (!visibleTabs().some((t) => t[0] === tab)) return
+  if (S.tab !== tab) saveTab()
+  dismiss()
+  closeMenus()
+  S.tab = tab
+  S.selected =
+    lastSelection[tab] ||
+    { ledger: 'B4', report: 'B4', summary: 'B4', stocks: 'A3', logs: 'D2' }[tab] ||
+    'B4'
+  S.zoom = tab === 'map' ? S.mapZoom : S.sheetZoom
+  if (!S.report) remember('gw.tab', tab)
+  if (isSmallScreen()) S.mobileSide = false
+  chrome()
+  draw()
+  const [x, y] = scrollPositions[tab] || [0, 0]
+  grid.scrollTo(x, y)
+}
+
+// The ordinary report replaces the board DOM, including popovers and hidden
+// controls. No turn state or takeover request is sent to the server.
+function cover(hide) {
+  if (!S.cat || hide === S.report) return
+  $('#toast').hidden = true
+  $('#toast').textContent = ''
+  closeMenus()
+  dismiss()
+  document.activeElement?.blur()
+  if (hide) {
+    saveTab()
+    restore = {
+      tab: S.tab,
+      side: S.side,
+      mobile: S.mobileSide,
+      zoom: S.sheetZoom,
+      undo: S.undo,
+      redo: S.redo,
+      font: S.font,
+      size: S.size,
+      filter: S.filter,
+      grid: S.grid,
+    }
+    S.report = true
+    $('#side').replaceChildren()
+    S.tab = 'report'
+    S.sheetZoom = 100
+    S.filter = 'all'
+    S.grid = true
+    S.undo = []
+    S.redo = []
+    S.font = ''
+    S.size = 11
+    S.mobileSide = false
+    document.body.classList.add('masked')
+    remember('gw.report', '1')
+    go('report')
+  } else {
+    const tab = restore?.tab || stored('gw.tab', 'ledger')
+    S.report = false
+    document.body.classList.remove('masked')
+    remember('gw.report', null)
+    const restoreMobile = restore?.mobile
+    if (restore) {
+      const r = restore
+      Object.assign(S, {
+        side: r.side,
+        mobileSide: r.mobile,
+        sheetZoom: r.zoom,
+        undo: r.undo,
+        redo: r.redo,
+        font: r.font,
+        size: r.size,
+        filter: r.filter,
+        grid: r.grid,
+      })
+      restore = null
+    }
+    go(playableTab(tab) && (tab !== 'stocks' || S.rules.stocks) ? tab : 'ledger')
+    if (isSmallScreen() && restoreMobile) toggleSide(true)
+    renderSide()
+  }
+}
+function showLast() {
+  if (S.tab === 'map' && S.pos != null) locate(S.pos, false)
+  if (S.tab !== 'ledger' || !S.room?.game) return
+  const row = $('[data-pos="' + S.pos + '"]')
+  if (!row) return
+  selectCell('B' + (S.pos + 4))
+  const b = row.getBoundingClientRect(),
+    wrap = grid.getBoundingClientRect()
+  if (b.top < wrap.top + 60 || b.bottom > wrap.bottom)
+    row.scrollIntoView({ block: 'center', inline: 'nearest' })
+  formula()
+  syncFormat()
+}
+function render(what, old) {
+  if (what === 'links') {
+    if (!S.report && S.room && !S.room.game) {
+      renderSide()
+      if (S.dialog === 'share') dialog('share')
+    }
+    return
+  }
+  if (what === 'network') {
+    if (!S.report) {
+      chrome()
+      renderSide()
+      syncFormat()
+    }
+    return
+  }
+  const r = S.room,
+    g = r?.game,
+    prev = old?.game,
+    first = what === 'boot' || !old
+  const newRun = g && (!prev || g.serial < prev.serial || (prev.phase === 'done' && g.phase !== 'done'))
+  const moved = g && g.last && g.serial !== prev?.serial
+  const newTurn =
+    g && (!prev || g.current !== prev.current || g.round !== prev.round || g.phase !== prev.phase)
+  if (!g || g.phase !== 'roll' || !mine() || g.used || newTurn) S.modeTravel = 'walk'
+  if (newRun || (!g && prev)) {
+    S.sub = 'events'
+    S.filter = 'all'
+    S.pos = me()?.pos || 0
+    S.selected = 'B4'
+    S.comment = ''
+  }
+  if (moved) S.pos = g.last.to
+  if (newTurn && mine() && g.phase === 'roll') S.pos = me().pos
+  if (first && !S.report && (stored('gw.report') === '1' || (S.autoHide && document.hidden))) {
+    cover(true)
+    return
+  }
+  if (S.report) return
+  if (first) {
+    const tab = stored('gw.tab', 'ledger')
+    if (playableTab(tab) && (tab !== 'stocks' || S.rules.stocks)) S.tab = tab
+    if (isSmallScreen()) S.mobileSide = true
+  }
+  if (r && !g && !old) toggleSide(true)
+  if (!old || !g || !prev || newRun) {
+    if (
+      newRun ||
+      (prev && !g) ||
+      (old && !g && (old.host !== r.host || r.members.length !== old.members.length))
+    )
+      dismiss()
+    else if (S.dialog === 'rules' && old && !g && !host()) dialog('rules')
+    if (S.tab === 'map') {
+      disposeMap(true)
+      grid.innerHTML = ''
+    }
+    chrome()
+  } else status()
+  if (g?.phase === 'done' && prev?.phase !== 'done') {
+    dismiss()
+    toggleSide(true)
+  }
+  // Keep the panel collapsed when the player deliberately hid it.
+  if (mine() && newTurn && g.phase !== 'roll' && isSmallScreen()) toggleSide(true)
+  const commentOnly =
+    prev && g && old.comments?.length !== r.comments?.length && g.log.length === prev.log.length
+  if (!commentOnly) draw()
+  renderSide()
+  if (moved && g.last.who === r.you && S.tab === 'ledger') showLast()
+  if (newTurn && mine() && S.tab === 'map' && S.mapZoom > 112) locate(me().pos, false)
+  if (S.dialog && newTurn && /^(tool|target|offer|trade|ticket|confirmSell|discardCheck)/.test(S.dialog))
+    dismiss()
+  if (g?.phase === 'done' && prev?.phase !== 'done' && r) dialog('results')
+}
+function reset(reason) {
+  S.modeTravel = 'walk'
+  S.pos = 4
+  S.selected = 'B4'
+  S.comment = ''
+  if (!S.report) {
+    dismiss()
+    closeMenus()
+    S.mobileSide = isSmallScreen()
+    if (S.tab === 'map') {
+      disposeMap(true)
+      grid.innerHTML = ''
+    }
+    chrome()
+    draw()
+    renderSide()
+    if (reason) toast(reason)
+  }
+}
+async function send(type, fields = {}) {
+  dismiss()
+  return command(type, fields)
+}
+async function roll() {
+  if (!rollable() || S.report || S.dialog || S.actionBusy) return
+  const vehicle = S.modeTravel
+  if (vehicle !== 'walk') await send('card', { card: vehicle })
+  else await send('roll')
+}
+function selectTransport(mode) {
+  if (!rollable()) return
+  if (mode !== 'walk' && (game().used || !S.room.hand?.includes(mode))) return
+  S.modeTravel = mode
+  renderSide()
+  if (S.tab === 'map') drawMap(pick)
+}
+async function action(a, node) {
+  if (!isReady() || !a) return
+  const [key, v, x] = a.split(':'),
+    i = Number(v)
+  if (!['prev', 'next', 'closeSearch'].includes(key)) closeMenus()
+  if (key === 'tab') {
+    go(v)
+    return
+  }
+  if (key === 'cover') {
+    cover(true)
+    return
+  }
+  if (key === 'profile' && S.report) {
+    dialog('reportHelp')
+    return
+  }
+  if (bookAction(a, node)) return
+  if (key === 'dismiss') {
+    dismiss()
+    return
+  }
+  if (S.report) {
+    if (key === 'reportHelp') dialog('reportHelp')
+    return
+  }
+  switch (key) {
+    case 'side':
+      toggleSide()
+      break
+    case 'share':
+      if (!S.room) {
+        S.mode = 'join'
+        toggleSide(true)
+        renderSide()
+        $('#roomcode')?.focus()
+      } else {
+        if (!S.room.game) void refreshInvites()
+        dialog('share')
+      }
+      break
+    case 'mode':
+      S.mode = v
+      renderSide()
+      break
+    case 'shuffle':
+      S.name = randomName()
+      renderSide()
+      break
+    case 'limit':
+      S.limit = i
+      renderSide()
+      break
+    case 'rounds':
+      S.rounds = i
+      renderSide()
+      break
+    case 'create':
+    case 'quick':
+    case 'join':
+    case 'recover':
+      dismiss()
+      await openRoom(key)
+      break
+    case 'remind':
+      if (!canRemind(i)) {
+        toast('当前待处理成员已变化')
+        break
+      }
+      await copyText(
+        `${S.room.members[i].name}，协作 ${S.room.code} 轮到你${game().phase === 'roll' ? '掷骰' : '确认操作'}了，已等 ${waitLabel()}。方便时来一下，回合会保留。`,
+      )
+      break
+    case 'copyCode':
+      await copyText(S.room.code)
+      break
+    case 'copyLink': {
+      const text = node.closest('.invite-url')?.querySelector('code')?.textContent || roomLinks()[i]
+      if (!text || S.room?.game) {
+        dialog('share')
+        break
+      }
+      const copied = await copyText(text, '邀请链接已复制')
+      if (!copied && !S.report && !S.room?.game) {
+        if (S.dialog !== 'share') dialog('share')
+        selectLink($$('.invite-url code').find((el) => el.textContent === text))
+      }
+      break
+    }
+    case 'start':
+    case 'back':
+    case 'restart':
+    case 'pause':
+      await send(key)
+      break
+    case 'quit':
+      await send('leave')
+      break
+    case 'doKick':
+      await send('kick', { arg: i })
+      break
+    case 'auto':
+      await send('auto', { arg: i })
+      break
+    case 'post': {
+      const message = S.comment.trim()
+      if (!message) return
+      if (await command('comment', { message })) {
+        S.comment = ''
+        if ($('#comment')) $('#comment').value = ''
+      }
+      break
+    }
+    case 'comments':
+    case 'events':
+      S.sub = key
+      renderSide()
+      break
+    case 'defaults':
+      for (const [k] of settingsLabels) $('#rule-' + k).checked = true
+      break
+    case 'saveRules': {
+      const rules = Object.fromEntries(settingsLabels.map(([k]) => [k, $('#rule-' + k).checked]))
+      if (S.room) {
+        const limit = +$('#new-limit').value,
+          rounds = +$('#new-rounds').value
+        await send('settings', { rules, limit, rounds })
+      } else {
+        S.setup = rules
+        setRules(rules)
+        dismiss()
+        disposeMap()
+        grid.innerHTML = ''
+        chrome()
+        draw()
+        renderSide()
+      }
+      break
+    }
+    case 'savePrefs':
+      S.autoHide = $('#blur-hide').checked
+      S.movement = $('#motion').checked
+      S.shortcut = $('#shortcut').value
+      put('autoHide', S.autoHide ? '1' : '0')
+      put('movement', S.movement ? '1' : '0')
+      put('shortcut', S.shortcut)
+      dismiss()
+      chrome()
+      renderSide()
+      syncFormat()
+      toast('个人设置已保存')
+      break
+    case 'reset':
+      resetMap()
+      break
+    case 'locate':
+    case 'locatePos': {
+      const pos = key === 'locatePos' ? i : game().players[v == null ? S.room?.you || 0 : i].pos
+      S.pos = pos
+      if (S.tab !== 'map') go('map')
+      else {
+        dismiss()
+        formula()
+        showGuides()
+      }
+      if (isSmallScreen()) toggleSide(false)
+      locate(pos)
+      break
+    }
+    case 'stock':
+      S.focusedStock = i
+      go('stocks')
+      break
+    case 'stocks':
+      go('stocks')
+      break
+    case 'order':
+      await send('trade', { arg: i, qty: +x })
+      break
+    case 'travel':
+      selectTransport(v)
+      break
+    case 'roll':
+      await roll()
+      break
+    case 'accept':
+    case 'skip':
+    case 'sell':
+    case 'defend':
+      await send(key, { arg: i || 0 })
+      break
+    case 'buyTicket':
+      await send('ticket', { arg: i })
+      break
+    case 'construct':
+      await send('build', { arg: i })
+      break
+    case 'discard':
+      await send('discard', { card: v })
+      break
+    case 'use':
+      await send('card', { card: v, arg: +x })
+      break
+    default:
+      dialog(a)
+  }
+}
+document.addEventListener('click', (e) => {
+  const node = e.target.closest('[data-a]')
+  if (node) {
+    void action(node.dataset.a, node)
+    return
+  }
+  if (e.target === $('#modal')) {
+    dismiss()
+    return
+  }
+  if (!e.target.closest('#popup,#search')) closeMenus()
+  if (e.target.closest('.invite-url code')) selectLink(e.target.closest('.invite-url code'))
+  const cell = e.target.closest('td[data-cell]')
+  if (cell) {
+    selectCell(cell.dataset.cell)
+    formula()
+    syncFormat()
+    const row = cell.closest('[data-stock]')
+    if (row) {
+      S.focusedStock = +row.dataset.stock
+      draw()
+    }
+  }
+  if (isSmallScreen() && S.mobileSide && e.target.closest('#grid')) toggleSide(false)
+})
+document.addEventListener('dblclick', (e) => {
+  if (e.target.closest('.brand')) {
+    cover(!S.report)
+    return
+  }
+  const row = e.target.closest('[data-pos]')
+  if (row && !S.report) dialog('property:' + row.dataset.pos)
+})
+document.addEventListener('input', (e) => {
+  const el = e.target
+  if (el.id === 'nickname') S.name = el.value
+  if (el.id === 'roomcode') {
+    el.value = el.value.replace(/\D/g, '').slice(0, 6)
+    S.code = el.value
+  }
+  if (el.id === 'comment') S.comment = el.value
+  if (el.closest('.zoom-controls')) setZoom(+el.value)
+})
+document.addEventListener('pointerover', (e) => {
+  if (S.tab === 'map' && e.target.closest('[data-a=roll]'))
+    showGuides(S.modeTravel === 'car' ? 18 : S.modeTravel === 'bike' ? 12 : 6)
+})
+document.addEventListener('pointerout', (e) => {
+  if (S.tab === 'map' && e.target.closest('[data-a=roll]')) showGuides()
+})
+document.addEventListener('keydown', (e) => {
+  if (e.isComposing || !S.cat) return
+  if (e.key === S.shortcut || e.key === 'Escape') {
+    e.preventDefault()
+    if (!e.repeat) {
+      if (e.key === 'Escape' && S.report) {
+        dismiss()
+        closeMenus()
+      } else cover(!S.report)
+    }
+    return
+  }
+  if (S.dialog) {
+    if (e.key === 'Tab') {
+      const focus = $$(
+        '#modal button:not(:disabled),#modal input:not(:disabled),#modal select:not(:disabled)',
+      )
+      if (!focus.length) return
+      if (e.shiftKey && document.activeElement === focus[0]) {
+        e.preventDefault()
+        focus.at(-1).focus()
+      } else if (!e.shiftKey && document.activeElement === focus.at(-1)) {
+        e.preventDefault()
+        focus[0].focus()
+      }
+    }
+    return
+  }
+  if (isInput(e.target)) {
+    if (e.key === 'Enter') {
+      if (e.target.id === 'comment') void action('post')
+      if (e.target.id === 'roomcode') void action('join')
+      if (e.target.id === 'nickname') void action(S.mode === 'join' ? 'join' : 'create')
+    }
+    return
+  }
+  if (e.ctrlKey || e.metaKey) {
+    const k = { z: 'undo', y: 'redo', c: 'copy', b: 'bold', i: 'italic', u: 'underline', f: 'search' }[
+      e.key.toLowerCase()
+    ]
+    if (k && !window.getSelection()?.toString()) {
+      e.preventDefault()
+      void action(k)
+    }
+  } else if (e.key === ' ' && !S.report) {
+    e.preventDefault()
+    if (!e.repeat) void roll()
+  } else if (e.key === '0' && S.tab === 'map') resetMap()
+  else if (e.key.startsWith('Arrow') && S.tab !== 'map') {
+    e.preventDefault()
+    arrow(e.key)
+  }
+})
+function onAway() {
+  if (S.autoHide && S.cat && !S.report) cover(true)
+}
+// Pasting an invitation into a tab already on the lobby changes only the
+// fragment. Keep the current identity and focus the join form in that case.
+window.addEventListener('hashchange', () => {
+  const code = location.hash.match(/^#join=(\d{6})$/)?.[1]
+  if (!code || !S.cat || S.pending) return
+  if (S.room) {
+    if (code !== S.room.code) toast('已有协作进行中，请在新标签页打开邀请')
+    history.replaceState(null, '', location.pathname)
+    return
+  }
+  S.code = code
+  S.mode = 'join'
+  if (S.report) return
+  dismiss()
+  closeMenus()
+  toggleSide(true)
+  renderSide()
+})
+window.addEventListener('blur', onAway)
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) onAway()
+  else updateClock()
+})
+setInterval(() => {
+  if (!document.hidden) updateClock()
+}, 1000)
+setupBook(draw, go)
+boot(render, reset).catch((err) => {
+  console.error(err)
+  grid.innerHTML =
+    '<div class="loading">工作表暂时无法打开。请确认服务已启动。 <button id="retry" class="outline">重新连接</button></div>'
+  $('#retry').onclick = () => location.reload()
+})

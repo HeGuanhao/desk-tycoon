@@ -1,0 +1,114 @@
+package game
+
+import (
+	"errors"
+	"math/rand"
+)
+
+// Checkpoint is only written to the host's private save directory. Public HTTP
+// responses marshal Game directly, so another player's hand is never included.
+type Checkpoint struct {
+	State       *Game      `json:"state"`
+	Hands       [][]string `json:"hands"`
+	Development [4]int     `json:"development"`
+}
+
+// Checkpoint borrows the game until the caller releases the room lock.
+func (g *Game) Checkpoint() Checkpoint {
+	c := Checkpoint{State: g, Development: g.development}
+	for _, p := range g.Players {
+		c.Hands = append(c.Hands, p.Hand)
+	}
+	return c
+}
+
+// Restore keeps already rolled dice and pending decisions exactly as they were.
+// Only future draws need a new random source.
+func (c Checkpoint) Restore(seed int64) (*Game, error) {
+	g := c.State
+	invalid := errors.New("对局存档无效或与当前版本不匹配")
+	if g == nil || len(g.Players) < 2 || len(g.Players) > 4 || len(g.Players) != len(c.Hands) ||
+		g.Current < 0 || g.Current >= len(g.Players) || g.Round < 1 || g.Round > g.Rounds ||
+		g.Hot < 0 || g.Hot >= len(Districts) || g.Cost < 0 || g.Players[g.Current].Out {
+		return nil, invalid
+	}
+	validPlayer := func(i int) bool { return i >= 0 && i < len(g.Players) }
+	validPos := func(i int) bool { return i >= 0 && i < Jail+5 }
+	for i, h := range g.History {
+		if len(h) < 2 || g.Prices[i] < 1 || len(h) > len(History[i])+g.Rounds {
+			return nil, invalid
+		}
+	}
+	g.Ranking = nil
+	for i := range g.Players {
+		p := &g.Players[i]
+		if !validPos(p.Pos) || len(c.Hands[i]) > HandLimit || p.Cash < 0 ||
+			p.Wait < 0 || p.Wait > 2 || p.ReturnLeft < 0 || p.ReturnLeft > 5 ||
+			(p.Pos >= Loop) != (p.ReturnLeft > 0) || (p.Wait > 0 && p.Pos < Loop) {
+			return nil, invalid
+		}
+		for _, card := range c.Hands[i] {
+			if _, ok := Tools[card]; !ok {
+				return nil, invalid
+			}
+		}
+		p.Hand = c.Hands[i]
+		g.Ranking = append(g.Ranking, i)
+	}
+	for i, b := range g.Plots {
+		s := Sites[i]
+		if b.Owner < -1 || b.Owner >= len(g.Players) || b.Level < 0 || b.Level > s.Limit() ||
+			(b.Owner >= 0 && (!s.Land() || g.Players[b.Owner].Out)) || (b.Level > 0 && b.Owner < 0) {
+			return nil, invalid
+		}
+	}
+	if m := g.Last; m != nil {
+		if !validPos(m.From) || !validPos(m.To) || !validPlayer(m.Who) || m.Serial != g.Serial {
+			return nil, invalid
+		}
+		for _, n := range m.Path {
+			if !validPos(n) {
+				return nil, invalid
+			}
+		}
+	}
+	for _, l := range g.Log {
+		if l.Who != -1 && !validPlayer(l.Who) {
+			return nil, invalid
+		}
+	}
+	for _, card := range g.Offered {
+		if _, ok := Tools[card]; !ok {
+			return nil, invalid
+		}
+	}
+	p := g.Players[g.Current]
+	switch g.Phase {
+	case "roll":
+		if p.Wait != 0 {
+			return nil, invalid
+		}
+	case "release":
+		if p.Wait == 0 {
+			return nil, invalid
+		}
+	case "buy", "upgrade":
+		if p.Pos >= Loop || !Sites[p.Pos].Land() {
+			return nil, invalid
+		}
+		a := Sites[p.Pos].Anchor
+		if (g.Phase == "buy" && g.Plots[a].Owner >= 0) || (g.Phase == "upgrade" && !g.canUpgrade(a)) {
+			return nil, invalid
+		}
+	case "lottery", "shop", "supply":
+		if p.Pos >= Loop || g.site(p.Pos).Kind != g.Phase {
+			return nil, invalid
+		}
+	default:
+		return nil, invalid
+	}
+	g.rng = rand.New(rand.NewSource(seed))
+	g.development = c.Development
+	g.revalue()
+	return g, nil
+}
