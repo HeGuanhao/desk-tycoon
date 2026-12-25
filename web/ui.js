@@ -40,6 +40,7 @@ export const tabs = [
   ['stocks', '证券行情', 'chart'],
   ['logs', '经营流水', 'list'],
   ['report', '费用明细', 'file'],
+  ['assets', '我的资产', 'wallet'],
 ]
 export const button = (action, label, cls = '', attrs = '') =>
   `<button type="button" class="${cls}" data-a="${action}" ${attrs}>${label}</button>`
@@ -151,10 +152,15 @@ export const at = (site, p) =>
       : site.price
         ? '待开发'
         : kindName[site.kind]
+export function roadNote(hazard, g) {
+  if (hazard !== 'bag') return roadNotes[hazard]
+  const next = Math.ceil(g.round / 5) * 5 + 1
+  return '礼盒 · ' + roadNotes.bag + (next <= g.rounds ? ' · 第 ' + next + ' 期刷新' : ' · 本局最后一批')
+}
 export const instructions = (i) => {
   const site = S.cat.sites[i],
     b = game().plots[i]
-  return b.hazard ? roadNotes[b.hazard] : b.meeting ? '下一名路过的对手必须在此停下' : site.note
+  return b.hazard ? roadNote(b.hazard, game()) : b.meeting ? '下一名路过的对手必须在此停下' : site.note
 }
 export function badge(p, i) {
   return `<span class="initial" style="--ink:${colors[i]}" title="${esc(p.name)}">${nameMark(p.name)}</span>`

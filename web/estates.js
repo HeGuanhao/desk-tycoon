@@ -10,34 +10,38 @@ const mirror = [-1, 1]
 const topColor = (c) => mix(c, white, 0.12)
 // Two-tone sky reflected in the panes, with a narrow diagonal highlight.
 function pane(b, x, y, z, w, h) {
-  b.box(x, y, z, w, h, 0.009, glass)
-  const f = z + 0.0051
-  const a = x - w * 0.5,
-    d = x + w * 0.5,
-    base = y - h * 0.5,
-    top = y + h * 0.5
-  b.face(
-    [
-      [a, y + 0.1 * h, f],
-      [d, y + 0.277 * h, f],
-      [d, top, f],
-      [a, top, f],
-    ],
-    '#89b7cc',
-  )
-  b.face(
-    [
-      [a + 0.16 * w, base, f + 0.0007],
-      [a + 0.242 * w, base, f + 0.0007],
-      [a + 0.566 * w, top, f + 0.0007],
-      [a + 0.484 * w, top, f + 0.0007],
-    ],
-    '#a9d0d9',
-  )
+  const cool = Math.abs(Math.floor(x * 11 + y * 29 + z * 17)) % 4 === 0
+  b.lit(cool ? 2 : 1, () => {
+    b.box(x, y, z, w, h, 0.009, glass)
+    const f = z + 0.0051
+    const a = x - w * 0.5,
+      d = x + w * 0.5,
+      base = y - h * 0.5,
+      top = y + h * 0.5
+    b.face(
+      [
+        [a, y + 0.1 * h, f],
+        [d, y + 0.277 * h, f],
+        [d, top, f],
+        [a, top, f],
+      ],
+      '#89b7cc',
+    )
+    b.face(
+      [
+        [a + 0.16 * w, base, f + 0.0007],
+        [a + 0.242 * w, base, f + 0.0007],
+        [a + 0.566 * w, top, f + 0.0007],
+        [a + 0.484 * w, top, f + 0.0007],
+      ],
+      '#a9d0d9',
+    )
+  })
 }
 function sconce(b, x, y, z) {
   b.box(x, y, z, 0.032, 0.115, 0.024, graphite, 0.007)
-  b.drum(x, y, z + 0.019, 0.023, 0.068, '#ffe5a3', 8)
+  b.lit(3, () => b.drum(x, y, z + 0.019, 0.023, 0.068, '#ffe5a3', 8))
+  b.glow(x, y, z + 0.052, 0.405)
   for (const d of mirror) b.drum(x, y + 0.036 * d, z + 0.019, 0.028, 0.014, brass, 8, 0.026)
 }
 function windowAt(b, x, y, z, w, h, wide = false, frame = milk) {
@@ -54,7 +58,7 @@ function door(b, x, z, tint, h = 0.247, w = 0.147) {
     b.box(x + k * 0.016, h * 0.44, z + 0.047, 0.009, 0.051, 0.011, brass)
   }
   b.box(x, h + 0.04, z + 0.025, w + 0.103, 0.027, 0.122, tint, 0.006)
-  b.box(x, h + 0.022, z + 0.066, w + 0.102, 0.012, 0.026, ivory)
+  b.lit(1, () => b.box(x, h + 0.022, z + 0.066, w + 0.102, 0.012, 0.026, ivory))
   b.box(x, 0.017, z + 0.061, w + 0.048, 0.033, 0.061, stone, 0.005)
 }
 function gable(b, w, d, y, height, c) {
@@ -308,12 +312,15 @@ function hotel(b, level, c) {
     } else hip(b, w + 0.114, d + 0.109, h, 0.234, c)
     const sign = h + 0.022
     b.box(0, sign, d / 2 + 0.058, 0.353, 0.302, 0.07, c, 0.028)
-    for (const k of mirror) b.box(k * 0.068, sign, d / 2 + 0.103, 0.037, 0.185, 0.032, white, 0.005)
-    b.box(0, sign, d / 2 + 0.106, 0.143, 0.036, 0.032, white, 0.006)
+    b.glow(0, sign, d / 2 + 0.142, 0.56, 0xffca79)
+    b.lit(3, () => {
+      for (const k of mirror) b.box(k * 0.068, sign, d / 2 + 0.103, 0.037, 0.185, 0.032, white, 0.005)
+      b.box(0, sign, d / 2 + 0.106, 0.143, 0.036, 0.032, white, 0.006)
+    })
     door(b, 0, d / 2 + 0.009, c, 0.314, 0.315)
     b.box(0, 0.032, d / 2 + 0.173, 0.523, 0.067, 0.331, ivory, 0.017)
     b.box(0, 0.344, d / 2 + 0.177, 0.57, 0.053, 0.378, c, 0.012)
-    b.box(0, 0.308, d / 2 + 0.337, 0.573, 0.032, 0.051, brass)
+    b.lit(1, () => b.box(0, 0.308, d / 2 + 0.337, 0.573, 0.032, 0.051, brass))
     b.box(0, 0.074, d / 2 + 0.237, 0.467, 0.014, 0.28, '#cc6953')
     for (const k of mirror) b.box(0.206 * k, 0.083, d / 2 + 0.238, 0.012, 0.009, 0.267, brass)
     for (let j = 0; j < level; j++)
@@ -335,7 +342,8 @@ function hotel(b, level, c) {
     blooms(b, k * 0.495, 0.073, 0.699, 0.391, 0.827)
     b.box(k * 0.33, 0.083, 0.506, 0.071, 0.042, 0.241, stone, 0.009)
     b.drum(k * 0.355, 0.149, 0.625, 0.034, 0.176, brass, 8, 0.023)
-    b.ball(k * 0.355, 0.255, 0.625, 0.046, 0.054, 0.046, '#fff6c9', 9)
+    b.lit(3, () => b.ball(k * 0.355, 0.255, 0.625, 0.046, 0.054, 0.046, '#fff6c9', 9))
+    b.glow(k * 0.355, 0.266, 0.636, 0.61)
   }
 }
 function park(b, level, c) {
@@ -347,6 +355,13 @@ function park(b, level, c) {
     tree(b, k * 0.65, 0.056, -0.236, 0.538, k < 0 ? 4 : 1)
     if (level === 1) tree(b, k * 0.311, 0.049, -0.417, 0.512, 2)
     bench(b, k * 0.468, 0.051, 0.362, PI, 0.705)
+    for (const end of mirror) {
+      const x = k * 0.177,
+        z = end * 0.617
+      b.drum(x, 0.126, z, 0.025, 0.151, brass, 8)
+      b.lit(3, () => b.ball(x, 0.204, z, 0.042, 0.05, 0.042, '#fff4be', 8))
+      b.glow(x, 0.207, z, 0.57, 0xffb547)
+    }
     blooms(b, k * 0.441, 0.053, 0.625, 0.49, 0.98)
   }
   if (level > 1) fountain(b, 0, 0.062, level === 3 ? 0.173 : 0, 0.932)
@@ -363,7 +378,8 @@ function park(b, level, c) {
       b.drum(0, 0.049, 0, 0.286, 0.1, ivory, 8)
       for (let i = 0; i < 6; i++)
         b.at(0, 0, 0, (PI * i) / 3, () => b.drum(0.205, 0.28, 0, 0.021, 0.404, ivory, 9))
-      b.drum(0, 0.493, 0, 0.339, 0.056, brass, 8)
+      b.lit(1, () => b.drum(0, 0.493, 0, 0.339, 0.056, brass, 8))
+      b.glow(0, 0.341, 0, 0.92)
       b.drum(0, 0.648, 0, 0.374, 0.281, c, 8, 0.049)
       b.ball(0, 0.813, 0, 0.045, 0.053, 0.045, brass, 9)
     })
@@ -402,7 +418,7 @@ function station(b, level, c) {
       b.box(0, 0.337, -0.086, 0.082, 0.608, 0.068, graphite, 0.011)
       b.box(0, 0.189, 0.071, 0.142, 0.287, 0.125, c, 0.022)
       b.box(0, 0.271, 0.073, 0.165, 0.146, 0.139, ivory, 0.019)
-      b.box(0, 0.293, 0.148, 0.111, 0.062, 0.007, night)
+      b.lit(2, () => b.box(0, 0.293, 0.148, 0.111, 0.062, 0.007, night))
       b.box(0, 0.241, 0.147, 0.069, 0.012, 0.009, brass)
       b.sweep(
         [
@@ -422,7 +438,8 @@ function station(b, level, c) {
     b.box(width * 0.39 * x, 0.692, 0.47, 0.132, 0.041, 0.024, white, 0.007)
     b.box(width * 0.39 * x, 0.692, -0.23, 0.132, 0.041, 0.024, white, 0.007)
   }
-  b.box(0, 0.635, 0.122, width + 0.018, 0.035, 0.715, ivory, 0.012)
+  b.lit(2, () => b.box(0, 0.635, 0.122, width + 0.018, 0.035, 0.715, ivory, 0.012))
+  for (const dx of mirror) b.glow(width * 0.36 * dx, 0.626, 0.483, 0.58, 0x74d9ff)
   b.box(0, 0.765, 0.123, width - 0.061, 0.046, 0.66, milk, 0.011)
   if (level === 3) {
     parked(b, -0.323, 0.066, 0.561, '#ffaf55', PI / 2, 0.761)
@@ -433,7 +450,7 @@ function station(b, level, c) {
   }
   b.drum(0.647, 0.434, 0.544, 0.028, 0.747, graphite, 8)
   b.box(0.647, 0.752, 0.552, 0.264, 0.277, 0.071, c, 0.021)
-  b.box(0.633, 0.751, 0.595, 0.09, 0.155, 0.019, milk)
+  b.lit(3, () => b.box(0.633, 0.751, 0.595, 0.09, 0.155, 0.019, milk))
   b.box(0.633, 0.777, 0.606, 0.054, 0.046, 0.009, night)
   b.box(0.633, 0.689, 0.598, 0.136, 0.029, 0.014, milk)
   b.sweep(

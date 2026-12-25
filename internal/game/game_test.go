@@ -46,7 +46,7 @@ func TestAllBotsTerminate(t *testing.T) {
 				if g.Players[g.Current].Out {
 					t.Fatal("eliminated player was scheduled")
 				}
-				if g.Phase == "roll" && !g.Used && !g.Built && !g.Traded {
+				if g.Phase == "roll" && !g.Used && !g.Traded {
 					nTurns++
 				}
 				check(t, g, g.BotAction())
@@ -88,20 +88,26 @@ func TestLargeAndSmall(t *testing.T) {
 		if b := g.Plots[9]; b.Level != 1 || b.Building != building.ID || b.Owner != 0 || g.Players[0].Cash != StartCash-Sites[9].Price || g.Players[0].Worth != StartCash {
 			t.Fatal(b)
 		}
+		for level := 2; level <= 3; level++ {
+			g.Current = 0
+			g.begin()
+			if g.Apply(0, Action{Type: "build", Arg: 9}) == nil {
+				t.Fatal("upgrade before moving")
+			}
+			g.Players[0].Pos = 7
+			g.move(level-1, nil)
+			if g.Phase != "upgrade" || g.Cost != Sites[9].Price/4 {
+				t.Fatal("onsite price")
+			}
+			check(t, g, Action{Type: "accept"})
+			if g.Plots[9].Level != level {
+				t.Fatal("wrong level")
+			}
+		}
 		g.Current = 0
 		g.begin()
-		check(t, g, Action{Type: "build", Arg: 9})
-		if g.Plots[9].Level != 2 {
-			t.Fatal("remote upgrade")
-		}
-		g.land(1)
-		if g.Phase != "upgrade" || g.Cost != Sites[9].Price/4 {
-			t.Fatal("visit discount")
-		}
-		check(t, g, Action{Type: "accept"})
-		g.Current = 0
-		g.begin()
-		if g.Apply(0, Action{Type: "build", Arg: 9}) == nil {
+		g.move(1, nil)
+		if g.Phase == "upgrade" {
 			t.Fatal("upgrading past limit")
 		}
 	}
@@ -111,7 +117,9 @@ func TestLargeAndSmall(t *testing.T) {
 	for i := 2; i <= 5; i++ {
 		g.Current = 0
 		g.begin()
-		check(t, g, Action{Type: "build", Arg: 1})
+		g.Players[0].Pos = 0
+		g.move(1, nil)
+		check(t, g, Action{Type: "accept"})
 		if g.Plots[1].Level != i {
 			t.Fatal(i)
 		}
@@ -204,8 +212,9 @@ func TestToolsMeetAndPass(t *testing.T) {
 		t.Fatal("meeting or waiver")
 	}
 	g.Players[2].Hand = []string{"take"}
+	g.move(2, nil)
 	check(t, g, Action{Type: "card", Card: "take", Arg: 2})
-	if g.Plots[2].Owner != 2 || g.Players[0].Cash != StartCash+225000 || g.Players[2].Cash != StartCash-225000 {
+	if g.Plots[2].Owner != 2 || g.Players[0].Cash != StartCash+Stipend+225000 || g.Players[2].Cash != StartCash+Stipend-225000 {
 		t.Fatal("takeover")
 	}
 }

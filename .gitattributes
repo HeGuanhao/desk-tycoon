@@ -4,3 +4,5 @@
 *.webp binary
 *.mp4 binary
 *.bat text eol=crlf
+*.ico binary
+*.syso binary

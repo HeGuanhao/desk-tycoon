@@ -186,11 +186,38 @@ export class Batch {
     this.add(geom, 0, 0, 0, 1, 1, 1, color)
     geom.dispose()
   }
+  // Only the small subset of geometry with bulbs or glazing needs UVs.
+  // A texel selects one evening colour for a whole piece of a model.
+  // Save just the emitter positions for the optional night pass. A cloned
+  // model can share the same anchors even when its owner or position differs.
+  glow(x, y, z, size, color = 0xffac42) {
+    this.bulbs ??= []
+    this.bulbs.push({
+      point: new T.Vector3(x, y, z).applyMatrix4(this.transform),
+      size: size * this.transform.getMaxScaleOnAxis(),
+      color,
+    })
+  }
+  lit(tone, draw) {
+    const first = this.pos.length / 3
+    draw()
+    this.lights ??= []
+    this.lights.push([first, this.pos.length / 3, tone])
+  }
   mesh(mat, cast = true) {
     const geo = new T.BufferGeometry()
     geo.setAttribute('position', new T.Float32BufferAttribute(this.pos, 3))
     geo.setAttribute('normal', componentBuffer(this.normals, true))
     geo.setAttribute('color', componentBuffer(this.colors, false))
+    if (this.bulbs) geo.userData.bulbs = this.bulbs
+    if (this.lights) {
+      const uv = new Uint8Array((this.pos.length / 3) * 2)
+      for (const [from, to, tone] of this.lights) {
+        for (let i = from; i < to; i++) uv[i * 2] = tone * 64 + 32
+      }
+      geo.setAttribute('uv', new T.BufferAttribute(uv, 2, true))
+      geo.userData.lights = true
+    }
     geo.setIndex(this.faces)
     geo.computeBoundingBox()
     geo.computeBoundingSphere()
@@ -275,5 +302,5 @@ export function makeStudio(canvas, extent = 18, center = [13.5, 0, 9]) {
     if (!renderer.getContext().isContextLost()) renderer.forceContextLoss()
     canvas.width = canvas.height = 1
   }
-  return { renderer, scene, camera, mat, dispose }
+  return { renderer, scene, camera, mat, dispose, sky, sun, rim }
 }

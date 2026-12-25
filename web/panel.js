@@ -1,3 +1,4 @@
+import { landingCardReady } from './targeting.js'
 import { briefing } from './holdings.js'
 import { rideTip, rideForecast, drawReceipt } from './commerce.js'
 import {
@@ -154,7 +155,7 @@ function transport(g, r) {
 }
 function choose(g, s, p) {
   const r = S.room,
-    b = g.plots[p.pos]
+    b = g.plots[s?.anchor ?? p.pos]
   const cancel = button('skip', '跳过', 'outline')
   const decide = (body, label, cost) => {
     const no = g.cost > p.cash
@@ -185,11 +186,21 @@ function choose(g, s, p) {
       )
     case 'upgrade': {
       const to = { ...b, level: b.level + 1 }
-      return decide(
-        `<div class="hint-strip">${miniature(s.kind, to)}<span>${displayLevel(b)} → ${displayLevel(to)}<br><small>现场建设享半价优惠</small></span></div>`,
-        b.level ? '升级' : '重建',
-        true,
+      const free = landingCardReady('build')
+      const label = b.level ? '升级' : '重建'
+      return (
+        decide(
+          `<div class="hint-strip">${miniature(s.kind, to)}<span>${displayLevel(b)} → ${displayLevel(to)}<br><small>本次落点 · 基础地价的 25%</small></span></div>`,
+          label,
+          true,
+        ) + (free ? button('use:build:' + s.anchor, '用免费升级卡' + label, 'outline landing-card') : '')
       )
+    }
+    case 'take': {
+      const spin = b.building === 'hotel' || b.building === 'gas'
+      const decline = spin && b.rent ? '照常转盘' : b.rent ? '照常结算' : '免费通行'
+      return `<div class="hint-strip">${miniature(s.kind, b)}<span>${esc(g.players[b.owner].name)} · ${displayLevel(b)}<br><small>用强制收购卡买下此地，免本次费用</small></span></div>
+        <div class="decide">${main('use:take:' + s.anchor, '收购 ' + netFee(g.cost), !landingCardReady('take'))}${button('skip', decline, 'outline')}</div>`
     }
     case 'spin':
       return main('spin', b.building === 'hotel' ? '转动宾馆入住转盘' : '转动加油站转盘')
@@ -249,7 +260,7 @@ function decisions(g, p) {
     )
   const tools = [
     ['hand', 'case', '背包 ' + (r.hand?.length || 0)],
-    ['build', 'build', '建设'],
+    ['properties', 'build', '房产'],
     ['store', 'wallet', '商店'],
   ]
   if (S.rules.lottery) tools.push(['ticket', 'ticket', '彩票'])

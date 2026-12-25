@@ -2,6 +2,9 @@ import { waitLabelFor } from './visits.js'
 import { S, game, esc, num, pad, netFee, colors } from './ui.js'
 import { portrait } from './people.js'
 
+// Keep integer order identical to the room. For example 180000 * 0.7
+// rounds down to 125999.99999999999 in the browser.
+export const salePrice = (value) => Math.floor((value * 7) / 10)
 export const stockValue = (p, prices) =>
   p?.shares?.reduce((sum, qty, j) => sum + qty * (prices?.[j] || 0), 0) || 0
 

@@ -28,11 +28,26 @@ foreach ($required in @('快速开始.txt', 'Three.js-LICENSE.txt')) {
         throw "Missing or incomplete $required"
     }
 }
-if ((& $zipExe -version) -ne "Desk Tycoon $Version") { throw "Incorrect version $Version" }
+# GUI-subsystem executables must be piped for a synchronous version check.
+if ((& $zipExe -version | Out-String).Trim() -ne "Desk Tycoon $Version") { throw "Incorrect version $Version" }
+$pe = [IO.BinaryReader]::new([IO.File]::OpenRead($zipExe))
+try {
+    $pe.BaseStream.Position = 0x3C
+    $header = $pe.ReadUInt32()
+    $pe.BaseStream.Position = $header
+    if ($pe.ReadUInt32() -ne 0x4550 -or $pe.ReadUInt16() -ne 0x8664) {
+        throw 'Expected a Windows x64 executable.'
+    }
+    # The subsystem field is 68 bytes into the PE optional header.
+    $pe.BaseStream.Position = $header + 24 + 68
+    if ($pe.ReadUInt16() -ne 2) { throw 'The executable would launch a console window.' }
+} finally {
+    $pe.Dispose()
+}
 
 # Work with the embedded website, a random loopback port and no user data.
 $log = Join-Path $folder 'startup.log'
-$service = Start-Process -FilePath $zipExe -ArgumentList @('-open=false', '-data', 'off', '-addr', '127.0.0.1:0') -WorkingDirectory $folder -RedirectStandardOutput $log -WindowStyle Hidden -PassThru
+$service = Start-Process -FilePath $zipExe -ArgumentList @('-tray=false', '-open=false', '-data', 'off', '-addr', '127.0.0.1:0') -WorkingDirectory $folder -RedirectStandardOutput $log -WindowStyle Hidden -PassThru
 $handler = [Net.Http.HttpClientHandler]::new()
 $handler.UseProxy = $false
 $client = [Net.Http.HttpClient]::new($handler)
@@ -62,4 +77,13 @@ try {
         $service.WaitForExit()
     }
     $service.Dispose()
+}
+
+# Only remove the files we just unpacked into our unique validation folder.
+if ([IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($folder)) -eq $directoryPath -and
+    [IO.Path]::GetFileName($folder) -match '^verification-[0-9a-f]{32}$') {
+    foreach ($name in @('desk-tycoon.exe','快速开始.txt','Three.js-LICENSE.txt','startup.log')) {
+        Remove-Item -LiteralPath (Join-Path $folder $name)
+    }
+    if (-not (Get-ChildItem -LiteralPath $folder -Force)) { Remove-Item -LiteralPath $folder }
 }

@@ -28,8 +28,8 @@ export function chrome() {
     <span class="net ${S.connected ? '' : 'offline'}">${icon('cloud', 16)}${!show ? '本地数据' : S.connected ? '局域网已连接' : '连接中断'}</span></div>
     <div class="menus">${['文件', '编辑', '视图', '数据', '帮助'].map((s, i) => button('menu:' + i, s)).join('')}</div></div>
     <div class="header-actions">
-     ${show ? button('cover', icon('panels', 16) + '切换报表 <kbd>' + esc(S.shortcut) + '</kbd>', 'quiet') : ''}
-     ${show ? button('share', icon('userPlus', 17) + '<span>' + (r?.game ? '协作成员' : r ? '邀请协作' : '加入协作') + '</span>', 'primary share') : ''}
+     ${show ? button('cover', icon('panels', 16) + '切换报表 <kbd>' + esc(S.shortcut) + '</kbd>', 'quiet') : button('returnBook', icon('undo', 15) + '返回台账', 'return-book', `title="返回原工作表（${esc(S.shortcut)}）"`)}
+     ${show ? button('share', icon('userPlus', 17) + '<span>' + (r?.game ? '房间明细' : r ? '邀请协作' : '加入协作') + '</span>', 'primary share') : ''}
      ${button('profile', nameMark(person), 'profile', `aria-label="个人设置" title="${esc(person)}"`)}
     </div>`
   $('#toolbar').innerHTML = `<div class="tools">
@@ -74,7 +74,7 @@ export function status() {
   const r = S.room
   $('#status').innerHTML =
     `<div class="ready">${icon('check', 14)}${S.report ? '就绪' : indicator() || '就绪'}</div><span class="sep"></span><span>${S.report ? '本地工作表' : r ? `协作编号　${r.code}` : '示例数据 · 尚未开始'}</span>
-    <span id="wait-status"></span><span class="status-detail">${S.report ? '' : S.tab === 'map' ? '滚轮缩放 · 左键平移 · 右键旋转 · 0 复位' : S.tab === 'ledger' ? '双击地块查看详情' : ''}</span>
+    <span id="wait-status"></span><span class="status-detail">${S.report ? '' : S.tab === 'map' ? '滚轮缩放 · 左键平移 · 右键拖转 / 翻面 · 0 复位' : S.tab === 'ledger' ? '双击地块查看详情' : ''}</span>
     <div class="zoom-controls">${ib('out', 'minus', '缩小', 14)}<input type="range" min="${S.tab === 'map' ? 55 : 70}" max="${S.tab === 'map' ? (innerWidth <= 930 ? 1800 : 1400) : 150}" step="5" value="${S.zoom}" aria-label="缩放">
     ${ib('in', 'plus', '放大', 14)}<span class="scale">${S.zoom}%</span></div>`
 }

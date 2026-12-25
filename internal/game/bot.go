@@ -67,7 +67,15 @@ func (g *Game) BotAction() Action {
 			return skip
 		}
 		return accept
+	case "take":
+		if p.Cash-g.Cost < 300000 || left < 3 {
+			return skip
+		}
+		return Action{Type: "card", Card: "take", Arg: Sites[p.Pos].Anchor}
 	case "upgrade":
+		if !g.Used && p.has("build") {
+			return Action{Type: "card", Card: "build", Arg: Sites[p.Pos].Anchor}
+		}
 		if p.Cash-g.Cost < 30000 && left > 1 {
 			return skip
 		}
@@ -93,8 +101,8 @@ func (g *Game) BotAction() Action {
 	}
 	if !g.Shopped && len(p.Hand) < 3 && p.Points >= 6 && left > 0 {
 		// Buy only when it fits the same budget and cooldown as a human.
-		for _, k := range []string{"build", "pass", "car", "plan", "bike"} {
-			if p.has(k) || p.Points < itemPrice(k, false) || k == "build" && g.bestUpgrade(p, true) < 0 || RideRest[k] > 0 && p.RideReady > g.Round {
+		for _, k := range []string{"plan", "pass", "car", "bike", "build"} {
+			if p.has(k) || p.Points < itemPrice(k, false) || k == "build" && p.Count < 3 || RideRest[k] > 0 && p.RideReady > g.Round {
 				continue
 			}
 			return Action{Type: "shop", Card: k}
@@ -104,11 +112,6 @@ func (g *Game) BotAction() Action {
 		for j, b := range g.Plots {
 			if canonical(j) && b.Owner == id && b.Due > 0 && b.Level >= 2 && p.Cash > Sites[j].Price/2+45000 && !p.has("guard") {
 				return Action{Type: "defend", Arg: j}
-			}
-		}
-		if p.has("build") {
-			if idx := g.bestUpgrade(p, true); idx >= 0 {
-				return Action{Type: "card", Card: "build", Arg: idx}
 			}
 		}
 		if p.has("plan") && p.Pos < Loop {
@@ -126,7 +129,10 @@ func (g *Game) BotAction() Action {
 				}
 				switch {
 				case b.Owner == id:
-					score += 40000
+					if b.Level < s.Limit() && p.Cash >= s.Price/4+reserve {
+						// A return visit is the only chance to add a floor.
+						score += s.Base + 42000
+					}
 				case b.Owner >= 0:
 					score -= b.Rent
 				case s.Land() && b.Asking+reserve <= p.Cash:
@@ -172,7 +178,7 @@ func (g *Game) BotAction() Action {
 				if p.Pos > 5 && p.Pos < 22 {
 					return Action{Type: "card", Card: card}
 				}
-			case "meet", "pit", "take", "lower", "wreck":
+			case "meet", "pit", "lower", "wreck":
 				if j := g.botTarget(card); j >= 0 {
 					return Action{Type: "card", Card: card, Arg: j}
 				}
@@ -189,30 +195,7 @@ func (g *Game) BotAction() Action {
 			return Action{Type: "trade", Arg: g.Hot, Qty: Lot}
 		}
 	}
-	if !g.Built && p.Cash > 440000 && g.Round > 1 && (g.Round+p.Pos)%2 == 0 {
-		if idx := g.bestUpgrade(p, false); idx >= 0 {
-			return Action{Type: "build", Arg: idx}
-		}
-	}
-
 	return Action{Type: "roll"}
-}
-
-func (g *Game) bestUpgrade(p *Player, free bool) int {
-	idx, score := -1, -1
-	for j, b := range g.Plots {
-		if !g.canUpgrade(j) || (!free && p.Cash < Sites[j].Price/2+200000) {
-			continue
-		}
-		w := b.Rent
-		if b.Building == "park" {
-			w += g.localTitles(j) * 35000
-		}
-		if w > score {
-			idx, score = j, w
-		}
-	}
-	return idx
 }
 
 // Compare eligible properties on the whole board instead of attacking the
@@ -246,17 +229,6 @@ func (g *Game) botTarget(card string) int {
 				continue
 			}
 			score += g.Players[b.Owner].Worth / 50
-		case "take":
-			if own || b.Due > 0 || b.Level != 1 || g.Players[id].Cash < Sites[j].Price*3/2+300000 || left < 3 {
-				continue
-			}
-			if street := Sites[j].Street; street != "" {
-				for k, q := range g.Plots {
-					if q.Owner == id && Sites[k].Street == street {
-						score += 35000
-					}
-				}
-			}
 		default:
 			continue
 		}

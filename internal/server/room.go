@@ -21,7 +21,7 @@ const (
 	offlineAfter = 35 * time.Second
 	idleTTL      = 6 * time.Hour
 	watchPeriod  = 15 * time.Second
-	botTime      = 1050 * time.Millisecond
+	botTime      = 1300 * time.Millisecond
 	maxRooms     = 128
 )
 
@@ -70,6 +70,8 @@ type room struct {
 	updated           chan struct{}
 	lastSeen          time.Time
 	due               time.Time
+	readyAt           time.Time
+	botSpeed          int
 	paused            bool
 	pausedAt          time.Time
 	file              string
@@ -80,6 +82,8 @@ type room struct {
 }
 
 type snapshot struct {
+	BotSpeed   int        `json:"botSpeed"`
+	Bags       [][]string `json:"bags,omitempty"`
 	Code       string     `json:"code"`
 	Token      string     `json:"token,omitempty"`
 	You        int        `json:"you"`
@@ -153,7 +157,7 @@ func (r *room) lookup(token string) int {
 }
 func (r *room) view(id int, now time.Time, login bool) snapshot {
 	s := snapshot{
-		Saving: r.file != "", SaveFailed: r.saveFailed, Rules: r.rules, Code: r.code, You: id, Host: r.host, Limit: r.limit, Rounds: r.rounds, Version: r.version,
+		BotSpeed: r.speed(), Saving: r.file != "", SaveFailed: r.saveFailed, Rules: r.rules, Code: r.code, You: id, Host: r.host, Limit: r.limit, Rounds: r.rounds, Version: r.version,
 		Members: r.members, Game: r.g, Paused: r.paused, Comments: r.comments,
 	}
 	if login {
@@ -161,6 +165,12 @@ func (r *room) view(id int, now time.Time, login bool) snapshot {
 	}
 	if r.g != nil {
 		s.Hand = r.g.Players[id].Hand
+		// Read-only information for authenticated room members. Actions
+		// still resolve the caller's seat from the session token.
+		s.Bags = make([][]string, len(r.g.Players))
+		for i := range r.g.Players {
+			s.Bags[i] = r.g.Players[i].Hand
+		}
 		if !r.paused && r.g.Phase != "done" {
 			if r.automated(r.g.Current) {
 				s.Remaining = max(int64(0), r.due.Sub(now).Milliseconds())
@@ -213,6 +223,14 @@ func (r *room) automated(id int) bool {
 	m := r.members[id]
 	return m.Bot || m.Auto
 }
+func validSpeed(n int) bool { return n == 75 || n == 100 || n == 150 || n == 200 }
+func (r *room) speed() int {
+	if r.botSpeed == 0 {
+		return 100
+	}
+	return r.botSpeed
+}
+
 func (r *room) schedule(now time.Time) {
 	if r.g == nil || r.g.Phase == "done" || r.paused {
 		r.due = time.Time{}
@@ -221,7 +239,10 @@ func (r *room) schedule(now time.Time) {
 	// A person always owns their turn, even after their browser is closed.
 	r.due = time.Time{}
 	if r.automated(r.g.Current) {
-		r.due = now.Add(botTime)
+		r.due = now.Add(botTime * 100 / time.Duration(r.speed()))
+		if r.due.Before(r.readyAt) {
+			r.due = r.readyAt
+		}
 	}
 }
 
@@ -248,6 +269,7 @@ func (r *room) start(now time.Time) {
 		names[i] = r.members[i].Name
 		r.members[i].Auto = false
 	}
+	r.readyAt = time.Time{}
 	r.g = game.NewWithRules(names, r.rounds, int64(binary.LittleEndian.Uint64(randomBytes(8))), r.rules)
 	r.waiting = now
 	r.pausedAt = time.Time{}
@@ -308,6 +330,7 @@ func (r *room) back() {
 	r.members = humans
 	r.host = newHost
 	r.g = nil
+	r.readyAt = time.Time{}
 	r.paused = false
 	r.comments = nil
 }
@@ -353,12 +376,18 @@ func (r *room) apply(id int, a request, now time.Time) error {
 		return errors.New("表格已更新，请按当前状态重试")
 	}
 	switch a.Type {
-	case "start", "settings", "kick", "back", "pause", "restart":
+	case "start", "settings", "kick", "back", "pause", "restart", "botSpeed":
 		if id != r.host {
 			return errors.New("只有发起人可以执行此操作")
 		}
 	}
 	switch a.Type {
+	case "botSpeed":
+		if !validSpeed(a.Arg) {
+			return errors.New("请选择可用的人机倍速")
+		}
+		r.botSpeed = a.Arg
+		r.schedule(now)
 	case "settings":
 		if r.g != nil || !settings(a.Limit, a.Rounds) || a.Limit < len(r.members) {
 			return errors.New("人数或周期设置无效")
@@ -415,14 +444,41 @@ func (r *room) apply(id int, a request, now time.Time) error {
 }
 
 func (r *room) applyGame(id int, a game.Action, now time.Time) error {
-	before, phase, round := r.g.Current, r.g.Phase, r.g.Round
+	before, phase, round, serial := r.g.Current, r.g.Phase, r.g.Round, r.g.Serial
 	if err := r.g.Apply(id, a); err != nil {
 		return err
+	}
+	if m := r.g.Last; m != nil && r.g.Serial != serial {
+		pace := movePace(m, r.automated(id))
+		rate := 100
+		if r.automated(id) {
+			rate = r.speed()
+			pace.BotSpeed = rate
+		}
+		m.Pace = &pace
+		// Keep a short landing beat. Humans never wait for a client to
+		// acknowledge animation completion, even on a suspended tab.
+		r.readyAt = now.Add(time.Duration(pace.ThrowMS+pace.TravelMS+480) * time.Millisecond * 100 / time.Duration(rate))
 	}
 	if before != r.g.Current || r.g.Phase != phase || r.g.Round != round {
 		r.waiting = now
 	}
 	return nil
+}
+
+func movePace(m *game.Move, automated bool) game.MovePace {
+	// Account for the actual path (including roadblocks), not the dice sum.
+	perStep := [4]int{234, 234, 159, 114}
+	overhead, limit, throw := 125, 2050, 1980
+	if automated {
+		perStep = [4]int{248, 248, 167, 120}
+		overhead, limit, throw = 138, 2150, 1440
+	}
+	dice := len(m.Dice)
+	if dice == 0 {
+		throw = 0
+	}
+	return game.MovePace{ThrowMS: throw, TravelMS: min(limit, overhead+len(m.Path)*perStep[min(dice, 3)])}
 }
 
 // update is called by a single shared clock. No goroutines are kept per bot.

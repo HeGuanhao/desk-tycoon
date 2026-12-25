@@ -182,30 +182,17 @@ func (g *Game) resolveLanding(direction int) (pending bool) {
 			return true
 		}
 	case "small", "large":
+		if phase, cost := g.propertyOffer(); phase != "" {
+			g.Phase, g.Cost = phase, cost
+			return true
+		}
 		switch b.Owner {
 		case -1:
-			price := g.ask(s.Anchor)
-			if p.Cash >= price {
-				g.Phase, g.Cost = "buy", price
-				return true
-			}
 			g.notice(g.Current, 0, "预算不足，未能购入%s", s.Name)
 		case g.Current:
-			if b.Level < s.Limit() && p.Cash >= s.Price/4 {
-				g.Phase, g.Cost = "upgrade", s.Price/4
-				return true
-			}
 			g.change(g.Current, 30000, "巡视自有项目，收到补贴")
 		default:
-			if g.canSpin() {
-				g.Phase = "spin"
-				return true
-			}
-			if b.Building == "park" && b.Level > 0 {
-				g.notice(g.Current, 0, "%s公园免费通行，邻街住宅租金提高 %d%%", s.Name, b.Level*ParkRate)
-				return false
-			}
-			g.collectRent(s.Anchor)
+			return g.visitOpponent(s)
 		}
 	}
 	return false
@@ -236,33 +223,58 @@ func (g *Game) detainAt(who int, status, reason string) bool {
 	return true
 }
 
+// Only call at the start of a full period. Gifts last five periods, independently
+// of three-period traffic updates. The period number survives save and restore.
 func (g *Game) refreshHazards() {
+	gifts := (g.Round-1)%5 == 0
+	traffic := (g.Round-1)%3 == 0
+	if !gifts && !traffic {
+		return
+	}
+	var occupied [Loop]bool
+	for _, p := range g.Players {
+		if p.Pos >= 0 && p.Pos < Loop {
+			occupied[p.Pos] = true
+		}
+	}
 	var choices []int
 	for i := range g.Plots {
 		b := &g.Plots[i]
 		if b.Placed {
 			continue
 		}
-		b.Hazard = ""
-		if (Sites[i].Kind != "small" && Sites[i].Kind != "road") || b.Meeting {
+		if b.Hazard == "bag" {
+			if gifts {
+				b.Hazard = ""
+			}
+			// Exclude every previous gift cell, even when both updates coincide.
 			continue
 		}
-		busy := false
-		for _, p := range g.Players {
-			if !p.Out && p.Pos == i {
-				busy = true
-			}
+		if traffic {
+			b.Hazard = ""
 		}
-		if !busy {
+		if b.Hazard != "" || b.Meeting || occupied[i] {
+			continue
+		}
+		if Sites[i].Kind == "small" || Sites[i].Kind == "road" {
 			choices = append(choices, i)
 		}
 	}
 	g.rng.Shuffle(len(choices), func(i, j int) { choices[i], choices[j] = choices[j], choices[i] })
-	drops := []string{"cash", "cash", "bag", "bag", "bag", "bag", "bag", "bag", "detour", "detour"}
-	// Hospitals and jails each have one permanent tile. A player's
-	// deliberately placed mine is separate from the rotating drops.
-	if g.hasDraw() {
-		drops = append(drops, "ticket")
+	var drops []string
+	if traffic {
+		drops = append(drops, "cash", "cash")
+	}
+	if gifts {
+		for n := 0; n < 6; n++ {
+			drops = append(drops, "bag")
+		}
+	}
+	if traffic {
+		drops = append(drops, "detour", "detour")
+		if g.hasDraw() {
+			drops = append(drops, "ticket")
+		}
 	}
 	for i, k := range drops {
 		if i == len(choices) {
@@ -338,14 +350,8 @@ func (g *Game) useTool(card string, arg int) error {
 		if b.Owner != g.Current || b.Meeting || b.Hazard != "" || b.Level == 0 {
 			return fmt.Errorf("需要没有路障和路况的自有建筑")
 		}
-	case "build":
-		if !g.canUpgrade(arg) {
-			return fmt.Errorf("需要未满级的自有地块")
-		}
-	case "take":
-		if b.Owner < 0 || b.Owner == g.Current || b.Level != 1 || b.Due > 0 || p.Cash < s.Price*3/2 {
-			return fmt.Errorf("需要足够资金和一处没有拆楼卡的对手一级建筑")
-		}
+	case "build", "take":
+		return fmt.Errorf("这张卡只能在本次停留的地块使用")
 	case "pit":
 		if !g.Rules.Hospital || s.Kind != "small" || b.Owner < 0 || b.Owner == g.Current || b.Meeting || b.Hazard != "" {
 			return fmt.Errorf("请选择没有路障和路况的对手小地")
@@ -378,13 +384,6 @@ func (g *Game) useTool(card string, arg int) error {
 	case "meet":
 		b.Meeting = true
 		g.notice(g.Current, 0, "在%s放置路障", s.Name)
-	case "build":
-		g.upgrade(arg, 0)
-	case "take":
-		cost := s.Price * 3 / 2
-		g.change(g.Current, -cost, "并购%s", s.Name)
-		g.change(b.Owner, cost, "转让%s", s.Name)
-		b.Owner, b.Meeting = g.Current, false
 	case "pit":
 		b.Hazard, b.Placed = "pit", true
 		g.notice(g.Current, 0, "%s埋下地雷", s.Name)

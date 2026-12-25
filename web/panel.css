@@ -527,6 +527,11 @@ h3.turn-title {
   white-space: normal;
   width: 100%;
 }
+.landing-card {
+  margin-top: 7px;
+  width: 100%;
+  min-height: 34px;
+}
 .decide {
   display: grid;
   grid-template-columns: 1fr auto;

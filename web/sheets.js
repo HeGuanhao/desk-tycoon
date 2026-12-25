@@ -17,6 +17,7 @@ import {
   instructions,
 } from './ui.js'
 import { position, trend, buyingRoom } from './commerce.js'
+import { renderAssets } from './asset-sheet.js'
 import { thumbnail } from './symbols.js'
 
 const col = (n) => String.fromCharCode(65 + n)
@@ -356,7 +357,13 @@ function report() {
 
 export function drawSheet() {
   const grid = $('#grid')
-  const body = { stocks, logs, report, summary: report }[S.tab]
+  const body = {
+    stocks,
+    logs,
+    report,
+    summary: report,
+    assets: () => renderAssets({ shell, c, index, headings }),
+  }[S.tab]
   const x = grid.scrollLeft,
     y = grid.scrollTop
   if (S.tab === 'ledger') drawLedger(grid)

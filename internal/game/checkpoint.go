@@ -5,8 +5,8 @@ import (
 	"math/rand"
 )
 
-// Checkpoint is only written to the host's private save directory. Public HTTP
-// responses marshal Game directly, so another player's hand is never included.
+// Checkpoint is only written to the host's private save directory. Active
+// members see inventories through room snapshots, separate from seat keys.
 type Checkpoint struct {
 	State       *Game      `json:"state"`
 	Hands       [][]string `json:"hands"`
@@ -78,8 +78,18 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 	for i, b := range g.Plots {
 		s := Sites[i]
 		if b.Owner < -1 || b.Owner >= len(g.Players) || b.Level < 0 || b.Level > s.Limit() ||
+			b.Entry < 0 || b.Entry > 2*s.Price || (b.Entry > 0 && (b.Level == 0 || b.Entry < s.Price/2)) ||
 			(b.Owner >= 0 && (!s.Land() || g.Players[b.Owner].Out)) || (b.Level > 0 && b.Owner < 0) {
 			return nil, invalid
+		}
+		// v1.0 stored an estimate but no acquisition price. Preserve that
+		// estimate on resume, then use the new rate for later work.
+		if i == s.Anchor && b.Owner >= 0 && b.Level > 0 && b.Entry == 0 {
+			entry := s.Price
+			if g.FinanceVersion == 1 && b.Value == s.Price*(b.Level+1)/2 {
+				entry = b.Value - (b.Level-1)*improvementCost(i)
+			}
+			g.Plots[i].Entry = entry
 		}
 	}
 	if m := g.Last; m != nil {
@@ -123,14 +133,8 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 		if g.FinanceVersion != 0 || p.Wait == 0 {
 			return nil, invalid
 		}
-	case "buy", "upgrade":
-		if p.Pos >= Loop || !Sites[p.Pos].Land() {
-			return nil, invalid
-		}
-		a := Sites[p.Pos].Anchor
-		if (g.Phase == "buy" && g.Plots[a].Owner >= 0) || (g.Phase == "upgrade" && !g.canUpgrade(a)) {
-			return nil, invalid
-		}
+	case "buy", "upgrade", "take":
+		// Check the amount after the legacy currency conversion below.
 	case "lottery", "shop", "supply":
 		if p.Pos >= Loop || g.site(p.Pos).Kind != g.Phase {
 			return nil, invalid
@@ -140,6 +144,11 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 	}
 	if !g.restoreEconomy() {
 		return nil, invalid
+	}
+	if g.Phase == "buy" || g.Phase == "upgrade" || g.Phase == "take" {
+		if !g.validPropertyOffer() {
+			return nil, invalid
+		}
 	}
 	g.MarketVersion = 1
 	if g.Phase == "shop" {

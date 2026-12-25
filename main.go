@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
@@ -118,11 +119,23 @@ func alreadyRunning(base string) bool {
 	return resp.StatusCode == http.StatusOK && resp.Header.Get("X-Desk-Tycoon") == "1"
 }
 
+// The GUI package saves alongside the executable even when a shortcut
+// starts it in a different working directory.
+var desktop = "0"
+var trayEnabled = flag.Bool("tray", runtime.GOOS == "windows" && (len(os.Args) == 1 || desktop == "1"), "在 Windows 通知区域显示托盘图标")
+
+type trayOptions struct {
+	open     func()
+	saveExit func() error
+	warn     func(string)
+	saving   bool
+}
+
 func startupError(format string, args ...any) {
-	log.Printf(format, args...)
-	if runtime.GOOS == "windows" && len(os.Args) == 1 {
-		fmt.Println("  按回车键关闭此窗口。")
-		_, _ = fmt.Scanln()
+	msg := fmt.Sprintf(format, args...)
+	log.Print(msg)
+	if runtime.GOOS == "windows" && (len(os.Args) == 1 || (desktop == "1" && *trayEnabled)) {
+		showProblem(msg)
 	}
 	os.Exit(1)
 }
@@ -132,7 +145,13 @@ func main() {
 	addr := flag.String("addr", ":8765", "监听地址，可指定 127.0.0.1:8765 仅供本机使用")
 	open := flag.Bool("open", runtime.GOOS == "windows", "启动后打开浏览器")
 	dev := flag.Bool("dev", false, "开发时从当前目录 web/ 读取前端文件")
-	data := flag.String("data", "desk-tycoon-data", "进行中对局的存档目录，设为 off 仅使用内存")
+	defaultData := "desk-tycoon-data"
+	if desktop == "1" {
+		if exe, err := os.Executable(); err == nil {
+			defaultData = filepath.Join(filepath.Dir(exe), defaultData)
+		}
+	}
+	data := flag.String("data", defaultData, "进行中对局的存档目录，设为 off 仅使用内存")
 	flag.Parse()
 	if *printVersion {
 		fmt.Printf("Desk Tycoon %s\n", version)
@@ -173,19 +192,68 @@ func main() {
 		Handler: app, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
 		WriteTimeout: 25 * time.Second, IdleTimeout: 65 * time.Second, MaxHeaderBytes: 16384,
 	}
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt)
+	defer signal.Stop(signals)
+	quit := make(chan struct{}, 1)
+	saveExit := func() error {
+		if err := app.SaveAndStop(); err != nil {
+			return err
+		}
+		select {
+		case quit <- struct{}{}:
+		default:
+		}
+		return nil
+	}
+	launch := func() { go openBrowser(url) }
+	if *trayEnabled {
+		closeTray, err := startTray(trayOptions{
+			open: launch, saveExit: saveExit, warn: showProblem,
+			saving: *data != "" && *data != "off",
+		})
+		if err != nil {
+			_ = listener.Close()
+			startupError("无法在 Windows 通知区域显示工位大亨。请检查资源管理器是否正常运行，或用 -tray=false 在命令行启动。\n%v", err)
+		}
+		defer closeTray()
+	}
 	go app.Run(ctx)
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(listener) }()
 	fmt.Printf("\n  园区资产运营表  |  局域网协作服务  %s\n\n  本机     %s\n", version, url)
 	for _, link := range links() {
 		fmt.Printf("  局域网   %s\n", link)
 	}
-	fmt.Println("\n  联机时保持此窗口运行。按 Ctrl+C 停止服务。")
-	if *open {
-		go openBrowser(url)
+	if *trayEnabled {
+		fmt.Println("\n  右键单击通知区域的工位大亨图标即可退出。")
+	} else {
+		fmt.Println("\n  按 Ctrl+C 停止服务。")
 	}
-	go func() { <-ctx.Done(); _ = srv.Close() }()
-	if err := srv.Serve(listener); err != nil && err != http.ErrServerClosed {
-		log.Fatal(err)
+	if *open {
+		launch()
+	}
+	for {
+		select {
+		case <-signals:
+			if err := saveExit(); err != nil {
+				log.Printf("存档失败，服务仍在运行。修复后请重试。%v", err)
+			}
+		case <-quit:
+			cancel()
+			// The room locks already drained game mutations. Close long polls
+			// immediately rather than keeping the port busy for 15 seconds.
+			_ = srv.Close()
+			<-served
+			return
+		case err := <-served:
+			if err != nil && err != http.ErrServerClosed {
+				_ = app.SaveAndStop()
+				startupError("服务已停止，%v", err)
+			}
+			return
+		}
 	}
 }

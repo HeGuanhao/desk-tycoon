@@ -381,6 +381,27 @@ h1 {
   border-radius: 0;
   padding: 0 16px;
 }
+.header-actions .return-book {
+  border: 1px solid var(--border);
+  background: white;
+  color: #536364;
+  padding: 0 12px;
+  font-size: 13px;
+  height: 30px;
+}
+.header-actions .return-book:hover {
+  background: #edf6f2;
+  color: var(--green);
+}
+@media (max-width: 560px) {
+  .masked .header-actions .profile {
+    display: none;
+  }
+  .header-actions .return-book {
+    padding: 0 7px;
+    font-size: 12px;
+  }
+}
 #tabs .active,
 #tabs .active:hover {
   color: var(--green);

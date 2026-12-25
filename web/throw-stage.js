@@ -1,9 +1,9 @@
 import { T, PI, TAU, makeStudio, part } from './solid.js'
 import { figurine } from './transport.js'
-import { releaseTime, pipOrder, faceNormals, throwTiming } from './throw-path.js'
+import { releaseTime, pipOrder, throwTiming } from './throw-path.js'
 
 const edge = 0.145
-const front = new T.Vector3(0, 0, 1)
+const topView = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), -PI / 2)
 const up = new T.Vector3(0, 1, 0)
 const angles = [
   [0, 0, 0],
@@ -32,6 +32,8 @@ export function die(scene) {
   const ivory = new T.MeshStandardMaterial({ color: 0xfff5de, roughness: 0.34, metalness: 0.028 })
   const shell = new T.Mesh(geo, ivory)
   const pigment = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.53 })
+  // Flush painted faces avoid side pips peeking over the rim at the top-down stop.
+  const pip = new T.CircleGeometry(1, 28)
   part(shell, pigment, (b) => {
     for (const [j, rot] of angles.entries()) {
       b.at(0, 0, 0, rot, () => {
@@ -40,20 +42,22 @@ export function die(scene) {
             y = (1 - Math.floor(dot / 3)) * 0.247
           const r = j === 0 ? 0.14 : 0.084
           const red = j === 0 || j === 3
-          b.drum(x, y, 0.499, r + 0.013, 0.005, '#decfb6', 22, r + 0.013, [PI / 2, 0, 0])
-          b.drum(x, y, 0.502, r, 0.006, red ? '#b7382c' : '#253f4c', 22, r - 0.002, [PI / 2, 0, 0])
+          b.add(pip, x, y, 0.5005, r + 0.012, r + 0.012, 1, '#decfb6')
+          b.add(pip, x, y, 0.501, r, r, 1, red ? '#b7382c' : '#253f4c')
         }
       })
     }
   })
+  pip.dispose()
   scene.add(shell)
   return shell
 }
 
 export function landingRotation(value, offset = 0) {
-  return new T.Quaternion()
-    .setFromAxisAngle(up, offset)
-    .multiply(new T.Quaternion().setFromUnitVectors(new T.Vector3(...faceNormals[value - 1]), front))
+  // Undo the exact pip face transform, then lay it flat, normal +Y.
+  // The overhead cameras look along -Y and use -Z as screen up.
+  const face = new T.Quaternion().setFromEuler(new T.Euler(...angles[value - 1]))
+  return new T.Quaternion().setFromAxisAngle(up, offset).multiply(topView).multiply(face.invert())
 }
 
 export function shadowMap() {
@@ -127,7 +131,7 @@ export function buildThrowStage() {
       d.shadow.visible = d.shape.visible = i < count
       if (i >= count) continue
       const k = i - (count - 1) / 2
-      d.to = landingRotation(values[i], k * 0.085 - 0.08)
+      d.to = landingRotation(values[i])
       d.from = new T.Quaternion().setFromAxisAngle(up, facing)
       // Supporting two lower cubes and a third balanced above them.
       const col = count === 1 || (i === 1 && count === 3) ? 0 : i === 0 ? -0.5 : 0.5
@@ -138,7 +142,7 @@ export function buildThrowStage() {
         0.098 + row * 0.048,
       ).applyQuaternion(d.from)
       if (i) d.from.multiply(new T.Quaternion().setFromAxisAngle(up, i === 1 ? -PI / 2 : PI / 2))
-      d.final = new T.Vector3(0.504 + k * (end + 0.113), end * 0.5, 0.199 + 0.041 * (i % 2))
+      d.final = new T.Vector3(0.504 + k * (end + 0.113), end * 0.5, 0.199)
     }
     frame(0)
   }
@@ -185,6 +189,19 @@ export function buildThrowStage() {
       d.shadow.scale.set(width, width * 0.95, 1)
       d.shadow.material.opacity = 0.98 / (1 + space * 2.5)
     }
+    // Crane up after release. At rest the full face is parallel to the
+    // image plane; no numbers on adjacent faces can be mistaken for it.
+    const f = Math.min(1, Math.max(0, (t - 0.46) / 0.35))
+    const k = f * f * (3 - 2 * f)
+    const pitch = Math.atan2(2.3 - 0.852, 8) * (1 - k) + (PI / 2) * k
+    camera.rotation.x = -pitch
+    camera.position.set(
+      0.504 * k,
+      0.852 * (1 - k) + end * 0.5 * k + 8.13 * Math.sin(pitch),
+      0.199 * k + 8.13 * Math.cos(pitch),
+    )
+    camera.zoom = 1 + k * ([0, 1.78, 1.67, 1.49][count] - 1)
+    camera.updateProjectionMatrix()
     renderer.render(scene, camera)
   }
   return {

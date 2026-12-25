@@ -2,6 +2,8 @@ package server
 
 import (
 	"bytes"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -42,6 +44,7 @@ func TestCheckpointOnRestart(t *testing.T) {
 			t.Fatal("saving failed")
 		}
 	}
+	move(0, game.Action{Type: "botSpeed", Arg: 150}, "")
 	move(0, game.Action{Type: "start"}, "")
 	move(1, game.Action{Type: "comment"}, "不保存在存档里")
 	// Choose a safe lot regardless of the generated road hazards.
@@ -65,11 +68,11 @@ func TestCheckpointOnRestart(t *testing.T) {
 	before := encode(r.view(0, now, false).Game)
 	hand := encode(r.g.Players[0].Hand)
 	r = load(1).find(code)
-	if r == nil || r.rules != rules || r.version <= old || r.lookup(a) != 0 || r.lookup(b) != 1 || r.lookup(seatKey(a)) != -1 || r.members[0].Online || !r.members[2].Bot {
+	if r == nil || r.speed() != 150 || r.rules != rules || r.version <= old || r.lookup(a) != 0 || r.lookup(b) != 1 || r.lookup(seatKey(a)) != -1 || r.members[0].Online || !r.members[2].Bot {
 		t.Fatal("room metadata or login lost")
 	}
 	if !bytes.Equal(before, encode(r.g)) || !bytes.Equal(hand, encode(r.g.Players[0].Hand)) {
-		t.Fatal("purchase or private hand changed")
+		t.Fatal("purchase or inventory changed")
 	}
 	now = now.Add(3 * time.Hour)
 	r.touch(0, now)
@@ -136,5 +139,67 @@ func TestQuickSaveCleanupAndRematch(t *testing.T) {
 	}
 	if _, err = os.Stat(r.file); err != nil {
 		t.Fatal("rematch missing", err)
+	}
+}
+
+func TestSaveAndStopRetriesFailedWriteAndRestoresDecision(t *testing.T) {
+	dir := t.TempDir()
+	s := New(fstest.MapFS{}, nil)
+	if _, err := s.Load(dir); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	r, err := s.create(request{Quick: true, Name: "甲", Limit: 2, Rounds: 20}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Keep the last successful save in place, and force a write error.
+	file := r.file
+	r.file = filepath.Join(file, "unwritable")
+	r.g.Players[0].Hand = []string{"plan"}
+	r.g.Plots[1].Hazard = ""
+	if err = s.SaveAndStop(); err == nil || !r.saveFailed || s.stopping.Load() {
+		t.Fatal("failed save closed service")
+	}
+	if _, err = os.Stat(file); err != nil {
+		t.Fatal("lost last save", err)
+	}
+	ts := httptest.NewServer(s)
+	defer ts.Close()
+	token := r.members[0].token
+	a := request{Code: r.code, Token: token, Version: r.version, Action: game.Action{Type: "card", Card: "plan", Arg: 1}}
+	if status, b := post(t, ts.Client(), ts.URL, "action", a); status != 200 || r.g.Phase != "buy" {
+		t.Fatal("cannot keep playing", status, string(b))
+	}
+	r.file = file
+	if err = s.SaveAndStop(); err != nil || r.saveFailed {
+		t.Fatal(err)
+	}
+	if err = s.SaveAndStop(); err != nil {
+		t.Fatal("repeat exit", err)
+	}
+	a.Version = r.version
+	a.Action = game.Action{Type: "accept"}
+	for _, route := range []string{"action", "create", "join", "watch"} {
+		if status, _ := post(t, ts.Client(), ts.URL, route, a); status != http.StatusServiceUnavailable {
+			t.Fatal("request after shutdown", route, status)
+		}
+	}
+	r.members[0].Auto = true
+	r.due = now
+	s.tick(now.Add(time.Second))
+	if r.g.Phase != "buy" {
+		t.Fatal("timer ran after save")
+	}
+	next := New(fstest.MapFS{}, nil)
+	if n, e := next.Load(dir); n != 1 || e != nil {
+		t.Fatal("restore", n, e)
+	}
+	restored := next.find(r.code)
+	if restored == nil || restored.lookup(token) != 0 || restored.g.Phase != "buy" || restored.g.Last.To != 1 || restored.g.Serial != 1 {
+		t.Fatal("did not recover the pending purchase")
+	}
+	if err = restored.g.Apply(0, a.Action); err != nil || restored.g.Plots[1].Owner != 0 {
+		t.Fatal("cannot complete restored purchase", err)
 	}
 }

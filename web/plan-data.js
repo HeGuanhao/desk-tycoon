@@ -106,7 +106,8 @@ export const symbolName = {
   chance: '随机',
   lottery: '彩票',
   shop: '商店',
-  gift: '道具',
+  gift: '礼盒',
+  supply: '补给',
   turn: '改道',
   pit: '地雷',
   audit: '稽查',
@@ -154,7 +155,7 @@ export function example(c) {
     if (owner < 0) continue
     const s = c.sites[id],
       player = players[owner]
-    const value = (s.price * (level + 1)) / 2
+    const value = level ? s.price + (level - 1) * Math.floor(s.price / 4) : s.price / 2
     const bonus = s.street
       ? 20 * (sites.filter((q) => q.street === s.street && q.owner === owner).length - 1)
       : 0
@@ -223,7 +224,11 @@ export function updatePlan(g, c) {
     const type = b.level ? labels[b.building] : b.owner < 0 ? '待开发' : '空地'
     if (p.owner !== b.owner || p.holder !== holder || p.type !== type || p.level !== b.level) {
       lots.push(p)
-      if (p.big && p.owner !== b.owner) for (let i = p.id - 1; i <= p.id + 1; i++) tiles.add(i)
+      // Each stop carries the owner's colour and one dash per building level.
+      if (p.owner !== b.owner || p.level !== b.level) {
+        const span = p.big ? 1 : 0
+        for (let i = p.id - span; i <= p.id + span; i++) tiles.add(i)
+      }
     }
     p.owner = b.owner
     p.holder = holder
@@ -239,7 +244,7 @@ export function updatePlan(g, c) {
     lottery: 'lottery',
     detour: 'turn',
     pay: 'pay',
-    supply: 'gift',
+    supply: 'supply',
   }
   const drop = { bag: 'gift', cash: 'cash', ticket: 'ticket', pit: 'pit', audit: 'audit', detour: 'turn' }
   for (const p of road) {

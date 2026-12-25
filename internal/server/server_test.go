@@ -116,6 +116,18 @@ func TestLANRoom(t *testing.T) {
 	if bytes.Contains(b, []byte(guest.Token)) || strings.Count(string(b), `"hand"`) != 1 {
 		t.Fatal("seat privacy")
 	}
+	if len(g.Bags) != len(g.Members) || g.BotSpeed != 100 || len(g.Bags[1]) == 0 || len(g.Bags[3]) == 0 || len(g.Bags[0]) != len(g.Hand) {
+		t.Fatal("member inventory missing")
+	}
+	guestReq.Version, guestReq.Type, guestReq.Arg = g.Version, "botSpeed", 200
+	if status, _ = post(t, client, srv.URL, "action", guestReq); status == 200 {
+		t.Fatal("guest changed AI speed")
+	}
+	guestReq.Type, guestReq.Card, guestReq.Arg = "card", g.Bags[0][0], 1
+	if status, _ = post(t, client, srv.URL, "action", guestReq); status == 200 {
+		t.Fatal("guest used another player's card")
+	}
+	guestReq.Card, guestReq.Arg = "", 0
 	guestReq.Type, guestReq.Version = "roll", g.Version
 	if status, _ = post(t, client, srv.URL, "action", guestReq); status == 200 {
 		t.Fatal("wrong turn")
@@ -174,5 +186,86 @@ func TestManualAutoAndPause(t *testing.T) {
 	f("restart", 0)
 	if r.g.Round != 1 || r.members[0].Auto || r.g.Phase != "roll" {
 		t.Fatal("rematch")
+	}
+}
+
+func TestBotPaceFollowsTheActualMove(t *testing.T) {
+	s := New(fstest.MapFS{}, nil)
+	now := time.Unix(1777777777, 0)
+	r, err := s.create(request{Limit: 2, Name: "小周", Rounds: 20}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.start(now)
+	r.members[0].Auto = true
+	r.g.Players[0].Hand = []string{"plan"}
+	for i := range r.g.Plots {
+		r.g.Plots[i].Hazard = ""
+	}
+	if err := r.applyGame(0, game.Action{Type: "card", Card: "plan", Arg: 6}, now); err != nil {
+		t.Fatal(err)
+	}
+	r.schedule(now)
+	p := r.g.Last.Pace
+	if p == nil || p.ThrowMS != 0 || p.TravelMS < 1400 || r.due != now.Add(time.Duration(p.TravelMS+480)*time.Millisecond) {
+		t.Fatalf("wrong pacing %+v %v", p, r.due)
+	}
+	version := r.version
+	r.update(r.due.Add(-time.Millisecond))
+	if r.version != version {
+		t.Fatal("bot interrupted movement")
+	}
+	r.update(r.due)
+	if r.version == version {
+		t.Fatal("bot stalled")
+	}
+	r.members[r.g.Current].Auto = false
+	r.members[r.g.Current].Bot = false
+	r.schedule(now)
+	if !r.due.IsZero() {
+		t.Fatal("human has a timer")
+	}
+	m := game.Move{Dice: []int{6, 6, 6}, Path: []int{1, 2}}
+	short := movePace(&m, true)
+	m.Path = make([]int, 18)
+	long := movePace(&m, true)
+	if short.ThrowMS <= 1050 || short.TravelMS >= long.TravelMS || long.TravelMS > 2200 {
+		t.Fatal("vehicle timing", short, long)
+	}
+}
+
+func TestBotAndPresentationRates(t *testing.T) {
+	now := time.Unix(1777777777, 0)
+	s := New(fstest.MapFS{}, nil)
+	r, err := s.create(request{Limit: 2, Rounds: 20, Name: "同事", Quick: true}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	update := func(speed int) error {
+		return r.apply(0, request{Version: r.version, Action: game.Action{Type: "botSpeed", Arg: speed}}, now)
+	}
+	for _, rate := range []int{0, 1, -5, 55, 300} {
+		if update(rate) == nil {
+			t.Fatal("bad speed", rate)
+		}
+	}
+	for _, rate := range []int{75, 100, 150, 200} {
+		if err := update(rate); err != nil || !r.due.IsZero() {
+			t.Fatal("human timer", rate, err)
+		}
+		r.members[0].Auto = true
+		r.schedule(now)
+		if r.due.Sub(now) != botTime*100/time.Duration(rate) {
+			t.Fatal("wrong automatic delay", rate)
+		}
+		r.members[0].Auto = false
+	}
+	r.members[0].Auto = true
+	if err := r.applyGame(0, game.Action{Type: "roll"}, now); err != nil {
+		t.Fatal(err)
+	}
+	m := r.g.Last.Pace
+	if m.BotSpeed != 200 || r.readyAt.Sub(now) != time.Duration(m.ThrowMS+m.TravelMS+480)*time.Millisecond/2 {
+		t.Fatal("motion out of sync", m)
 	}
 }

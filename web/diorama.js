@@ -1,3 +1,4 @@
+import { lampSites } from './lamps.js'
 import { T, PI, TAU, Batch, part, group, ink, mix, brass, graphite, white, ivory } from './solid.js'
 import { tree, bench, lamp, parked, blooms } from './little-city.js'
 import { marks, road, streets, sites } from './plan-data.js'
@@ -296,19 +297,7 @@ function landscape(b) {
 }
 function greenbelt(s, world) {
   const add = (draw) => (part(world, s.mat, draw).userData.obstacle = true)
-  for (const [x, z] of [
-    [5.751, 5.991],
-    [8.644, 5.322],
-    [13.606, 5.264],
-    [18.782, 2.948],
-    [12.258, 7.149],
-    [23.314, 8.119],
-    [13.361, 12.976],
-    [3.922, 13.125],
-    [11.227, 12.818],
-    [15.704, 8.188],
-  ])
-    add((b) => lamp(b, x, 0.008, z, 0.901))
+  for (const [x, z] of lampSites) add((b) => lamp(b, x, 0.008, z, 0.901))
   const trees = [
     [3.968, 7.37],
     [4.467, 7.037, 0.797],
@@ -389,8 +378,9 @@ function civic(b, type) {
         for (let n = 0; n < 2; n++) {
           const y = 0.197 + j * 0.285,
             x = d * (0.52 + n * 0.182)
-          for (const side of sides) b.box(x, y, 0.367 * side, 0.122, 0.172, 0.019, deep)
-          b.box(0.859 * d, y, 0.159 * (2 * n - 1), 0.018, 0.171, 0.211, deep)
+          for (const side of sides)
+            b.lit(med ? 2 : 1, () => b.box(x, y, 0.367 * side, 0.122, 0.172, 0.019, deep))
+          b.lit(med ? 2 : 1, () => b.box(0.859 * d, y, 0.159 * (2 * n - 1), 0.018, 0.171, 0.211, deep))
         }
       for (let j = 0; j < 3; j++) {
         b.box(0.203 * d, 0.213 + j * 0.279, -0.415, 0.316, 0.131, 0.018, deep)
@@ -471,6 +461,7 @@ const markColors = {
   cash: '#e96a44',
   audit: '#40567b',
   gift: '#e6a634',
+  supply: '#168874',
   pit: '#bc6649',
   meeting: '#d87344',
 }
@@ -508,6 +499,14 @@ function badge(b, type) {
   const line = (u, v, x, z, r = 0.019) => b.rod([u, 0.054, v], [x, 0.054, z], r, white, 8)
   const bar = (x, z, w, d) => b.box(x, 0.055, z, w, 0.019, d, white)
   switch (type) {
+    case 'supply':
+      line(0, -0.158, 0, 0.028, 0.025)
+      for (const side of sides) {
+        line(0.085 * side, -0.036, 0, 0.048, 0.022)
+        bar(side * 0.154, 0.094, 0.038, 0.11)
+      }
+      bar(0, 0.135, 0.33, 0.037)
+      break
     case 'chance':
       b.sweep(
         [

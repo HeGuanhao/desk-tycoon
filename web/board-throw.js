@@ -6,7 +6,6 @@ const smooth = (t) => ((t = clamp(t, 0, 1)), t * t * (3 - 2 * t))
 const v = new T.Vector3()
 const lens = new T.Quaternion()
 const twist = new T.Quaternion()
-const incline = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), 0.194)
 
 // The dice first live in the same depth buffer as the hands and houses.
 // At release, carry the camera-relative rotation, screen position and
@@ -14,7 +13,10 @@ const incline = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), 0.19
 export function boardDice(scene, renderer, camera) {
   const overlay = new T.Scene()
   const view = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 2500)
-  view.position.z = 1250
+  // The presentation camera is independent of the board. Keep the world
+  // floor horizontal, even if players orbit the board while the dice fly.
+  view.position.y = 1250
+  view.rotation.x = -PI / 2
   const sun = new T.DirectionalLight(0xfff4e1, 1.95)
   sun.position.set(-0.56, 1, 0.58)
   const rim = new T.DirectionalLight(0xc4ddff, 0.7)
@@ -25,7 +27,8 @@ export function boardDice(scene, renderer, camera) {
     plane,
     new T.MeshBasicMaterial({ color: 0x152e2b, depthWrite: false, transparent: true, opacity: 0 }),
   )
-  veil.position.z = -600
+  veil.position.y = -600
+  veil.rotation.x = -PI / 2
   veil.renderOrder = -2
   overlay.add(veil)
   const mask = shadowMap()
@@ -41,6 +44,7 @@ export function boardDice(scene, renderer, camera) {
       plane,
       new T.MeshBasicMaterial({ map: mask, transparent: true, depthWrite: false }),
     )
+    shadow.rotation.x = -PI / 2
     shadow.renderOrder = -1
     shadow.visible = false
     overlay.add(shadow)
@@ -72,7 +76,7 @@ export function boardDice(scene, renderer, camera) {
         0.012 - (count === 3 ? 0.113 : 0) + row * (rate + 0.012),
         0.098 + row * 0.048,
       )
-      d.to = incline.clone().multiply(landingRotation(values[i], (i - (count - 1) / 2) * 0.105 - 0.078))
+      d.to = landingRotation(values[i])
     }
     actor.grip = cubes.slice(0, count).map((d) => d.cube)
   }
@@ -101,7 +105,7 @@ export function boardDice(scene, renderer, camera) {
         d.origin.copy(d.cube.position).project(camera)
         const depth = -v.copy(d.cube.position).applyMatrix4(camera.matrixWorldInverse).z
         d.unit = (d.cube.scale.x * frame.h * camera.projectionMatrix.elements[5]) / (2 * depth)
-        d.from.multiplyQuaternions(lens, d.cube.quaternion)
+        d.from.multiplyQuaternions(lens, d.cube.quaternion).premultiply(view.quaternion)
         overlay.add(d.cube)
         d.shadow.visible = true
       }
@@ -141,13 +145,13 @@ export function boardDice(scene, renderer, camera) {
         centerY * approach +
         jump * rise +
         endSize * 0.08 * (Math.sin(hop * PI) + 0.22 * Math.sin(skip * PI))
-      d.cube.position.set(x, y, 0)
+      d.cube.position.set(x, span * 0.5 + jump * rise, -y)
       d.cube.scale.setScalar(span)
       d.cube.quaternion.copy(d.from).slerp(d.to, angle)
       twist.setFromAxisAngle(d.axis, TAU * angle * (i === 1 ? -1 : 1))
       d.cube.quaternion.premultiply(twist)
-      d.shadow.position.set(x + 3, centerY - endSize * 0.567, -300)
-      d.shadow.scale.set(endSize * 1.73, endSize * 0.44, 1)
+      d.shadow.position.set(x + 3, -300, -centerY + endSize * 0.114)
+      d.shadow.scale.set(endSize * 1.85, endSize * 1.87, 1)
       d.shadow.material.opacity = fade * (0.92 - 0.54 * up)
     }
     return { x: centerX + w / 2, y: h / 2 - centerY + endSize * 0.72, fade }

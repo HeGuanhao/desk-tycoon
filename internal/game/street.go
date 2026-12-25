@@ -63,7 +63,7 @@ func (g *Game) damage(pos int, all bool, reason string) {
 		b.Level = 0
 	}
 	if b.Level == 0 {
-		b.Due, b.Meeting = 0, false
+		b.Due, b.Meeting, b.Entry = 0, false, 0
 		g.notice(b.Owner, 0, "%s，%s变为空地，产权保留，可重新建设", reason, Sites[pos].Name)
 	} else {
 		g.notice(b.Owner, 0, "%s，%s降至 %d 级", reason, Sites[pos].Name, b.Level)
@@ -111,7 +111,8 @@ func (g *Game) defend(pos int) error {
 func (g *Game) event() {
 	pool := []string{"tea", "repair", "bonus", "coffee", "plan", "build", "take", "meet", "printer", "detour", "bike", "car",
 		"found", "found", "refund", "dividend", "dividend", "dues", "tax", "points", "points", "giveaway", "insurance", "relief"}
-	var plots, owners, people, upgrade []int
+	var plots, owners, people []int
+	renovation := false
 	var owned [4][]int
 	for i, b := range g.Plots {
 		if !canonical(i) || b.Owner < 0 || b.Level == 0 || g.Players[b.Owner].Out {
@@ -122,7 +123,7 @@ func (g *Game) event() {
 			continue
 		}
 		if b.Level < Sites[i].Limit() {
-			upgrade = append(upgrade, i)
+			renovation = true
 		}
 		if len(owned[b.Owner]) == 0 {
 			owners = append(owners, b.Owner)
@@ -137,7 +138,7 @@ func (g *Game) event() {
 	if len(owners) > 1 {
 		pool = append(pool, "swap", "swap")
 	}
-	if len(upgrade) > 0 {
+	if renovation {
 		pool = append(pool, "renovate")
 	}
 	streets := g.busyStreets()
@@ -208,10 +209,8 @@ func (g *Game) event() {
 		}
 		g.damage(j, event == "fire", reason)
 	case "renovate":
-		j := pick(upgrade)
-		g.Plots[j].Level++
-		g.development[Sites[j].Zone]++
-		g.bulletin("城市更新 · %s 的%s免费升至 %d 级", g.Players[g.Plots[j].Owner].Name, Sites[j].Name, g.Plots[j].Level)
+		// The upgrade grant can only be redeemed on a future visit.
+		g.gift("build")
 	case "green":
 		g.convertPark(pick(g.parkOptions(false)))
 	case "choosePark", "chooseJail", "chooseHospital":

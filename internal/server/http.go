@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/HeGuanhao/desk-tycoon/internal/game"
@@ -24,6 +25,7 @@ import (
 // a slow client. Waiters listen to the room's change channel instead of polling.
 type Server struct {
 	mu       sync.Mutex
+	stopping atomic.Bool
 	rooms    map[string]*room
 	links    func() []string
 	static   http.Handler
@@ -57,7 +59,9 @@ func (s *Server) tick(now time.Time) {
 	s.mu.Unlock()
 	for _, r := range all {
 		r.mu.Lock()
-		r.update(now)
+		if !s.stopping.Load() {
+			r.update(now)
+		}
 		expired := r.expired
 		r.mu.Unlock()
 		if expired {
@@ -86,6 +90,9 @@ func (s *Server) create(a request, now time.Time) (*room, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.stopping.Load() {
+		return nil, errors.New("服务正在退出")
+	}
 	if len(s.rooms) >= maxRooms {
 		return nil, errors.New("服务繁忙，请稍后重试")
 	}
@@ -208,6 +215,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		fail(w, req, 400, "请求内容无效")
 		return
 	}
+	if s.stopping.Load() {
+		fail(w, req, http.StatusServiceUnavailable, "服务正在退出")
+		return
+	}
 	now := time.Now()
 	if route == "/api/create" {
 		r, err := s.create(a, now)
@@ -230,7 +241,20 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		fail(w, req, 404, "未找到协作，请确认编号与服务器地址")
 		return
 	}
-	r.mu.Lock()
+	// Recheck after taking the lock. SaveAndStop may have completed
+	// while this request was waiting for the room.
+	lockRoom := func() bool {
+		r.mu.Lock()
+		if !s.stopping.Load() {
+			return true
+		}
+		r.mu.Unlock()
+		fail(w, req, http.StatusServiceUnavailable, "服务正在退出")
+		return false
+	}
+	if !lockRoom() {
+		return
+	}
 	if route == "/api/join" {
 		id, err := r.enter(a.Name, now)
 		if err != nil {
@@ -273,7 +297,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			return
 		case <-signal:
 		}
-		r.mu.Lock()
+		if !lockRoom() {
+			return
+		}
 		id = r.lookup(a.Token)
 		if id < 0 {
 			r.mu.Unlock()

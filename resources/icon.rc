@@ -1,0 +1,3 @@
+// Regenerate from the project root with MinGW-w64 windres (x86_64).
+// windres -I resources -i resources/icon.rc -O coff -o icon_windows_amd64.syso
+1 ICON "desk-tycoon.ico"

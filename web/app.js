@@ -29,6 +29,7 @@ import { panel } from './panel.js'
 import { roomLinks, selectLink } from './invite.js'
 import { dialog, dismiss } from './dialogs.js'
 import { rideTip } from './commerce.js'
+import { playbackSpeeds, playbackRate } from './camera.js'
 import { selection, updateSelection, inspectTickets } from './lottery.js'
 import { aimChoices, aimResult } from './targeting.js'
 import { drawSheet, selectCell } from './sheets.js'
@@ -41,6 +42,8 @@ import {
   reuseMap,
   toggleOrbit,
   flipBoard,
+  toggleNight,
+  displayModes,
   switchDepth,
   receiveGesture,
   onArrival,
@@ -52,7 +55,7 @@ let lastSelection = {},
   scrollPositions = {},
   restore = null
 const grid = $('#grid')
-const playableTab = (k) => ['ledger', 'map', 'logs', 'stocks'].includes(k)
+const playableTab = (k) => ['ledger', 'map', 'logs', 'stocks', 'assets'].includes(k)
 const isReady = () => S.cat && !S.pending
 const isInput = (el) => !!el.closest('input,textarea,select,[contenteditable]')
 function toggleSide(show) {
@@ -171,7 +174,9 @@ function go(tab) {
   closeMenus()
   S.tab = tab
   S.selected =
-    lastSelection[tab] || { ledger: 'B4', report: 'B4', summary: 'B4', stocks: 'A3', logs: 'D2' }[tab] || 'B4'
+    lastSelection[tab] ||
+    { ledger: 'B4', assets: 'A1', report: 'B4', summary: 'B4', stocks: 'A3', logs: 'D2' }[tab] ||
+    'B4'
   S.zoom = tab === 'map' ? S.mapZoom : S.sheetZoom
   if (!S.report) remember('gw.tab', tab)
   if (isSmallScreen()) S.mobileSide = false
@@ -317,7 +322,7 @@ function render(what, old) {
     if (
       newRun ||
       (prev && !g) ||
-      (old && !g && (old.host !== r.host || r.members.length !== old.members.length))
+      (old && !g && S.dialog !== 'share' && (old.host !== r.host || r.members.length !== old.members.length))
     )
       dismiss()
     else if (S.dialog === 'rules' && old && !g && !host()) dialog('rules')
@@ -337,6 +342,7 @@ function render(what, old) {
     prev && g && old.comments?.length !== r.comments?.length && g.log.length === prev.log.length
   if (!commentOnly) draw()
   renderSide()
+  if (r && S.dialog && /^(share|hand|inspectItem|person)(:|$)/.test(S.dialog)) dialog(S.dialog)
   if (moved && g.last.who === r.you && S.tab === 'ledger') showLast()
   if (moved && prev && !newRun && S.tab !== 'map' && !S.dialog && g.last.dice?.length)
     showDice(g, g.last, true)
@@ -456,6 +462,10 @@ async function action(a, node) {
     go(v)
     return
   }
+  if (key === 'returnBook' && S.report) {
+    cover(false)
+    return
+  }
   if (key === 'cover') {
     cover(true)
     return
@@ -488,6 +498,8 @@ async function action(a, node) {
       'orbit',
       'depth',
       'flipBoard',
+      'night',
+      'speed',
       'side',
     ].includes(key)
   )
@@ -591,6 +603,10 @@ async function action(a, node) {
       }
       break
     }
+    case 'botSpeed':
+      if (host() && playbackSpeeds.includes(i / 100) && i !== S.room.botSpeed)
+        await command('botSpeed', { arg: i })
+      break
     case 'start':
     case 'back':
     case 'restart':
@@ -649,7 +665,7 @@ async function action(a, node) {
       S.shortcut = $('#shortcut').value
       put('autoHide', S.autoHide ? '1' : '0')
       put('movement', S.movement ? '1' : '0')
-      put('motionSpeed', String(S.motionSpeed))
+      setPlayback(S.motionSpeed)
       put('followPiece', S.followPiece ? '1' : '0')
       put('shortcut', S.shortcut)
       dismiss()
@@ -658,6 +674,13 @@ async function action(a, node) {
       syncFormat()
       if (S.tab === 'map') drawMap(pick)
       toast('个人设置已保存')
+      break
+    case 'speed':
+      setPlayback(playbackSpeeds[(playbackSpeeds.indexOf(S.motionSpeed) + 1) % playbackSpeeds.length])
+      toast('动画速度 · ' + S.motionSpeed + ' 倍')
+      break
+    case 'night':
+      toggleNight()
       break
     case 'flipBoard':
       flipBoard()
@@ -753,8 +776,9 @@ async function action(a, node) {
         toast('已购入 ' + picks.map((n) => String(n).padStart(2, '0')).join('、') + ' 号彩票')
       break
     }
-    case 'construct':
-      await send('build', { arg: i })
+    case 'showLanding':
+      dismiss()
+      toggleSide(true)
       break
     case 'discard':
       await send('discard', { card: v })
@@ -922,6 +946,13 @@ setInterval(() => {
   if (!document.hidden) updateClock()
 }, 1000)
 setupBook(draw, go)
+function setPlayback(rate, save = true) {
+  S.motionSpeed = playbackRate(rate)
+  document.documentElement.style.setProperty('--playback', String(S.motionSpeed))
+  if (save) put('motionSpeed', String(S.motionSpeed))
+  displayModes()
+}
+setPlayback(S.motionSpeed, false)
 boot(render, reset, receiveGesture).catch((err) => {
   console.error(err)
   grid.innerHTML =

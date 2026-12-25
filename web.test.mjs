@@ -21,6 +21,7 @@ import {
   miniPlayers,
   nextStop,
   updatePlan,
+  marks,
 } from './web/plan-data.js'
 import { branches } from './web/facilities.js'
 import { graphics } from './web/avenues.js'
@@ -32,13 +33,18 @@ import {
   anchoredPan,
   badgePosition,
   viewpoint,
+  orbitDrag,
+  playbackRate,
   pathPoint,
   stepProgress,
   duration,
   animationTime,
   heading,
 } from './web/camera.js'
-import { holdings } from './web/holdings.js'
+import { holdings, salePrice } from './web/holdings.js'
+import { assetDetails } from './web/asset-sheet.js'
+import { lampSites, curbLights } from './web/lamps.js'
+import { roomPage, bagPage, inspectItem } from './web/room-pages.js'
 import { availableNumbers, selection, updateSelection, ticketCost } from './web/lottery.js'
 import { landingText } from './web/movement-notice.js'
 import { mapHint, lotChanges, placeTooltip } from './web/map-info.js'
@@ -52,8 +58,16 @@ import {
   itemSummary,
   itemSymbol,
 } from './web/commerce.js'
-import { pathChoices, aimChoices, aimResult, eligible, stopText } from './web/targeting.js'
-import { elapsed, S } from './web/ui.js'
+import {
+  currentProperty,
+  landingCardReady,
+  pathChoices,
+  aimChoices,
+  aimResult,
+  eligible,
+  stopText,
+} from './web/targeting.js'
+import { elapsed, S, roadNote } from './web/ui.js'
 import { invitationURLs, invitationBlock, roomLinks } from './web/invite.js'
 import { boot, refreshInvites, openRoom, command } from './web/client.js'
 
@@ -502,7 +516,7 @@ test('step choices stop at a rival roadblock and follow the correct return lane'
   )
 })
 
-test('map selection uses the same affordability and target rules as the list', () => {
+test('remote targeting excludes onsite cards, including all three large property entrances', () => {
   const before = { room: S.room, cat: S.cat, aim: S.aim }
   try {
     const plots = Array.from({ length: 120 }, () => ({ owner: -1 }))
@@ -519,14 +533,33 @@ test('map selection uses the same affordability and target rules as the list', (
       rounds: 20,
       current: 0,
     }
-    S.cat = { sites, tools: { take: { target: 'other' }, wreck: { target: 'demolish' } } }
-    S.room = { game: g, you: 0, members: [{}, {}], hand: ['take', 'plan', 'wreck'] }
+    S.cat = {
+      sites,
+      tools: { take: { target: 'landing' }, build: { target: 'landing' }, wreck: { target: 'demolish' } },
+    }
+    S.room = { game: g, you: 0, members: [{}, {}], hand: ['build', 'take', 'plan', 'wreck'] }
     S.aim = 'take'
     assert.equal(aimChoices().length, 0)
     g.players[0].cash = 4500
-    assert.equal(aimChoices().length, 1)
-    assert.equal(aimResult(8).arg, 9)
-    assert.equal(aimResult(10).cost, 4500)
+    assert.equal(aimChoices().length, 0)
+    assert.equal(aimChoices('build').length, 0)
+    assert.ok(!aimResult(8))
+    g.phase = 'take'
+    g.serial = 1
+    g.last = { who: 0, to: 8, serial: 1 }
+    g.players[0].pos = 8
+    assert.ok(currentProperty(9) && !currentProperty(1))
+    assert.ok(landingCardReady('take') && !landingCardReady('build'))
+    assert.equal(aimChoices().length, 0)
+    g.phase = 'upgrade'
+    assert.ok(landingCardReady('build') && !landingCardReady('take'))
+    g.used = true
+    assert.ok(!landingCardReady('build'))
+    g.used = false
+    g.serial = 2
+    assert.ok(!currentProperty(9))
+    g.phase = 'roll'
+    g.players[0].pos = 2
     assert.match(stopText(9), /青禾.*1,050/)
     S.aim = 'plan'
     assert.equal(aimResult(8).arg, 6)
@@ -534,6 +567,8 @@ test('map selection uses the same affordability and target rules as the list', (
     assert.ok(!aimResult(10))
     S.aim = 'wreck'
     assert.equal(aimChoices().length, 1)
+    assert.equal(aimResult(8).arg, 9)
+    assert.equal(aimResult(10).arg, 9)
     g.round = 20
     assert.equal(aimChoices().length, 0)
     g.used = true
@@ -606,7 +641,7 @@ test('SVG fragments are balanced before they are patched into the board', () => 
   check(graphics({ hospital: true, jail: true }))
 })
 
-test('a local update repaints only changed roads and large parcel ownership bands', () => {
+test('changed colours, levels and footprints repaint the exact affected road stops', () => {
   const g = { players: [{ name: '甲' }], plots: road.map(() => ({ owner: -1, level: 0 })) }
   const c = { sites: road.map(() => ({ kind: 'road' })) }
   updatePlan(g, c)
@@ -618,7 +653,9 @@ test('a local update repaints only changed roads and large parcel ownership band
     d.lots.map((p) => p.id),
     [1],
   )
-  assert.equal(d.tiles.size, 0)
+  assert.deepEqual([...d.tiles], [1])
+  g.plots[1].level = 2
+  assert.deepEqual([...updatePlan(g, c).tiles], [1])
   g.plots[9] = { owner: 0, level: 2, building: 'park' }
   g.plots[24].hazard = 'cash'
   d = updatePlan(g, c)
@@ -628,6 +665,22 @@ test('a local update repaints only changed roads and large parcel ownership band
     [9],
   )
   assert.equal(d.icons, true)
+  g.plots[9].level = 3
+  assert.deepEqual([...updatePlan(g, c).tiles], [8, 9, 10])
+  c.sites[11].kind = 'supply'
+  g.plots[21].hazard = 'bag'
+  d = updatePlan(g, c)
+  assert.equal(marks[11], 'supply')
+  assert.equal(marks[21], 'gift')
+  assert.equal(roadNote('bag', { round: 5, rounds: 20 }), '礼盒 · 随机获得一件道具 · 第 6 期刷新')
+  assert.match(roadNote('bag', { round: 6, rounds: 20 }), /11 期刷新/)
+  assert.match(roadNote('bag', { round: 16, rounds: 20 }), /最后一批/)
+  g.plots[21].hazard = ''
+  g.plots[41].hazard = 'bag'
+  assert.deepEqual([...updatePlan(g, c).tiles], [21, 41])
+  assert.equal(marks[21], undefined)
+  assert.equal(marks[41], 'gift')
+  assert.equal(marks[11], 'supply')
 })
 
 test('personal speed only rescales visual durations', () => {
@@ -996,7 +1049,7 @@ test('a three-stop estate has one entry, cash and equity never double-counted', 
   assert.equal(buyingRoom({ ...p, cash: 1 }, g.prices, 15).budget, 1)
 })
 
-test('a numbered die finishes with the server face toward the viewer at any table angle', () => {
+test('each server result is the single upward face under an overhead camera', () => {
   for (let n = 1; n <= 6; n++) {
     assert.equal(new Set(pipOrder[n]).size, n)
     assert.ok(pipOrder[n].every((j) => j >= 0 && j < 9))
@@ -1006,11 +1059,11 @@ test('a numbered die finishes with the server face toward the viewer at any tabl
     for (let i = -1; i <= 1; i++) {
       const result = landingRotation(n, i * 0.105 - 0.078)
       const normal = a.clone().applyQuaternion(result)
-      assert.ok(normal.z > 0.98)
+      assert.ok(normal.y > 1 - 1e-9)
       for (let k = 0; k < faceNormals.length; k++)
         if (k !== n - 1) {
           const side = new T.Vector3(...faceNormals[k]).applyQuaternion(result)
-          assert.ok(side.z < 0.2)
+          assert.ok(side.y < 1e-9)
         }
     }
   }
@@ -1058,4 +1111,158 @@ test('hotel and fuel wheels land exactly in the centre of every possible server 
       assert.equal((rotation + ((n - 1) * 360) / sectors) % 360, 0)
     }
   }
+})
+
+test('dragging either edge follows the pointer in screen space, even at reverse headings', () => {
+  for (const yaw of [0, 11, 90, 162, 179, -126]) {
+    const angle = boardView(yaw, 51)
+    for (const near of [true, false]) {
+      const start = { angle, near }
+      const before = angle.project(13.5, 8.99)
+      const point = angle.ground(before[0], before[1] + (near ? 5 : -5))
+      const delta = (v) => v.project(...point).map((n, i) => n - v.project(13.5, 8.99)[i])
+      const [x, y] = delta(angle)
+      for (const sign of [-1, 1]) {
+        const { turn } = orbitDrag(start, sign * 32, 0, 1000)
+        const { pull } = orbitDrag(start, 0, sign * 32, 1000)
+        assert.ok(sign * (delta(boardView(turn, 51))[0] - x) > 0)
+        assert.ok(sign * (delta(boardView(yaw, 51 - pull * 0.252))[1] - y) > 0)
+      }
+      assert.ok(orbitDrag(start, 0, near ? -430 : 430, 375).pull > 400)
+      assert.equal(orbitDrag(start, 0, near ? -16 : 16, 375).pull, 16)
+    }
+  }
+})
+test('server presentation times respect the viewer speed and ignore invalid saves', () => {
+  assert.equal(duration(6, 'walk', 0.75, 1500), 2000)
+  assert.equal(duration(6, 'walk', 1.5, 1500), 1000)
+  for (const value of [0, -7, NaN, 999999]) {
+    assert.equal(duration(6, 'walk', 1, value), duration(6, 'walk'))
+  }
+})
+
+test('local 2x and room bot speeds do not double-accelerate the same move', () => {
+  assert.equal(playbackRate(2), 2)
+  assert.equal(playbackRate(1, { botSpeed: 75 }), 0.75)
+  assert.equal(playbackRate(2, { botSpeed: 200 }), 2)
+  assert.equal(playbackRate(0.75, { botSpeed: 200 }), 2)
+  assert.equal(duration(6, 'walk', 2, 1500), 750)
+})
+
+test('asset detail counts one deed per corner, individual stocks and personal cash flows only', () => {
+  const sites = [{ kind: 'small', anchor: 0 }, ...Array(3).fill({ kind: 'large', anchor: 2 })]
+  assert.equal(salePrice(180000), 126000)
+  assert.equal(salePrice(360000), 252000)
+  assert.equal(salePrice(157501), 110250)
+  const log = [
+    { who: 0, delta: -300 },
+    { who: 1, delta: 10 },
+    { who: 0, delta: 0 },
+    { who: 0, delta: 60 },
+  ]
+  const g = {
+    players: [{ cash: 760, realty: 300, worth: 1280, shares: [0, 2], basis: [0, 214] }],
+    plots: [{ owner: 1 }, ...Array(3).fill({ owner: 0, level: 1, value: 300 })],
+    prices: [85, 110],
+    log,
+  }
+  const { total, stocks, changes, titles } = assetDetails(g, 0, sites)
+  assert.equal(total.cash + total.stocks + total.realty, total.worth)
+  assert.deepEqual(
+    titles.map((t) => t.pos),
+    [2],
+  )
+  assert.equal(total.large, 1)
+  assert.deepEqual(
+    stocks.map((s) => [s.i, s.total, s.cost, s.profit]),
+    [[1, 220, 214, 6]],
+  )
+  assert.deepEqual(changes, [log[3], log[0]])
+  assert.equal(log[0].delta, -300)
+})
+
+test('room details and illustrated inventories are scoped to the selected seat', () => {
+  const before = { cat: S.cat, room: S.room, rules: S.rules }
+  try {
+    S.rules = { hospital: true, jail: true, damage: true }
+    const ids = storeCards(S.rules)
+    assert.equal(new Set(ids.map(itemSymbol)).size, 13)
+    for (const id of ids) {
+      assert.match(itemSymbol(id), /<svg .*viewBox="0 0 84 72"/)
+      assert.doesNotMatch(itemSymbol(id), /undefined|<image/)
+    }
+    S.cat = {
+      tools: Object.fromEntries(
+        ids.map((k) => [k, { name: k, help: 'help', target: k === 'guard' ? 'passive' : '' }]),
+      ),
+      handLimit: 6,
+      rideRest: { bike: 2, car: 3 },
+    }
+    const players = [
+      { name: '我', cash: 600, points: 6 },
+      { name: '<林晓>', cash: 800, points: 2 },
+      { name: '人机', cash: 900, points: 8 },
+    ]
+    S.room = {
+      host: 0,
+      you: 0,
+      limit: 3,
+      botSpeed: 150,
+      code: '001234',
+      members: players.map((p, i) => ({ ...p, online: true, bot: i === 2 })),
+      hand: ['bike', 'guard'],
+      bags: [['bike', 'guard'], ['car', 'car'], []],
+      game: { players, phase: 'roll', current: 0, round: 1, rounds: 20 },
+    }
+    const own = bagPage(0)[1],
+      other = bagPage(1)[1],
+      bot = bagPage(2)[1]
+    assert.match(own, /data-a="tool:bike"/)
+    assert.match(own, /data-a="tool:guard"/)
+    assert.match(own, /自动生效/)
+    assert.doesNotMatch(own, /data-a="tool:car"/)
+    assert.match(other, /data-a="inspectItem:1:car"/)
+    assert.match(other, /×2/)
+    assert.match(bot, /暂时没有道具/)
+    for (const text of [other, bot, inspectItem(1, 'car')[1]]) {
+      assert.doesNotMatch(text, /data-a="(?:tool:|use:|discard|store|aim:)|<林晓>/)
+    }
+    const hostView = roomPage()[1]
+    assert.match(hostView, /data-a="botSpeed:150" aria-pressed="true"/)
+    assert.match(hostView, /data-a="hand:2"/)
+    S.room.you = 1
+    const guest = roomPage()[1]
+    assert.doesNotMatch(guest, /data-a="pause"|<林晓>/)
+    assert.equal((guest.match(/data-a="botSpeed:\d+" aria-pressed="\w+" disabled/g) || []).length, 4)
+    S.room.game.phase = 'done'
+    assert.doesNotMatch(roomPage()[1], /botSpeed:/)
+  } finally {
+    Object.assign(S, before)
+  }
+})
+
+test('night accents only illuminate selected surfaces and use unique streetlight sites', () => {
+  assert.equal(new Set(lampSites.map((p) => p.join())).size, 20)
+  const studs = curbLights(road)
+  assert.ok(studs.length > 30)
+  assert.equal(new Set(studs.map((p) => p.join())).size, studs.length)
+  for (const [x, z] of studs) {
+    const offset = Math.min(...road.map(({ pos }) => Math.hypot(pos[0] - x, pos[1] - z)))
+    assert.ok(offset > 0.44 && offset < 0.47)
+  }
+  const solid = new Batch()
+  solid.box(0, 0, 0, 1, 1, 1, '#aaaaaa')
+  const mat = new T.MeshStandardMaterial()
+  const day = solid.mesh(mat)
+  assert.equal(day.geometry.getAttribute('uv'), undefined)
+  const offset = solid.pos.length / 3
+  solid.lit(3, () => solid.box(0, 1, 0, 1, 1, 1, '#fff9cf'))
+  const lit = solid.mesh(mat)
+  const uv = lit.geometry.getAttribute('uv')
+  assert.equal(uv.count, solid.pos.length / 3)
+  assert.equal(uv.getX(offset - 1), 0)
+  assert.ok(uv.getX(offset) > 0.75)
+  day.geometry.dispose()
+  lit.geometry.dispose()
+  mat.dispose()
 })

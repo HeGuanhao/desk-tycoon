@@ -1,4 +1,4 @@
-import { at, num, roadNotes, colors } from './ui.js'
+import { at, num, roadNote, colors } from './ui.js'
 import { tiers, structure } from './architecture.js'
 import { road } from './plan-data.js'
 import { xy } from './town.js'
@@ -20,7 +20,7 @@ export function mapHint(pos, parcel, g, cat, who = 0) {
   if (!parcel && (plot.meeting || plot.hazard)) {
     return {
       name: tile.name,
-      detail: plot.meeting ? '路障 · 截停下一位经过的对手' : roadNotes[plot.hazard],
+      detail: plot.meeting ? '路障 · 截停下一位经过的对手' : roadNote(plot.hazard, g),
       foot: '第 ' + (pos + 1) + ' 格',
     }
   }

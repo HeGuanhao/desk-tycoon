@@ -44,13 +44,15 @@ type Plot struct {
 	Level     int    `json:"level"`
 	Building  string `json:"building"`
 	Rent      int    `json:"rent"`
-	Value     int    `json:"value"`
-	Asking    int    `json:"asking"`
-	Due       int    `json:"due"`
-	Bonus     int    `json:"bonus"`
-	Meeting   bool   `json:"meeting"`
-	Hazard    string `json:"hazard"`
-	Placed    bool   `json:"placed"`
+	// Entry is the level-one value, including any acquisition premium.
+	Entry   int    `json:"entry,omitempty"`
+	Value   int    `json:"value"`
+	Asking  int    `json:"asking"`
+	Due     int    `json:"due"`
+	Bonus   int    `json:"bonus"`
+	Meeting bool   `json:"meeting"`
+	Hazard  string `json:"hazard"`
+	Placed  bool   `json:"placed"`
 }
 
 type Record struct {
@@ -60,16 +62,24 @@ type Record struct {
 	Delta int    `json:"delta"`
 }
 
+// MovePace is the presentation time at 1×, independent of any client clock.
+type MovePace struct {
+	BotSpeed int `json:"botSpeed,omitempty"`
+	ThrowMS  int `json:"throwMs"`
+	TravelMS int `json:"travelMs"`
+}
+
 type Move struct {
-	Outcome string `json:"outcome,omitempty"`
-	Blocked bool   `json:"blocked,omitempty"`
-	Who     int    `json:"who"`
-	From    int    `json:"from"`
-	To      int    `json:"to"`
-	Steps   int    `json:"steps"`
-	Serial  int    `json:"serial"`
-	Path    []int  `json:"path"`
-	Dice    []int  `json:"dice"`
+	Pace    *MovePace `json:"pace,omitempty"`
+	Outcome string    `json:"outcome,omitempty"`
+	Blocked bool      `json:"blocked,omitempty"`
+	Who     int       `json:"who"`
+	From    int       `json:"from"`
+	To      int       `json:"to"`
+	Steps   int       `json:"steps"`
+	Serial  int       `json:"serial"`
+	Path    []int     `json:"path"`
+	Dice    []int     `json:"dice"`
 }
 
 // DrawResult records only settled wins. It never exposes a future draw.
@@ -99,7 +109,7 @@ type Game struct {
 	Round          int              `json:"round"`
 	Rounds         int              `json:"rounds"`
 	Current        int              `json:"current"`
-	Phase          string           `json:"phase"` // roll, buy, upgrade, supply, shop, lottery, spin, target, done
+	Phase          string           `json:"phase"` // roll, buy, upgrade, take, supply, shop, lottery, spin, target, done
 	Hot            int              `json:"hot"`
 	Players        []Player         `json:"players"`
 	Plots          [len(Sites)]Plot `json:"plots"`
@@ -111,7 +121,6 @@ type Game struct {
 	Cost           int              `json:"cost"`
 	Used           bool             `json:"used"`
 	Traded         bool             `json:"traded"`
-	Built          bool             `json:"built"`
 	Last           *Move            `json:"last"`
 	Log            []Record         `json:"log"`
 	Ranking        []int            `json:"ranking"`
@@ -150,7 +159,7 @@ func (g *Game) notice(who, delta int, format string, args ...any) {
 func (g *Game) begin() {
 	g.Phase = "roll"
 	g.Shopped = false
-	g.Used, g.Traded, g.Built = false, false, false
+	g.Used, g.Traded = false, false
 	g.Offered = nil
 	g.Cost = 0
 	g.Choice = ""
@@ -184,10 +193,12 @@ func (g *Game) Apply(who int, a Action) error {
 		case "sell":
 			err = g.sell(a.Arg)
 		case "build":
-			err = g.build(a.Arg)
+			return errors.New("只能在本次停留的自有地块办理升级")
 		default:
 			err = errors.New("请先选择一个可用操作")
 		}
+	case "buy", "upgrade", "take":
+		err = g.decideProperty(a)
 	default:
 		err = g.decide(a)
 	}
@@ -201,10 +212,8 @@ func (g *Game) Apply(who int, a Action) error {
 func (g *Game) decide(a Action) error {
 	p := &g.Players[g.Current]
 	var s Site
-	var b *Plot
 	if p.Pos < Loop {
 		s = g.site(p.Pos)
-		b = &g.Plots[s.Anchor]
 	}
 	if a.Type == "skip" {
 		if g.Phase == "spin" || g.Phase == "target" {
@@ -229,22 +238,6 @@ func (g *Game) decide(a Action) error {
 		if err := g.resolveTarget(a.Arg); err != nil {
 			return err
 		}
-	case "buy":
-		if b.Owner != -1 || !s.Land() {
-			return errors.New("该地块不可购买")
-		}
-		building, label := "house", "住宅"
-		if s.Kind == "large" {
-			if a.Arg < 0 || a.Arg >= len(Buildings) {
-				return errors.New("请选择建筑类型")
-			}
-			building, label = Buildings[a.Arg].ID, Buildings[a.Arg].Name
-		}
-		b.Owner, b.Level, b.Building = g.Current, 1, building
-		g.development[s.Zone]++
-		g.change(g.Current, -g.Cost, "购入%s，建成%s", s.Name, label)
-	case "upgrade":
-		g.upgrade(s.Anchor, g.Cost)
 	case "supply", "shop":
 		if a.Arg < 0 || a.Arg >= len(g.Offered) {
 			return errors.New("道具编号无效")
@@ -270,33 +263,6 @@ func (g *Game) decide(a Action) error {
 	}
 	g.endTurn()
 	return nil
-}
-
-func (g *Game) upgrade(pos, cost int) {
-	b, s := &g.Plots[pos], Sites[pos]
-	b.Level++
-	g.development[s.Zone]++
-	g.change(g.Current, -cost, "%s 升至 %d 级", s.Name, b.Level)
-}
-
-// One remote upgrade per turn at full cost. Visiting your own site is cheaper.
-func (g *Game) build(pos int) error {
-	if g.Built {
-		return errors.New("本期已办理远程建设")
-	}
-	if !g.canUpgrade(pos) {
-		return errors.New("请选择自己尚未满级的项目")
-	}
-	cost := Sites[pos].Price / 2
-	if g.Players[g.Current].Cash < cost {
-		return errors.New("可用资金不足")
-	}
-	g.Built = true
-	g.upgrade(pos, cost)
-	return nil
-}
-func (g *Game) canUpgrade(pos int) bool {
-	return canonical(pos) && g.Plots[pos].Owner == g.Current && g.Plots[pos].Level < Sites[pos].Limit()
 }
 
 func (g *Game) activeCount() int {
@@ -344,8 +310,11 @@ func (g *Game) endTurn() {
 			}
 			if (g.Round-1)%3 == 0 {
 				g.Hot = (g.Hot + 1 + g.rng.Intn(3)) % 4
-				g.refreshHazards()
 				g.notice(-1, 0, "路况更新，%s成为热点，小地租金上浮 30%%", Districts[g.Hot])
+			}
+			g.refreshHazards()
+			if (g.Round-1)%5 == 0 {
+				g.notice(-1, 0, "路边礼盒已刷新，未领取的礼盒移到新位置")
 			}
 		}
 		if g.Players[g.Current].Out {

@@ -25,9 +25,12 @@ const quickStart = `工位大亨 · Desk Tycoon %s
 2. 一个人玩，填写署名后点「单人开始」。多人联机时，只有房主需要运行此程序。
    房主点「创建房间 → 复制链接」，发给同一局域网中的同事。其他人用浏览器打开链接即可。
 3. 底部「园区平面图」打开棋盘。滚轮缩放，左键平移，右键拖动旋转，按 0 复位。
-   点自己的角色可以挥手、欢呼或鞠躬。按空格掷骰，按 F8 切换报表。
-4. 游戏期间保持服务窗口运行，可以最小化。按 Ctrl+C 停止服务。
-   进行中的房间保存在启动目录的 desk-tycoon-data 文件夹。更新时保留它，从原位置启动。
+   只有停在对应地块才能买地或升级。从上沿往下或下沿往上拖可翻面。
+   可点「夜景」或倍速按钮。按空格掷骰，落定后读取顶面点数。点「我的资产」查看明细。
+   点「房间明细」查看同局玩家的道具或调整人机速度。按 F8 切换报表，点「返回台账」恢复。
+4. 关网页不停止服务。点击右下角通知区域里的小人可以重开网页，找不到时点任务栏的向上箭头。
+   房主右键小人，选「保存并退出」。存档失败时服务继续运行，解决写入问题后可重试。
+   进行中的房间保存在程序旁的 desk-tycoon-data 文件夹。更新时保留它，从原位置启动。
    准备区和已经结束的房间不会存档。
 
 请只在可信且允许互访的局域网内使用，不要把服务端口公开到互联网。
@@ -36,13 +39,13 @@ const quickStart = `工位大亨 · Desk Tycoon %s
 
 func build(version, out string) error {
 	if !regexp.MustCompile(`^(dev|v[0-9]+\.[0-9]+\.[0-9]+)$`).MatchString(version) {
-		return fmt.Errorf("版本号应为 dev 或 v1.0.0 这样的版本号")
+		return fmt.Errorf("版本号应为 dev 或 v1.1.0 这样的版本号")
 	}
 	if err := os.MkdirAll(out, 0755); err != nil {
 		return err
 	}
 	target := filepath.Join(out, binary)
-	cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags", "-s -w -X main.version="+version, "-o", target, ".")
+	cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags", "-s -w -H=windowsgui -X main.desktop=1 -X main.version="+version, "-o", target, ".")
 	cmd.Env = append(os.Environ(), "GOOS=windows", "GOARCH=amd64", "CGO_ENABLED=0")
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {

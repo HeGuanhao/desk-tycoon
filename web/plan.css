@@ -120,6 +120,7 @@
   gap: 3px;
   font-size: 12px;
   color: #5b6863;
+  white-space: nowrap;
 }
 .legend-card.reduced .legend-title {
   display: none;
@@ -205,7 +206,7 @@
   .legend-card {
     bottom: 12px;
     right: 12px;
-    width: 145px;
+    width: 157px;
   }
   .legend-card:not(.reduced) .legend-title {
     display: block;
@@ -230,7 +231,7 @@
 }
 @media (min-width: 641px) and (max-height: 780px) {
   .legend-card:not(.reduced) {
-    width: 125px;
+    width: 140px;
     padding: 8px 9px;
   }
   .legend-card:not(.reduced) .legend-items {

@@ -1,3 +1,4 @@
+import { lampSites, curbLights } from './lamps.js'
 import {
   material,
   withLighting,
@@ -34,6 +35,7 @@ const badgeColors = {
   hospital: '#cc6867',
   jail: '#647586',
   gift: '#daa043',
+  supply: '#168874',
   pit: '#c86e41',
   meeting: '#587294',
 }
@@ -44,6 +46,8 @@ export function streetIcon(type, x = 0, y = 0, scale = 1) {
     pit: '<ellipse rx="17" ry="8" cy="6" fill="#ffe8c8"/><path d="M-13 5Q-10-14 0-10Q10-14 13 5Z" fill="#53494a"/><path d="M-6-10H6M-14-6l-3-4m17-4v-5M14-6l3-4" stroke="#fff" stroke-width="3.6" stroke-linecap="round"/>',
     meeting:
       '<path d="M-11 3v12M11 3v12" stroke="white" stroke-width="4"/><rect x="-18" y="-10" width="36" height="15" rx="3" fill="#fffbef"/><path d="M-15 3l8-11m3 11 8-11M7 3l8-11" stroke="#dc7e44" stroke-width="5"/>',
+    supply:
+      '<path d="M0-15V3M-8-3 0 5 8-3M-14 5v8h28V5" stroke="white" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>',
     chance:
       '<text font-family="Arial" text-anchor="middle" y="14" font-size="39" font-weight="bold" fill="white">?</text>',
     lottery:
@@ -334,19 +338,7 @@ function scenery() {
     [7.44, 15.92],
   ])
     out += bench(x, y)
-  for (const [x, y] of [
-    [5.62, 6.02],
-    [8.59, 5.24],
-    [13.76, 5.3],
-    [19.38, 2.81],
-    [12.6, 7.22],
-    [19, 11.31],
-    [23.38, 8.56],
-    [12.85, 12.96],
-    [3.84, 13.41],
-    [10.7, 11.51],
-  ])
-    out += lamp(x, y)
+  for (const [x, y] of lampSites) out += lamp(x, y)
   return out
 }
 function streetSigns() {
@@ -373,6 +365,13 @@ function drawTown(rules) {
     plane(`<polygon points="${edge}" fill="#d3c4aa" stroke="#c2b395" stroke-width=".032"/>`, -11) +
     plane(`<polygon points="${edge}" fill="#edf3e9" stroke="#e3e7d8" stroke-width=".045"/>`, -1)
   let out = base + scenery() + facilities(rules) + streetscape() + pieces.map(lot).join('') + streetSigns()
+  const studs = curbLights(road)
+    .map(([x, z]) => {
+      const [u, v] = xy(x, z, 1)
+      return `<ellipse cx="${u}" cy="${v}" rx="4" ry="3.3"/>`
+    })
+    .join('')
+  out += `<g class="curb-lights" pointer-events="none">${studs}</g>`
   return out + large.map(parcelLabel).join('') + '<g class="road-items">' + road.map(symbol).join('') + '</g>'
 }
 function parcelLabel(p) {

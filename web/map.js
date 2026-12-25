@@ -19,6 +19,8 @@ import {
 } from './ui.js'
 import {
   viewpoint,
+  orbitDrag,
+  playbackRate,
   anchoredPan,
   badgePosition,
   duration,
@@ -176,7 +178,8 @@ function dragTable(turn, dy) {
   magnify = drag.magnify * (1 - w) + 0.834 * w
   fx = drag.lift.fx * (1 - w)
   fy = drag.lift.fy * (1 - w)
-  map.dataset.flip = u >= 0.44 ? '松开翻面' : '继续下拖翻面 · 松开还原'
+  map.dataset.flip =
+    u >= 0.44 ? '松开翻面' : drag.near ? '继续上拖翻面 · 松开还原' : '继续下拖翻面 · 松开还原'
 }
 function settleFlip(complete) {
   const from = { angle, fx, fy, magnify }
@@ -205,6 +208,25 @@ function settleFlip(complete) {
   }
   spinning = requestAnimationFrame(tick)
 }
+let evening = get('night') === '1'
+export function displayModes() {
+  if (!map?.isConnected) return
+  const toggle = map.querySelector('.night-mode')
+  if (!toggle) return
+  toggle.setAttribute('aria-pressed', String(evening))
+  toggle.innerHTML = icon(evening ? 'sun' : 'moon', 15) + (evening ? '白天' : '夜景')
+  toggle.title = evening ? '切回白天' : '点亮路灯，切换夜景'
+  map.classList.toggle('at-night', evening)
+  table?.setNight?.(evening)
+  const speed = map.querySelector('.speed-mode')
+  speed.textContent = S.motionSpeed + '×'
+  speed.setAttribute('aria-label', '播放速度 ' + S.motionSpeed + ' 倍，点击切换')
+}
+export function toggleNight() {
+  evening = !evening
+  put('night', evening ? '1' : '0')
+  displayModes()
+}
 function modeLabel() {
   map.classList.toggle('three-board', !!table)
   map.classList.toggle('board-loading', loading)
@@ -213,6 +235,7 @@ function modeLabel() {
   switcher.title = table ? '切换为轻量平面图' : '切换为立体棋盘'
   switcher.disabled = loading
   map.querySelector('.flip-board').hidden = !table
+  displayModes()
 }
 // A replay can be requested from the ledger before the first lazy import
 // finishes. Hold both the start position and the clock until a map is visible.
@@ -384,9 +407,11 @@ function start() {
       <i></i>${ib('locate', 'pin', '定位到我', 15)}${ib('reset', 'focus', '重置视角（0）', 15)}</div>
     </div>
     <div class="orbit-tools">
-      ${button('orbit', icon('cycle', 15) + '<span>旋转</span>', 'orbit-mode', 'aria-pressed="false" title="点击切换拖动模式，或用右键、Shift 加左键拖动。上下调俯仰，左右旋转。立体模式下继续往下拖可翻面"')}
+      ${button('orbit', icon('cycle', 15) + '<span>旋转</span>', 'orbit-mode', 'aria-pressed="false" title="按住右键直接拖转，长按看背面。也可点击切换模式或按 Shift 加左键。上下调俯仰，左右旋转。立体模式下从上沿往下拖或从下沿往上拖可翻面"')}
       ${button('flipBoard', icon('redo', 15) + '<span>翻转</span>', 'orbit-mode flip-board', 'hidden title="翻转棋盘，再回到当前视角"')}
       ${button('depth', '', 'orbit-mode depth-mode')}
+      ${button('night', '', 'orbit-mode night-mode')}
+      ${button('speed', S.motionSpeed + '×', 'orbit-mode speed-mode', 'title="切换动画速度，房主可在房间明细设置人机速度"')}
       <output class="orbit-angle" hidden></output>
     </div>
     <div id="move-notice" hidden></div>
@@ -395,7 +420,7 @@ function start() {
     <div id="map-tip" role="tooltip" hidden></div>
     <div class="legend-card" data-a="roadInfo">
       <div class="legend-title">路面图例 <span>120 格 · 14 个街区</span></div>
-      <div class="legend-items">${['chance', ...(S.rules.lottery ? ['lottery'] : []), 'shop', 'gift', 'turn', ...(S.rules.hospital ? ['hospital'] : []), ...(S.rules.jail ? ['jail'] : [])].map(legend).join('')}</div>
+      <div class="legend-items">${['chance', ...(S.rules.lottery ? ['lottery'] : []), 'shop', 'gift', 'supply', 'turn', ...(S.rules.hospital ? ['hospital'] : []), ...(S.rules.jail ? ['jail'] : [])].map(legend).join('')}</div>
     </div>
     <div class="zoom-help">${button('reset', icon('focus', 15) + '重置视角', 'reset-label')}</div>
   </div>`
@@ -677,7 +702,12 @@ function travel(g, entry) {
     return coordinates(pos)
   })
   const n = path.length - 1,
-    ms = duration(n, ride, S.motionSpeed)
+    ms = duration(
+      n,
+      ride,
+      playbackRate(S.motionSpeed, entry.replay ? null : m.pace),
+      entry.replay ? 0 : m.pace?.travelMs,
+    )
   const color = colors[m.who]
   mover.innerHTML = `<g class="in-motion ${ride}"></g>`
   const doll = mover.firstElementChild
@@ -1074,6 +1104,29 @@ function inspect(target) {
   tip.style.left = left + 'px'
   tip.style.top = top + 'px'
 }
+// A stationary right press lifts the board for a peek. Ordinary pointer
+// motion takes over immediately, using the original edge for both axes.
+function peekBack(press) {
+  if (!table || reduce()) return
+  setTimeout(() => {
+    if (drag !== press || slid || !table || reduce() || document.hidden || S.report || S.dialog) return
+    const start = performance.now()
+    const height = Math.min(1, Math.max(0.46, map.clientHeight / 520))
+    const distance =
+      ((press.angle.tilt - 12) * height) / 0.252 + 21 + Math.min(236, Math.max(92, map.clientHeight * 0.26))
+    const step = (now) => {
+      if (drag !== press || press.manual || !table || document.hidden || reduce() || S.report || S.dialog)
+        return
+      const u = ramp((now - start) / 660)
+      press.peek = distance * u
+      slid = true
+      dragTable(press.angle.turn, press.peek)
+      update()
+      if (u < 1) requestAnimationFrame(step)
+    }
+    requestAnimationFrame(step)
+  }, 520)
+}
 function cancelDrag() {
   contacts.clear()
   drag = null
@@ -1132,7 +1185,8 @@ function bind() {
   map.onpointerdown = (e) => {
     if (
       ![0, 2].includes(e.button) ||
-      e.target.closest('button,.map-nav,.legend-card,.orbit-tools,#aim-bar,.piece-controls') ||
+      (e.button !== 2 && e.target.closest('button')) ||
+      e.target.closest('.map-nav,.legend-card,.orbit-tools,#aim-bar,.piece-controls') ||
       loading ||
       map.classList.contains('flipping')
     )
@@ -1143,16 +1197,17 @@ function bind() {
     if (spinning) stopSpin()
     contacts.set(e.pointerId, { x: e.clientX, y: e.clientY })
     map.setPointerCapture(e.pointerId)
+    const rect = map.getBoundingClientRect()
+    centerX = rect.left + rect.width / 2
+    centerY = rect.top + rect.height / 2
     if (contacts.size === 2) {
-      const rect = map.getBoundingClientRect()
-      centerX = rect.left + rect.width / 2
-      centerY = rect.top + rect.height / 2
       pinch = gesture()
       map.classList.add('dragging')
       slid = true
       drag = null
       return
     }
+    if (e.button === 2) e.preventDefault()
     const element = hit(e)
     const orbit = rotating || e.button === 2 || e.shiftKey
     drag = {
@@ -1162,10 +1217,12 @@ function bind() {
       fy,
       element: e.button === 2 || e.shiftKey ? null : element,
       orbit,
+      near: e.clientY > centerY,
       angle,
       magnify,
     }
     slid = false
+    if (e.button === 2) peekBack(drag)
   }
   map.onpointermove = (e) => {
     if (!contacts.has(e.pointerId)) {
@@ -1202,12 +1259,13 @@ function bind() {
     if (!drag) return
     const dx = e.clientX - drag.x,
       dy = e.clientY - drag.y
-    if (!slid && Math.hypot(dx, dy) < 4) return
+    if (!drag.manual && Math.hypot(dx, dy) < 4) return
+    drag.manual = true
     slid = true
     if (drag.orbit) {
-      const speed = map.clientWidth < 640 ? 0.62 : 0.37
-      if (table) dragTable(wrap(drag.angle.turn + dx * speed), dy)
-      else orbitTo(viewpoint(drag.angle.turn + dx * 0.092, drag.angle.tilt - dy * 0.0019))
+      const { turn, pull } = orbitDrag(drag, dx, dy, map.clientWidth)
+      if (table) dragTable(wrap(turn), pull + (drag.peek || 0))
+      else orbitTo(viewpoint(turn, drag.angle.tilt - pull * 0.0019))
     } else {
       fx = drag.fx + dx
       fy = drag.fy + dy
@@ -1224,7 +1282,16 @@ function bind() {
           // Let a pinch flow directly into a pan, without a new tap or
           // a second reprojection before the last finger leaves.
           const [remaining] = contacts.values()
-          drag = { ...remaining, fx, fy, angle, magnify, orbit: rotating, element: null }
+          drag = {
+            ...remaining,
+            fx,
+            fy,
+            angle,
+            magnify,
+            orbit: rotating,
+            near: remaining.y > centerY,
+            element: null,
+          }
           pinch = null
           slid = true
           return

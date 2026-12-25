@@ -204,5 +204,5 @@ export function bench(x, y, n = 0) {
 }
 export function lamp(x, y) {
   const [a, b] = xy(x, y)
-  return `<g transform="translate(${a} ${b})"><ellipse rx="8" ry="3" fill="#58717244"/><path d="M0-2V-37" stroke="#789290" stroke-width="3"/><path d="M-5-37H5L7-49H-7Z" fill="#fff6d8" stroke="#78928e" stroke-width="2.4"/><path d="M-9-49L0-55 9-49Z" fill="#668884"/></g>`
+  return `<g class="street-lamp" transform="translate(${a} ${b})"><ellipse rx="8" ry="3" fill="#58717244"/><path d="M0-2V-37" stroke="#789290" stroke-width="3"/><path d="M-5-37H5L7-49H-7Z" fill="#fff6d8" stroke="#78928e" stroke-width="2.4"/><path d="M-9-49L0-55 9-49Z" fill="#668884"/></g>`
 }

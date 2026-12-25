@@ -1,4 +1,5 @@
 import { $, S, colors, esc, get } from './ui.js'
+import { playbackRate } from './camera.js'
 import { diceLine } from './movement-notice.js'
 import { throwTiming, releaseTime } from './throw-path.js'
 
@@ -57,16 +58,16 @@ export function showDice(g, m, sheet = false, callback = null, replay = false, t
   const area = card.getBoundingClientRect()
   if (area.width < 100 || area.right < 0 || area.left > innerWidth) return null
   const board = sheet ? null : table?.toss(m)
-  const speed = [0.75, 1, 1.5].includes(S.motionSpeed) ? S.motionSpeed : 1
+  const speed = playbackRate(S.motionSpeed, replay ? null : m.pace)
   const local = replay || m.who === S.room?.you
   const member = S.room?.members?.[m.who]
-  // Automated turns can be only 1.05 s apart. Reserve time to read the
-  // result even when a long drive on the previous turn used part of it.
-  const quick = !replay && (member?.bot || member?.auto)
+  const automated = !replay && (member?.bot || member?.auto)
   // An observer staying in the ledger sees a small CSS throw. There is
   // no reason to allocate a 3D context for every move in a background sheet.
-  const closeUp = !board && (!sheet || (local && !quick)) && !table
-  const duration = quick ? Math.min(965, 1100 / speed) : (local ? 1860 : 1640) / speed
+  const closeUp = !board && (!sheet || (local && !automated)) && !table
+  const nominal = m.pace?.throwMs
+  const duration =
+    (!replay && nominal > 0 && nominal <= 2000 ? nominal : local ? 1980 : automated ? 1440 : 1810) / speed
   const total = values.reduce((a, b) => a + b, 0)
   const root = document.createElement('div')
   root.className = 'throw-card ' + (sheet ? 'ledger-throw' : 'map-throw')
@@ -141,7 +142,7 @@ export function showDice(g, m, sheet = false, callback = null, replay = false, t
       clock = Math.min(1, Math.max(clock, 0.702 + elapsed / 900))
     }
     if (clock === 1) return finish(true)
-    const t = Math.min(0.999, clock * 1.5)
+    const t = Math.min(1, clock * 1.39)
     if (board) {
       const target = board.advance(t)
       if (target) {
@@ -163,14 +164,14 @@ export function showDice(g, m, sheet = false, callback = null, replay = false, t
       for (const [i, face] of faces.entries()) {
         const { flight, jump, angle } = throwTiming(t, i)
         const k = i - (faces.length - 1) / 2
-        const x = 27 + (35 + k * 18) * flight + 8 * k * (1 - flight)
-        const y = 64 + flight * 14 - jump * 46
-        const scale = 0.7 + 0.3 * flight
+        const x = 27 + (23 + k * 23) * flight + 8 * k * (1 - flight)
+        const y = 64 - flight * 13 - jump * 35
+        const scale = 0.7 + 0.52 * flight
         face.style.cssText = `left:${x}%;top:${y}%;transform:translate(-50%,-50%) rotate(${angle * 360}deg) scale(${scale})`
       }
       view.querySelector('.dice-flat')?.classList.toggle('released', t >= releaseTime)
     }
-    if (!settled && t >= 0.85) {
+    if (!settled && t >= 0.875) {
       settled = true
       root.classList.add('landed')
     }

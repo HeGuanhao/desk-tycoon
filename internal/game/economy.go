@@ -6,12 +6,21 @@ import (
 )
 
 func (g *Game) value(pos int) int {
-	if g.Plots[pos].Owner < 0 {
+	b, price := g.Plots[pos], Sites[pos].Price
+	if b.Owner < 0 {
 		return 0
 	}
-	cost := Sites[pos].Price
-	return cost + (g.Plots[pos].Level-1)*cost/2
+	if b.Level == 0 {
+		return price / 2
+	}
+	entry := b.Entry
+	if entry == 0 {
+		entry = price
+	}
+	// A paid improvement increases the book value by exactly its price.
+	return entry + (b.Level-1)*improvementCost(pos)
 }
+func improvementCost(pos int) int { return Sites[pos].Price / 4 }
 
 // Quoted rent on vacant sites is the base rate before a building is selected.
 func (g *Game) rent(pos int) int {
@@ -60,7 +69,7 @@ func (g *Game) sell(pos int) error {
 func (g *Game) liquidate(who, pos int) {
 	b := &g.Plots[pos]
 	payout := g.value(pos) * 7 / 10
-	b.Owner, b.Level, b.Building, b.Meeting, b.Due = -1, 0, "", false, 0
+	b.Owner, b.Level, b.Building, b.Meeting, b.Due, b.Entry = -1, 0, "", false, 0, 0
 	g.change(who, payout, "按七折出售%s", Sites[pos].Name)
 }
 

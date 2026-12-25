@@ -24,6 +24,7 @@ type savedSeat struct {
 	Auto bool   `json:"auto,omitempty"`
 }
 type savedRoom struct {
+	BotSpeed int             `json:"botSpeed,omitempty"`
 	Format   int             `json:"format"`
 	Code     string          `json:"code"`
 	Revision uint64          `json:"revision"`
@@ -65,7 +66,7 @@ func (r *room) save() error {
 		r.saved = false
 		return nil
 	}
-	data := savedRoom{Format: 1, Code: r.code, Revision: r.version, Host: r.host, Waiting: r.waiting,
+	data := savedRoom{Format: 1, BotSpeed: r.speed(), Code: r.code, Revision: r.version, Host: r.host, Waiting: r.waiting,
 		PausedAt: r.pausedAt, Match: r.g.Checkpoint()}
 	for _, m := range r.members {
 		data.Seats = append(data.Seats, savedSeat{ID: m.key(), Auto: m.Auto})
@@ -92,8 +93,9 @@ func (r *room) save() error {
 	r.saved = true
 	return nil
 }
-func (r *room) persist() {
-	if err := r.save(); err != nil {
+func (r *room) persist() error {
+	err := r.save()
+	if err != nil {
 		if !r.saveFailed {
 			log.Printf("房间 %s 暂未保存：%v", r.code, err)
 		}
@@ -101,6 +103,30 @@ func (r *room) persist() {
 	} else {
 		r.saveFailed = false
 	}
+	return err
+}
+
+// SaveAndStop drains in-flight moves under their room locks. Long-poll
+// readers don't hold those locks while waiting. If a write fails the host
+// can fix the directory and retry without losing the live game.
+func (s *Server) SaveAndStop() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopping.Swap(true) {
+		return nil
+	}
+	var failures []error
+	for _, r := range s.rooms {
+		r.mu.Lock()
+		if err := r.persist(); err != nil {
+			failures = append(failures, fmt.Errorf("房间 %s：%w", r.code, err))
+		}
+		r.mu.Unlock()
+	}
+	if len(failures) > 0 {
+		s.stopping.Store(false)
+	}
+	return errors.Join(failures...)
 }
 
 func readRoom(file, code string, now time.Time) (*room, error) {
@@ -123,10 +149,10 @@ func readRoom(file, code string, now time.Time) (*room, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !settings(len(data.Seats), g.Rounds) || len(g.Players) != len(data.Seats) {
+	if (data.BotSpeed != 0 && !validSpeed(data.BotSpeed)) || !settings(len(data.Seats), g.Rounds) || len(g.Players) != len(data.Seats) {
 		return nil, invalid
 	}
-	r := &room{code: code, file: file, saved: true, host: data.Host, limit: len(data.Seats), rounds: g.Rounds, rules: g.Rules,
+	r := &room{botSpeed: data.BotSpeed, code: code, file: file, saved: true, host: data.Host, limit: len(data.Seats), rounds: g.Rounds, rules: g.Rules,
 		waiting: data.Waiting, pausedAt: data.PausedAt, paused: !data.PausedAt.IsZero(), g: g,
 		version: max(data.Revision+1, uint64(now.UnixMilli())), lastSeen: now, updated: make(chan struct{})}
 	for i, p := range data.Seats {

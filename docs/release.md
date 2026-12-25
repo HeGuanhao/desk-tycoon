@@ -1,14 +1,19 @@
-## 下载即玩
+## 工位大亨 v1.1.0
 
-Windows 64 位用户下载下方 **desk-tycoon.exe**，放在可写文件夹中双击。也可以选 **desk-tycoon-windows-x64.zip**，解压后打开其中的同名程序，压缩包附快速说明和第三方许可。无需安装 Go、Node.js 或数据库。
+**[下载 Windows 64 位单文件版](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.1.0/desk-tycoon.exe)**　·　[免安装 ZIP](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.1.0/desk-tycoon-windows-x64.zip)　·　[实机演示](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.1.0/desk-tycoon-3d.mp4)
 
-1. 运行程序后浏览器会自动打开。没有打开时，访问 [本机页面](http://127.0.0.1:8765/)。
-2. 一个人可以直接点 **单人开始**。联机只需房主运行程序，创建房间后复制完整邀请链接，其他人在同一局域网用浏览器打开。
-3. 游戏期间让服务窗口保持运行。按 `Ctrl+C` 停止。升级时先停止旧服务，保留原来的 `desk-tycoon-data` 目录。
-4. 点击 **园区平面图**，滚轮放大、右键拖动旋转、按 `0` 复位。点自己的角色试试挥手或欢呼。
+把程序放在可写文件夹中双击，无需 Go、Node.js 或数据库。浏览器会自动打开 [本机页面](http://127.0.0.1:8765/)。单人可用人机补位。联机只需房主启动程序，建房后把邀请链接发给同一可信局域网内的朋友。
 
-本版包含 120 格立体棋盘、载具掷骰、街区联动、宾馆和加油站转盘、独立商店与彩票站、股票走势和总资产结算。游戏下载后可在局域网内独立运行。
+- **Windows 托盘**　不再弹出黑色终端。点右下角小人可重开网页，右键选「保存并退出」。如果保存失败，服务会继续运行，修复后可重试。
+- **落点交易**　只能购买、升级、重建或收购本次停留的地块。买地和付费建设等额转入房产。点「我的资产」查看各宗房产、持仓和现金明细。
+- **棋盘和掷骰**　右键拖动跟随手势，长按可翻看背面。增加夜景、窗灯、公园喷泉和路边地灯。骰子落定后固定俯视，读取顶面点数。
+- **房间明细和道具包**　实时显示全员席位、现金和道具。卡片配有插图，切换头像可看其他玩家的道具。礼盒每五期换位，避开玩家和路障。
+- **节奏和报表**　默认动作放慢，可调 0.75×、1×、1.5×、2×。人机节奏由房主控制，真人回合不限时。按 F8 或点「返回台账」恢复游戏。
 
-[完整图文说明和实机演示](https://github.com/HeGuanhao/desk-tycoon#readme) · [详细玩法](https://github.com/HeGuanhao/desk-tycoon/blob/main/docs/rules.md)
+### 从旧版更新
 
-当前 Windows 文件未使用代码签名证书签名。可在下载目录用 PowerShell 执行 `Get-FileHash .\desk-tycoon.exe -Algorithm SHA256`，将结果与同一版本的 `SHA256SUMS.txt` 进行比对。
+先停止旧版服务，把原来的 `desk-tycoon-data` 留在新 EXE 旁，使用相同端口和浏览器继续对局。请勿将存档公开上传。若网页仍显示旧版，请刷新页面。
+
+Windows 文件未签名。可在下载目录运行 `Get-FileHash .\desk-tycoon.exe -Algorithm SHA256`，与本页的 `SHA256SUMS.txt` 比对。
+
+[完整图文说明](https://github.com/HeGuanhao/desk-tycoon#readme) · [详细玩法和测试结果](https://github.com/HeGuanhao/desk-tycoon/blob/main/docs/rules.md)

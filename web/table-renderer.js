@@ -3,6 +3,7 @@ import { releaseTime } from './throw-path.js'
 import { S, $, esc, game, rollable, colors, icon } from './ui.js'
 import { road, sites, marks } from './plan-data.js'
 import { makeStudio, T, PI, TAU, group, part, Batch, disposeGeo, clamp } from './solid.js'
+import { nightLighting } from './night.js'
 import { makeLand, makeRoad } from './diorama.js'
 import { estate } from './estates.js'
 import { gestures } from './tokens.js'
@@ -63,6 +64,9 @@ export function createTable(map, handlers) {
   const tip = map.querySelector('#map-tip')
   const s = makeStudio(canvas, 18.1)
   const { scene, mat, renderer } = s
+  const lights = nightLighting(s)
+  // Keep faces and team colours legible without another light or shadow pass.
+  const pieceMaterial = mat.clone()
   // The camera always orbits at a fixed distance. A tight depth range
   // keeps raised window trim stable even at the maximum lens zoom.
   const cam = new T.PerspectiveCamera(18, 1, distance - 32, distance + 33)
@@ -119,6 +123,17 @@ export function createTable(map, handlers) {
     dirty = true
     touch()
   }
+  function setNight(on) {
+    if (dead || on === mapNight) return
+    sight.clear()
+    if (lights.set(on)) {
+      if (on) pieceMaterial.color.setRGB(2.33, 2.06, 1.69)
+      else pieceMaterial.color.copy(mat.color)
+      mapNight = on
+      redraw()
+    }
+  }
+  let mapNight = false
   function updateFrame(angle, w, h, scale, fx, fy, zoom, fast) {
     if (!w || !h) return
     const ppu = scale * units
@@ -192,6 +207,7 @@ export function createTable(map, handlers) {
       street.sync(delta.tiles)
       paint = true
     }
+    if (mapNight && (delta?.lots.length || delta?.tiles.size)) sight.clear()
     for (const p of delta?.lots ?? sites) {
       buildLot(p)
       paint = true
@@ -199,6 +215,7 @@ export function createTable(map, handlers) {
     if (moving())
       for (const c of changes || []) lifted.set(c.id, { time: performance.now(), effect: c.effect })
     if (paint) {
+      lights.refresh()
       refreshTargets()
       scene.updateMatrixWorld(true)
       renderer.shadowMap.needsUpdate = true
@@ -210,7 +227,7 @@ export function createTable(map, handlers) {
   function grow(count) {
     while (players.length < count) {
       const id = players.length
-      const f = figurine(scene, mat, id)
+      const f = figurine(scene, pieceMaterial, id)
       f.root.userData.pick = { person: id }
       const contact = shade(1.04, 0.83)
       players.push({ ...f, id, contact, ride: 'walk', heading: [0.16, -0.35, 0.28, -0.09][id] })
@@ -612,7 +629,7 @@ export function createTable(map, handlers) {
     const { id, start, key, heading, previous } = anim
     const f = players[id]
     if (!f.root.visible || movingId === id) return false
-    const t = moving() ? clamp((now - start) / (key === 'cheer' ? 1240 : 1510), 0, 1) : 1
+    const t = moving() ? clamp(((now - start) * S.motionSpeed) / (key === 'cheer' ? 1360 : 1650), 0, 1) : 1
     f.root.rotation.y = previous + (heading - previous) * ease(Math.min(t * 4, 1))
     f.bounce =
       key === 'cheer' && t < 1 ? Math.max(0, 0.224 * Math.abs(Math.sin(t * TAU)) * Math.sin(PI * t)) : 0
@@ -682,6 +699,7 @@ export function createTable(map, handlers) {
     scene.updateMatrixWorld(true)
     if (sight.check(players, blockers, frame, now, moving())) again = true
     pin.position(project, frame, players, choices, (id) => sight.hidden(blocks.get(id)))
+    lights.face(cam, sight.hidden)
     renderer.render(scene, cam)
     dice?.paint()
     if (again) touch()
@@ -712,13 +730,15 @@ export function createTable(map, handlers) {
     for (const geo of geometry.values()) geo.dispose()
     dice?.dispose()
     sight.dispose()
-    for (const m of [preview, marker]) m.dispose()
+    lights.dispose()
+    for (const m of [preview, marker, pieceMaterial]) m.dispose()
     s.dispose()
     labels.replaceChildren()
     menu.hidden = true
   }
   return {
     updateFrame,
+    setNight,
     sync,
     figures,
     step,

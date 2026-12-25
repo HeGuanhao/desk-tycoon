@@ -71,7 +71,8 @@ func TestStreetModifiers(t *testing.T) {
 	}
 	g.Current = 1
 	g.begin()
-	check(t, g, Action{Type: "build", Arg: 2})
+	g.move(2, nil)
+	check(t, g, Action{Type: "accept"})
 	if g.Plots[2].Level != 1 || g.Plots[2].Rent == 0 {
 		t.Fatal("rebuild failed")
 	}

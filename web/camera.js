@@ -3,6 +3,15 @@ import { W, H } from './town.js'
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
 const cx = W / 2,
   cy = H / 2
+// Keep the edge chosen on pointer-down for the whole gesture. Positive
+// yaw drives the far edge right and the near edge left. Pitch has the
+// same reversal. Crossing the centre must not change direction mid-drag.
+export function orbitDrag(start, dx, dy, width) {
+  const side = start.near ? -1 : 1
+  const speed = start.angle.table ? (width < 640 ? 0.62 : 0.37) : 0.092
+  return { turn: start.angle.turn + side * dx * speed, pull: side * dy }
+}
+
 // Ground points, upright props and roof vertices share a single oblique
 // camera. Restrict yaw to the quadrant with both visible building faces.
 export function viewpoint(turn = 2, tilt = 0.9) {
@@ -61,8 +70,18 @@ export function stepProgress(t) {
   if (t > 1 - k) return 1 - (1 - t) ** 2 / (2 * k * (1 - k))
   return (t - k / 2) / (1 - k)
 }
-export function duration(steps, ride, speed = 1) {
-  const rate = [0.75, 1, 1.5].includes(speed) ? speed : 1
+export const playbackSpeeds = [0.75, 1, 1.5, 2]
+export function playbackRate(speed, pace) {
+  const rate = playbackSpeeds.includes(speed) ? speed : 1
+  const bot = pace?.botSpeed / 100
+  // Keep pace with a fast host. A local viewer may also opt for faster
+  // playback, which never advances a human player's turn on the server.
+  if (!playbackSpeeds.includes(bot) || bot === 1) return rate
+  return rate === 1 ? bot : Math.max(bot, rate)
+}
+export function duration(steps, ride, speed = 1, travelMs = 0) {
+  const rate = playbackRate(speed)
+  if (Number.isFinite(travelMs) && travelMs > 0 && travelMs <= 2200) return travelMs / rate
   return Math.min(1840, 110 + steps * ({ walk: 210, bike: 144, car: 103 }[ride] || 210)) / rate
 }
 
