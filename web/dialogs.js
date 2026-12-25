@@ -1,3 +1,4 @@
+import { updatesPage } from './updates.js'
 import { holdings, salePrice, properties, numbers, moneyItems, allocation } from './holdings.js'
 import {
   S,
@@ -122,7 +123,8 @@ function roomMenu() {
       action('rules', '房间设置', 'settings') +
         action('prefs', '个人设置', 'panels') +
         action('guide', '玩法与快捷键', 'help') +
-        action('gallery', '建筑等级对照', 'build'),
+        action('gallery', '建筑等级对照', 'build') +
+        action('updates', S.update?.phase === 'available' ? '版本与更新 · 有新版' : '版本与更新', 'download'),
     ]
   const p = r.members[r.you]
   let controls =
@@ -150,6 +152,7 @@ function roomMenu() {
       controls +
       action('guide', '玩法与快捷键', 'help') +
       action('gallery', '建筑等级对照', 'build') +
+      action('updates', S.update?.phase === 'available' ? '版本与更新 · 有新版' : '版本与更新', 'download') +
       action('leave', '<span class="danger">退出协作</span>', 'exit'),
   ]
 }
@@ -490,6 +493,8 @@ function content(a) {
   switch (id) {
     case 'rules':
       return rules()
+    case 'updates':
+      return updatesPage(arg === 'confirm')
     case 'prefs':
       return pref()
     case 'roomMenu':

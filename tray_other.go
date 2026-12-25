@@ -2,7 +2,12 @@
 
 package main
 
-import "errors"
+import (
+	"errors"
+	"net/url"
+)
+
+func desktopProxy() *url.URL { return nil }
 
 func showProblem(string) {}
 func startTray(trayOptions) (func(), error) {

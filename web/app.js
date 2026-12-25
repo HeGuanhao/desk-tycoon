@@ -23,6 +23,7 @@ import {
   indicator,
   isSmallScreen,
 } from './ui.js'
+import { initUpdates, updateAction } from './updates.js'
 import { boot, stored, remember, openRoom, command, refreshInvites } from './client.js'
 import { chrome, formula, status } from './chrome.js'
 import { panel } from './panel.js'
@@ -505,6 +506,11 @@ async function action(a, node) {
   )
     stopAim()
   switch (key) {
+    case 'updates':
+    case 'checkUpdates':
+    case 'updateAuto':
+    case 'installUpdate':
+      return updateAction(a, dialog)
     case 'aim': {
       const list = aimChoices(v)
       if (!list.length) return toast('当前没有适用的目标')
@@ -953,9 +959,11 @@ function setPlayback(rate, save = true) {
   displayModes()
 }
 setPlayback(S.motionSpeed, false)
-boot(render, reset, receiveGesture).catch((err) => {
-  console.error(err)
-  grid.innerHTML =
-    '<div class="loading">工作表暂时无法打开。请确认服务已启动。 <button id="retry" class="outline">重新连接</button></div>'
-  $('#retry').onclick = () => location.reload()
-})
+boot(render, reset, receiveGesture)
+  .then(() => initUpdates(dialog))
+  .catch((err) => {
+    console.error(err)
+    grid.innerHTML =
+      '<div class="loading">工作表暂时无法打开。请确认服务已启动。 <button id="retry" class="outline">重新连接</button></div>'
+    $('#retry').onclick = () => location.reload()
+  })

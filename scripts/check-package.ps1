@@ -65,7 +65,7 @@ try {
     if (-not $url) { throw 'Server startup timed out.' }
     $config = $client.GetStringAsync("$url/api/config").GetAwaiter().GetResult() | ConvertFrom-Json
     if ($config.catalog.sites.Count -ne 120 -or $config.catalog.numbers -ne 99) { throw 'Invalid game data.' }
-    foreach ($path in @('/', '/app.js', '/vendor/three.module.min.js', '/table-renderer.js', '/lottery-crew.webp')) {
+    foreach ($path in @('/', '/app.js', '/vendor/three.module.min.js', '/table-renderer.js', '/lottery-crew.webp', '/updates.js', '/updates.css')) {
         $bytes = $client.GetByteArrayAsync($url + $path).GetAwaiter().GetResult()
         if ($bytes.Length -lt 100) { throw "Packaged resource is missing: $path" }
     }

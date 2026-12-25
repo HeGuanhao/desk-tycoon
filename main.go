@@ -16,7 +16,9 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/HeGuanhao/desk-tycoon/internal/server"
@@ -122,25 +124,31 @@ func alreadyRunning(base string) bool {
 // The GUI package saves alongside the executable even when a shortcut
 // starts it in a different working directory.
 var desktop = "0"
+var resuming bool
 var trayEnabled = flag.Bool("tray", runtime.GOOS == "windows" && (len(os.Args) == 1 || desktop == "1"), "在 Windows 通知区域显示托盘图标")
 
 type trayOptions struct {
-	open     func()
-	saveExit func() error
-	warn     func(string)
-	saving   bool
+	open       func()
+	saveExit   func() error
+	warn       func(string)
+	saving     bool
+	updates    func()
+	updateText func() string
 }
 
 func startupError(format string, args ...any) {
 	msg := fmt.Sprintf(format, args...)
 	log.Print(msg)
-	if runtime.GOOS == "windows" && (len(os.Args) == 1 || (desktop == "1" && *trayEnabled)) {
+	if !resuming && runtime.GOOS == "windows" && (len(os.Args) == 1 || (desktop == "1" && *trayEnabled)) {
 		showProblem(msg)
 	}
 	os.Exit(1)
 }
 
 func main() {
+	resumeCount, restart := os.LookupEnv(resumeKey)
+	resuming = restart
+	_ = os.Unsetenv(resumeKey)
 	printVersion := flag.Bool("version", false, "显示程序版本后退出")
 	addr := flag.String("addr", ":8765", "监听地址，可指定 127.0.0.1:8765 仅供本机使用")
 	open := flag.Bool("open", runtime.GOOS == "windows", "启动后打开浏览器")
@@ -179,29 +187,49 @@ func main() {
 		web = os.DirFS("web")
 	}
 	app := server.New(web, links)
+	app.Version = version
 	if *data != "" && *data != "off" {
 		count, err := app.Load(*data)
 		if err != nil {
 			startupError("无法打开存档目录 %s，请把程序移至可写文件夹，或指定 -data off 临时运行。详细信息 %v", *data, err)
 		}
+		if resuming {
+			n, e := strconv.Atoi(resumeCount)
+			if e != nil || count < n {
+				startupError("新版无法恢复全部对局，正在返回旧版。")
+			}
+		}
 		fmt.Printf("  进行中对局保存在 %s，已恢复 %d 场。\n", *data, count)
 	} else {
 		fmt.Println("  临时模式，服务停止后进度将清除。")
 	}
-	srv := &http.Server{
-		Handler: app, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
-		WriteTimeout: 25 * time.Second, IdleTimeout: 65 * time.Second, MaxHeaderBytes: 16384,
-	}
+	service := &gameService{app: app}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	var jobs <-chan installJob
+	var installer *installation
+	if net.ParseIP(local).IsLoopback() {
+		installer = desktopUpdates(ctx, app, *data, true, *dev)
+		if installer != nil {
+			jobs = installer.jobs
+		}
+	}
+	var hostLock sync.Mutex
+	closing := false
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt)
 	defer signal.Stop(signals)
 	quit := make(chan struct{}, 1)
 	saveExit := func() error {
+		hostLock.Lock()
+		defer hostLock.Unlock()
+		if closing {
+			return nil
+		}
 		if err := app.SaveAndStop(); err != nil {
 			return err
 		}
+		closing = true
 		select {
 		case quit <- struct{}{}:
 		default:
@@ -210,10 +238,28 @@ func main() {
 	}
 	launch := func() { go openBrowser(url) }
 	if *trayEnabled {
-		closeTray, err := startTray(trayOptions{
+		options := trayOptions{
 			open: launch, saveExit: saveExit, warn: showProblem,
 			saving: *data != "" && *data != "off",
-		})
+		}
+		if app.Updates != nil {
+			options.updates = func() { go openBrowser(url + "/#updates") }
+			options.updateText = func() string {
+				state := app.Updates.Snapshot()
+				switch state.Phase {
+				case "available":
+					return "发现新版本 " + state.Latest + "…"
+				case "checking":
+					return "正在检查更新…"
+				case "downloading":
+					return fmt.Sprintf("正在下载更新 · %d%%", state.Percent)
+				case "restarting":
+					return "正在保存并重启…"
+				}
+				return "检查更新 · " + version
+			}
+		}
+		closeTray, err := startTray(options)
 		if err != nil {
 			_ = listener.Close()
 			startupError("无法在 Windows 通知区域显示工位大亨。请检查资源管理器是否正常运行，或用 -tray=false 在命令行启动。\n%v", err)
@@ -221,8 +267,12 @@ func main() {
 		defer closeTray()
 	}
 	go app.Run(ctx)
-	served := make(chan error, 1)
-	go func() { served <- srv.Serve(listener) }()
+	service.serve(listener)
+	if resuming {
+		fmt.Println(readyLine(version))
+	} else if app.Updates != nil && *trayEnabled && len(os.Args) == 1 {
+		app.Updates.Start()
+	}
 	fmt.Printf("\n  园区资产运营表  |  局域网协作服务  %s\n\n  本机     %s\n", version, url)
 	for _, link := range links() {
 		fmt.Printf("  局域网   %s\n", link)
@@ -232,7 +282,7 @@ func main() {
 	} else {
 		fmt.Println("\n  按 Ctrl+C 停止服务。")
 	}
-	if *open {
+	if *open && !resuming {
 		launch()
 	}
 	for {
@@ -241,14 +291,27 @@ func main() {
 			if err := saveExit(); err != nil {
 				log.Printf("存档失败，服务仍在运行。修复后请重试。%v", err)
 			}
+		case job := <-jobs:
+			hostLock.Lock()
+			if closing {
+				hostLock.Unlock()
+				job.reply <- errInstall
+				continue
+			}
+			err := service.upgrade(installer, job, launchReplacement)
+			closing = err == nil
+			hostLock.Unlock()
+			job.reply <- err
+			if err == nil {
+				return
+			}
 		case <-quit:
 			cancel()
 			// The room locks already drained game mutations. Close long polls
 			// immediately rather than keeping the port busy for 15 seconds.
-			_ = srv.Close()
-			<-served
+			service.close()
 			return
-		case err := <-served:
+		case err := <-service.served:
 			if err != nil && err != http.ErrServerClosed {
 				_ = app.SaveAndStop()
 				startupError("服务已停止，%v", err)

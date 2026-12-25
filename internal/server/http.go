@@ -19,11 +19,15 @@ import (
 	"time"
 
 	"github.com/HeGuanhao/desk-tycoon/internal/game"
+	"github.com/HeGuanhao/desk-tycoon/internal/update"
 )
 
 // Server owns the room directory. Room locks are never held while writing to
 // a slow client. Waiters listen to the room's change channel instead of polling.
 type Server struct {
+	// Desktop metadata is set once before the HTTP server starts.
+	Version  string
+	Updates  *update.Manager
 	mu       sync.Mutex
 	stopping atomic.Bool
 	rooms    map[string]*room
@@ -150,6 +154,17 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'")
 	route := req.URL.Path
+	if s.Version != "" {
+		h.Set("X-Desk-Tycoon-Version", s.Version)
+	}
+	if route == "/api/updates" {
+		if s.Updates == nil {
+			fail(w, req, 404, "此服务未开启桌面更新。")
+			return
+		}
+		s.Updates.ServeHTTP(w, req)
+		return
+	}
 	if !strings.HasPrefix(route, "/api/") {
 		if req.Method != http.MethodGet && req.Method != http.MethodHead {
 			http.Error(w, "Method not allowed", 405)
@@ -188,7 +203,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			send(w, req, 200, encode(links))
 		} else {
 			h.Set("X-Desk-Tycoon", "1")
-			send(w, req, 200, encode(map[string]any{"catalog": game.Catalog(), "links": links, "gestures": true}))
+			send(w, req, 200, encode(map[string]any{"catalog": game.Catalog(), "links": links, "gestures": true, "version": s.Version, "localUpdates": s.Updates != nil && update.Local(req)}))
 		}
 		return
 	}

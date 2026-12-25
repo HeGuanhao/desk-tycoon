@@ -1,3 +1,4 @@
+import { updatesPage } from './web/updates.js'
 // Run with Node.js 22.7+ using `node --test web.test.mjs`. No npm dependencies.
 import test from 'node:test'
 import { boardView, fromPlan, stopXZ, outline, units, panAfterOrbit } from './web/table-view.js'
@@ -1265,4 +1266,31 @@ test('night accents only illuminate selected surfaces and use unique streetlight
   day.geometry.dispose()
   lit.geometry.dispose()
   mat.dispose()
+})
+
+test('desktop updates require an available local release and a separate confirmation', () => {
+  const before = { version: S.version, localUpdates: S.localUpdates, update: S.update }
+  try {
+    S.version = 'v1.0.0'
+    S.localUpdates = false
+    S.update = { phase: 'available', latest: 'v1.1.0', token: 'host-only', auto: true, canInstall: true }
+    assert.doesNotMatch(updatesPage(true)[1], /checkUpdates|installUpdate|updateAuto|host-only/)
+    S.localUpdates = true
+    assert.match(updatesPage()[1], /updates:confirm/)
+    assert.doesNotMatch(updatesPage()[1], /installUpdate|host-only/)
+    assert.match(updatesPage(true)[1], /installUpdate/)
+    assert.match(updatesPage(true)[1], /\.bak/)
+    S.update.phase = 'downloading'
+    S.update.percent = 23
+    assert.match(updatesPage()[1], /23%/)
+    assert.doesNotMatch(updatesPage(true)[1], /installUpdate/)
+    S.update.phase = 'error'
+    S.update.message = '<失败>'
+    assert.match(updatesPage()[1], /&lt;失败&gt;/)
+    assert.doesNotMatch(updatesPage()[1], /<失败>/)
+    S.update.phase = 'current'
+    assert.doesNotMatch(updatesPage(true)[1], /installUpdate|updates:confirm/)
+  } finally {
+    Object.assign(S, before)
+  }
 })

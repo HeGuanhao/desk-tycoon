@@ -1,6 +1,7 @@
 // JSON long polling: one request per idle tab, woken by a room revision.
 // Session tokens live in request bodies and are never included in invitations.
 import { S, put, get, setRules, toast } from './ui.js'
+import { changedVersion } from './updates.js'
 import { example } from './plan-data.js'
 import { localHost } from './invite.js'
 let credentials = null,
@@ -41,6 +42,7 @@ async function rpc(path, body, c = new AbortController()) {
       signal: c.signal,
       ...(body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
     })
+    if (changedVersion(r.headers?.get?.('X-Desk-Tycoon-Version'))) throw new Error('正在重新连接新版服务。')
     if (r.status === 204) return null
     const data = await r.json()
     if (!r.ok) throw Object.assign(new Error(data.error || '请求未成功'), { status: r.status })
@@ -184,7 +186,9 @@ export async function boot(render, onLeave, onGesture = () => {}) {
   animatePeer = onGesture
   refresh = render
   onLost = onLeave
-  const { catalog, links, gestures } = await rpc('config')
+  const { catalog, links, gestures, version, localUpdates } = await rpc('config')
+  S.version = version || 'dev'
+  S.localUpdates = !!localUpdates
   gesturesEnabled = !!gestures
   S.cat = catalog
   // The live preview uses a separate LAN listener. Its optional origin list

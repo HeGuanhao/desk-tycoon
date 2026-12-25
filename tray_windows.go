@@ -28,6 +28,7 @@ const (
 	trayID         = 1
 	menuOpen       = 1001
 	menuQuit       = 1002
+	menuUpdate     = 1003
 	nimAdd         = 0
 	nimDelete      = 2
 	nimSetVersion  = 4
@@ -273,6 +274,10 @@ func (t *nativeTray) choose(id uintptr) {
 			t.lastOpen = time.Now()
 			t.open()
 		}
+	case menuUpdate:
+		if t.updates != nil {
+			t.updates()
+		}
 	case menuQuit:
 		t.exiting = true
 		if err := t.saveExit(); err != nil {
@@ -289,6 +294,9 @@ func (t *nativeTray) menu(hwnd uintptr) {
 	}
 	defer destroyMenu.Call(menu)
 	appendMenu.Call(menu, 0, menuOpen, uintptr(unsafe.Pointer(wide("打开工位大亨"))))
+	if t.updates != nil && t.updateText != nil {
+		appendMenu.Call(menu, 0, menuUpdate, uintptr(unsafe.Pointer(wide(t.updateText()))))
+	}
 	appendMenu.Call(menu, 0x800, 0, 0) // MF_SEPARATOR
 	exit := "保存并退出"
 	if !t.saving {

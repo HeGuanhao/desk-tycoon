@@ -8,6 +8,7 @@ gongwei-data/
 /desk-tycoon
 /gongwei
 *.exe
+*.exe.bak
 *.test
 *.out
 *.log

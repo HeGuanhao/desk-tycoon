@@ -129,6 +129,26 @@ func (s *Server) SaveAndStop() error {
 	return errors.Join(failures...)
 }
 
+// SavedMatches is used after SaveAndStop. A replacement server must be
+// able to resume every current match before its predecessor may exit.
+func (s *Server) SavedMatches() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	total := 0
+	for _, r := range s.rooms {
+		r.mu.Lock()
+		if r.saved {
+			total++
+		}
+		r.mu.Unlock()
+	}
+	return total
+}
+
+// ResumeAfterFailedUpdate reopens the in-memory rooms when the replacement
+// could not start. SaveAndStop already persisted a consistent snapshot.
+func (s *Server) ResumeAfterFailedUpdate() { s.stopping.Store(false) }
+
 func readRoom(file, code string, now time.Time) (*room, error) {
 	f, err := os.Open(file)
 	if err != nil {

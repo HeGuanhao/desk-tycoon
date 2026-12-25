@@ -84,6 +84,12 @@ const menus = () => [
         ['roadInfo', '路面图例', 'map'],
         ['gallery', '建筑等级对照', 'build'],
         ['prefs', '个人设置', 'settings'],
+        [
+          'updates',
+          '版本与更新',
+          'download',
+          S.update?.phase === 'available' ? '有新版' : esc(S.version === 'dev' ? '开发版' : S.version || ''),
+        ],
       ],
 ]
 const formatKeys = [

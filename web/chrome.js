@@ -1,3 +1,4 @@
+import { showNewVersion } from './updates.js'
 import { estateRate } from './visits.js'
 import {
   S,
@@ -32,6 +33,7 @@ export function chrome() {
      ${show ? button('share', icon('userPlus', 17) + '<span>' + (r?.game ? '房间明细' : r ? '邀请协作' : '加入协作') + '</span>', 'primary share') : ''}
      ${button('profile', nameMark(person), 'profile', `aria-label="个人设置" title="${esc(person)}"`)}
     </div>`
+  showNewVersion()
   $('#toolbar').innerHTML = `<div class="tools">
     ${ib('undo', 'undo', '撤销格式', 17, '', S.undo.length ? '' : 'disabled')}${ib('redo', 'redo', '恢复格式', 17, '', S.redo.length ? '' : 'disabled')}
     ${ib('print', 'print', '打印')}${ib('copy', 'copy', '复制选中内容')}

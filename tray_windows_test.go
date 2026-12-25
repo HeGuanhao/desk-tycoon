@@ -34,7 +34,9 @@ func TestTrayOnDesktop(t *testing.T) {
 	tries := 0
 	tray, err := newTray(trayOptions{
 		saving: true, open: func() { events <- "opened" },
-		warn: func(msg string) { events <- msg },
+		updates:    func() { events <- "updated" },
+		updateText: func() string { return "检查更新" },
+		warn:       func(msg string) { events <- msg },
 		saveExit: func() error {
 			tries++
 			if tries == 1 {
@@ -66,11 +68,29 @@ func TestTrayOnDesktop(t *testing.T) {
 			t.Fatal("notification area command timeout")
 		}
 	}
+	expect(menuUpdate, "updated")
 	expect(menuQuit, "模拟只读目录")
 	expect(menuOpen, "opened")
 	expect(menuQuit, "saved")
 	tray.close()
 	if tries != 2 {
 		t.Fatal("unexpected save count")
+	}
+}
+
+func TestWindowsProxySelection(t *testing.T) {
+	for input, want := range map[string]string{
+		"": "", "proxy.invalid:8080": "http://proxy.invalid:8080",
+		"http=first.invalid:3128;https=second.invalid:8888": "http://second.invalid:8888",
+		"http=first.invalid:8080":                           "", "socks=example.invalid:1080": "",
+		"https=untrusted.invalid:1234/path": "",
+	} {
+		got := ""
+		if u := parseProxy(input); u != nil {
+			got = u.String()
+		}
+		if got != want {
+			t.Fatalf("proxy %q: %q, want %q", input, got, want)
+		}
 	}
 }
