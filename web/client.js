@@ -6,6 +6,8 @@ import { localHost } from './invite.js'
 let credentials = null,
   connection = 0,
   controller = null
+let animatePeer = () => {},
+  gesturesEnabled = false
 let refresh = () => {},
   onLost = () => {}
 const storageKey = 'gw.seat'
@@ -90,12 +92,17 @@ function receive(s, force = false) {
   }
 }
 async function watch(seq) {
-  let failures = 0
+  let failures = 0,
+    pulse = 0
   while (seq === connection && credentials) {
     controller = new AbortController()
     let snap
     try {
-      snap = await rpc('watch', { ...credentials, version: S.room?.version || 0 }, controller)
+      snap = await rpc(
+        'watch',
+        { ...credentials, version: S.room?.version || 0, ...(gesturesEnabled ? { pulse } : {}) },
+        controller,
+      )
     } catch (e) {
       if (seq !== connection) return
       if (e.status === 401 || e.status === 404) {
@@ -109,6 +116,19 @@ async function watch(seq) {
     if (seq !== connection) return
     setOnline(true)
     failures = 0
+    if (Array.isArray(snap?.gestures)) {
+      pulse = snap.pulse
+      if (S.tab === 'map' && !S.report && !document.hidden && S.movement) {
+        for (const { who, kind } of snap.gestures) {
+          try {
+            animatePeer(who, kind)
+          } catch (error) {
+            console.warn('未能播放人物动作', error)
+          }
+        }
+      }
+      continue
+    }
     receive(snap)
   }
 }
@@ -160,10 +180,12 @@ async function resume(seat) {
   const snap = await rpc('watch', { ...seat, version: 0 })
   login(snap, seat)
 }
-export async function boot(render, onLeave) {
+export async function boot(render, onLeave, onGesture = () => {}) {
+  animatePeer = onGesture
   refresh = render
   onLost = onLeave
-  const { catalog, links } = await rpc('config')
+  const { catalog, links, gestures } = await rpc('config')
+  gesturesEnabled = !!gestures
   S.cat = catalog
   // The live preview uses a separate LAN listener. Its optional origin list
   // is local to this machine and is never embedded in distribution builds.
@@ -171,7 +193,7 @@ export async function boot(render, onLeave) {
   S.links = Array.isArray(links) ? links : []
   S.originSites = catalog.sites
   S.setup = { ...catalog.rules }
-  S.demo = example(catalog)
+  S.exampleGame = example(catalog)
   setRules(S.setup)
   const incoming = location.hash.match(/^#join=(\d{6})$/)?.[1]
   const seat = parseLogin(stored(storageKey))
@@ -234,6 +256,13 @@ export async function openRoom(kind) {
 
 export async function command(type, fields = {}) {
   if (!credentials || S.actionBusy || !S.room) return false
+  // Stop waiting for updates before surrendering our seat. Otherwise the
+  // pending watch can return 401 before the successful leave response.
+  const leaving = type === 'leave'
+  if (leaving) {
+    connection++
+    controller?.abort()
+  }
   const seq = connection
   S.actionBusy = true
   try {
@@ -252,5 +281,24 @@ export async function command(type, fields = {}) {
     return false
   } finally {
     S.actionBusy = false
+    // Only resume for the same seat when the request failed. A successful
+    // leave (or an expired seat) has already reset the connection.
+    if (leaving && seq === connection && credentials) void watch(seq)
   }
+}
+
+// A gesture is best-effort. It neither acquires the game action lock
+// nor retries a late animation once the connection comes back.
+export function shareGesture(type) {
+  if (
+    !gesturesEnabled ||
+    !credentials ||
+    !S.room?.game ||
+    S.report ||
+    S.room.paused ||
+    S.room.game.phase === 'done'
+  )
+    return
+  if (!S.room.members.some((m, i) => i !== S.room.you && !m.bot && m.online)) return
+  void rpc('gesture', { ...credentials, type }).catch(() => {})
 }

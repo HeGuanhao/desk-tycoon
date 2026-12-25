@@ -28,8 +28,9 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 	g := c.State
 	invalid := errors.New("对局存档无效或与当前版本不匹配")
 	if g == nil || len(g.Players) < 2 || len(g.Players) > 4 || len(g.Players) != len(c.Hands) ||
-		g.Current < 0 || g.Current >= len(g.Players) || g.Round < 1 || g.Round > g.Rounds ||
-		g.Hot < 0 || g.Hot >= len(Districts) || g.Cost < 0 || g.Players[g.Current].Out {
+		g.Current < 0 || g.Current >= len(g.Players) || g.First < 0 || g.First >= len(g.Players) ||
+		(!g.Rules.DrawFirst && g.First != 0) || g.Round < 1 || g.Round > g.Rounds ||
+		g.MarketVersion < 0 || g.MarketVersion > 1 || g.Hot < 0 || g.Hot >= len(Districts) || g.Cost < 0 || g.Players[g.Current].Out {
 		return nil, invalid
 	}
 	validPlayer := func(i int) bool { return i >= 0 && i < len(g.Players) }
@@ -42,10 +43,29 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 	g.Ranking = nil
 	for i := range g.Players {
 		p := &g.Players[i]
+		if g.MarketVersion == 0 {
+			p.Points = StartPoints
+			for j, n := range p.Shares {
+				p.Basis[j] = n * g.Prices[j]
+			}
+		}
+		if p.Points < 0 || p.RideReady < 0 || p.RideReady > g.Rounds+7 {
+			return nil, invalid
+		}
+		for j, n := range p.Shares {
+			if n < 0 || n%Lot != 0 || p.Basis[j] < 0 || (n == 0 && p.Basis[j] != 0) {
+				return nil, invalid
+			}
+		}
 		if !validPos(p.Pos) || len(c.Hands[i]) > HandLimit || p.Cash < 0 ||
-			p.Wait < 0 || p.Wait > 2 || p.ReturnLeft < 0 || p.ReturnLeft > 5 ||
+			p.Wait < 0 || p.Wait > WaitLimit || (p.Wait == 0) != (p.Status == "") || (p.Status == "hospital" && p.Pos != Hospital) || (p.Status == "jail" && p.Pos != Jail) || (p.Wait > 0 && p.Status != "jail" && p.Status != "hospital") || p.ReturnLeft < 0 || p.ReturnLeft > 5 ||
 			(p.Pos >= Loop) != (p.ReturnLeft > 0) || (p.Wait > 0 && p.Pos < Loop) {
 			return nil, invalid
+		}
+		if s := p.Stay; s != nil {
+			if p.Wait != 0 || p.Pos >= Loop || Sites[p.Pos].Kind != "large" || Sites[p.Pos].Anchor != s.Anchor || s.Left < 1 || s.Left > s.Days || s.Days > 3 || s.Rate <= 0 || s.Rate != hotelRates[1] && s.Rate != hotelRates[2] && s.Rate != hotelRates[3] {
+				return nil, invalid
+			}
 		}
 		for _, card := range c.Hands[i] {
 			if _, ok := Tools[card]; !ok {
@@ -83,13 +103,24 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 		}
 	}
 	p := g.Players[g.Current]
+	if g.Phase != "target" && g.Choice != "" || p.Stay != nil {
+		return nil, invalid
+	}
 	switch g.Phase {
 	case "roll":
 		if p.Wait != 0 {
 			return nil, invalid
 		}
+	case "spin":
+		if !g.canSpin() {
+			return nil, invalid
+		}
+	case "target":
+		if p.Pos >= Loop || Sites[p.Pos].Kind != "event" || len(g.targetOptions()) == 0 {
+			return nil, invalid
+		}
 	case "release":
-		if p.Wait == 0 {
+		if g.FinanceVersion != 0 || p.Wait == 0 {
 			return nil, invalid
 		}
 	case "buy", "upgrade":
@@ -107,8 +138,19 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 	default:
 		return nil, invalid
 	}
+	if !g.restoreEconomy() {
+		return nil, invalid
+	}
+	g.MarketVersion = 1
+	if g.Phase == "shop" {
+		g.Cost = 0
+	}
 	g.rng = rand.New(rand.NewSource(seed))
 	g.development = c.Development
+	if g.Phase == "release" {
+		g.restDay()
+		g.endTurn()
+	}
 	g.revalue()
 	return g, nil
 }

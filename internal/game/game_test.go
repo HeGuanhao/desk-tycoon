@@ -9,6 +9,7 @@ import (
 
 func fresh() *Game {
 	g := New([]string{"甲", "乙", "丙"}, 20, 88)
+	g.Rules.DrawFirst = false
 	for i := range g.Plots {
 		g.Plots[i].Hazard = ""
 	}
@@ -45,12 +46,12 @@ func TestAllBotsTerminate(t *testing.T) {
 				if g.Players[g.Current].Out {
 					t.Fatal("eliminated player was scheduled")
 				}
-				if g.Phase == "roll" && !g.Used && !g.Built && !g.BoughtTicket && !g.Traded {
+				if g.Phase == "roll" && !g.Used && !g.Built && !g.Traded {
 					nTurns++
 				}
 				check(t, g, g.BotAction())
 				for id, p := range g.Players {
-					if p.Cash < 0 || p.Worth < p.Cash || p.Pos < 0 || p.Pos >= Jail+5 || len(p.Hand) > HandLimit || p.Wait < 0 || p.Wait > 2 || (p.Status == "") != (p.Wait == 0) {
+					if p.Cash < 0 || p.Worth < p.Cash || p.Pos < 0 || p.Pos >= Jail+5 || len(p.Hand) > HandLimit || p.Wait < 0 || p.Wait > WaitLimit || (p.Status == "") != (p.Wait == 0) {
 						t.Fatalf("invalid player %d at %d: %+v", id, seed, p)
 					}
 					if p.Out && p.Worth != 0 {
@@ -124,55 +125,57 @@ func TestDistinctIncomeAndDebt(t *testing.T) {
 	g := fresh()
 	owned(g, 9, 1, 2, "gas")
 	g.move(12, nil)
-	if g.Players[0].Cash != StartCash-240 || g.Players[1].Cash != StartCash+240 {
+	if g.Players[0].Cash != StartCash || g.Players[1].Cash != StartCash {
 		t.Fatal("drive-through fee")
 	}
 	owned(g, 29, 2, 3, "park")
 	g.closePeriod()
-	if g.Players[2].Cash != StartCash+450+Stipend {
+	if g.Players[2].Cash != StartCash+Stipend {
 		t.Fatal("park income")
 	}
 	g = fresh()
 	owned(g, 9, 1, 1, "hotel")
-	if g.rent(9) != (Sites[9].Base*135+50)/100 {
+	if g.rent(9) != hotelRates[1] {
 		t.Fatal("hotel markup")
 	}
-	g.Players[0].Cash = 10
-	g.Players[0].Shares[0] = 10
+	g.Players[0].Cash = 1000
+	g.Players[0].Shares[0] = 100
 	owned(g, 2, 0, 1, "house")
-	g.pay(0, 1, 1800, "欠款")
-	if p := g.Players[0]; p.Cash != 260 || p.Shares[0] != 0 || g.Plots[2].Owner != -1 || p.Out {
+	g.pay(0, 1, 180000, "欠款")
+	if p := g.Players[0]; p.Cash != 26000 || p.Shares[0] != 0 || g.Plots[2].Owner != -1 || p.Out {
 		t.Fatal(p)
 	}
-	g.pay(0, 1, 1000, "欠款")
-	if !g.Players[0].Out || g.Players[1].Cash != StartCash+2060 {
+	g.pay(0, 1, 100000, "欠款")
+	if !g.Players[0].Out || g.Players[1].Cash != StartCash+206000 {
 		t.Fatal("incorrect recovery")
 	}
 }
 
 func TestDetentionAndRelease(t *testing.T) {
 	for _, tc := range []struct {
-		hazard    string
-		pos, cost int
-	}{{"pit", Hospital, 600}, {"audit", Jail, 800}} {
+		hazard string
+		pos    int
+	}{{"pit", Hospital}, {"audit", Jail}} {
 		g := fresh()
 		g.Plots[1].Hazard = tc.hazard
 		owned(g, 9, 0, 1, "hotel")
 		g.move(1, nil)
 		p := &g.Players[0]
-		if p.Wait != 2 || p.Pos != tc.pos || g.Plots[1].Hazard != "" || g.rent(9) != 0 {
+		if p.Wait != 3 || p.Pos != tc.pos || g.Plots[1].Hazard != "" || g.rent(9) != 0 {
 			t.Fatal("detention")
 		}
 		g.Current = 0
-		g.begin()
-		check(t, g, Action{Type: "skip"})
-		if p.Wait != 1 {
-			t.Fatal("time not deducted")
+		for day := 1; day <= 3; day++ {
+			if !g.restDay() || p.Wait != 3-day {
+				t.Fatal("incorrect detention", day, p.Wait)
+			}
+			if day == 1 {
+				if !g.detainAt(0, p.Status, "再次处罚") || p.Wait != 3 || !g.restDay() {
+					t.Fatal("stack or cap")
+				}
+			}
 		}
-		g.Current = 0
-		g.begin()
-		check(t, g, Action{Type: "accept"})
-		if p.Wait != 0 || p.Cash != StartCash-tc.cost || g.Phase != "roll" || g.rent(9) == 0 {
+		if g.restDay() || p.Cash != StartCash || p.Status != "" || g.rent(9) == 0 {
 			t.Fatal("release")
 		}
 		g = fresh()
@@ -202,7 +205,7 @@ func TestToolsMeetAndPass(t *testing.T) {
 	}
 	g.Players[2].Hand = []string{"take"}
 	check(t, g, Action{Type: "card", Card: "take", Arg: 2})
-	if g.Plots[2].Owner != 2 || g.Players[0].Cash != StartCash+2250 || g.Players[2].Cash != StartCash-2250 {
+	if g.Plots[2].Owner != 2 || g.Players[0].Cash != StartCash+225000 || g.Players[2].Cash != StartCash-225000 {
 		t.Fatal("takeover")
 	}
 }
@@ -210,29 +213,18 @@ func TestToolsMeetAndPass(t *testing.T) {
 func TestStocksAndJackpot(t *testing.T) {
 	g := fresh()
 	check(t, g, Action{Type: "trade", Qty: 20, Arg: 0})
-	if g.Players[0].Cash != StartCash-2000 || g.Players[0].Worth != StartCash {
+	if g.Players[0].Cash != StartCash-20000 || g.Players[0].Worth != StartCash {
 		t.Fatal("trade")
 	}
 	if g.Apply(0, Action{Type: "trade", Qty: -10, Arg: 0}) == nil {
 		t.Fatal("second order")
 	}
-	check(t, g, Action{Type: "ticket", Arg: 5})
-	if g.Pot != 2200 || g.Apply(0, Action{Type: "ticket", Arg: 3}) == nil {
-		t.Fatal("ticket price/limit")
-	}
-	for i := 0; i < 2; i++ {
-		g.Players[i].Tickets = nil
-		for n := 1; n <= Numbers; n++ {
-			g.Players[i].Tickets = append(g.Players[i].Tickets, n)
-		}
-	}
-	g.draw()
-	if g.LastDraw == 0 || g.Pot != 2000 || g.Players[1].Cash != StartCash+1100 || len(g.Players[0].Tickets) != 0 {
-		t.Fatal("split draw")
+	if g.Apply(0, Action{Type: "ticket", Arg: 5}) == nil || len(g.Players[0].Tickets) != 0 {
+		t.Fatal("remote ticket")
 	}
 	g.begin()
 	check(t, g, Action{Type: "trade", Qty: -20, Arg: 0})
-	if g.Players[0].Cash != StartCash-200+1100 {
+	if g.Players[0].Cash != StartCash {
 		t.Fatal("sale")
 	}
 }
@@ -267,7 +259,7 @@ func TestReverseAndWrap(t *testing.T) {
 	g := fresh()
 	g.Players[0].Pos = 119
 	g.move(1, nil)
-	if g.Players[0].Cash != StartCash+2200 {
+	if g.Players[0].Cash != StartCash+220000 {
 		t.Fatal("payday")
 	}
 	g.Players[1].Pos = 2

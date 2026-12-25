@@ -11,6 +11,8 @@ export const displayLevel = (b) =>
       : '待开发'
 const glyphs = {
   pay: 'pay',
+  hospital: 'hospital',
+  jail: 'jail',
   shop: 'shop',
   event: 'chance',
   detour: 'turn',

@@ -26,6 +26,7 @@ const (
 )
 
 type request struct {
+	Pulse   *uint64     `json:"pulse,omitempty"`
 	Code    string      `json:"code"`
 	Token   string      `json:"token"`
 	Name    string      `json:"name"`
@@ -56,6 +57,8 @@ type comment struct {
 }
 
 type room struct {
+	pulse             uint64
+	gestures          [4]gesture
 	mu                sync.Mutex
 	code              string
 	limit, rounds     int
@@ -121,7 +124,7 @@ func validText(text string, limit int) bool {
 	return true
 }
 func settings(limit, rounds int) bool {
-	return limit >= 2 && limit <= 4 && (rounds == 12 || rounds == 20 || rounds == 32 || rounds == 40 || rounds == 60)
+	return limit >= 2 && limit <= 4 && (rounds == 12 || rounds == 20 || rounds == 30 || rounds == 32 || rounds == 40 || rounds == 45 || rounds == 60)
 }
 
 func (r *room) notify() {
@@ -223,6 +226,7 @@ func (r *room) schedule(now time.Time) {
 }
 
 func (r *room) start(now time.Time) {
+	r.gestures = [4]gesture{}
 	bots := []string{"许知行", "陆一鸣", "宋小满", "程可", "夏至", "周宁", "顾远", "林舟"}
 	for _, name := range bots {
 		if len(r.members) == r.limit {
@@ -268,6 +272,7 @@ func (r *room) elect() {
 	r.expired = true
 }
 func (r *room) leave(id int, now time.Time) {
+	r.gestures[id] = gesture{}
 	if r.g == nil {
 		r.members = append(r.members[:id], r.members[id+1:]...)
 		if id < r.host {
@@ -288,6 +293,7 @@ func (r *room) leave(id int, now time.Time) {
 }
 
 func (r *room) back() {
+	r.gestures = [4]gesture{}
 	newHost := 0
 	humans := make([]member, 0, r.limit)
 	for id, p := range r.members {

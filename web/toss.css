@@ -1,0 +1,209 @@
+/* Turns run on the host. These layers are visual only and never catch clicks. */
+.throw-card,
+.board-throw {
+  pointer-events: none;
+  position: absolute;
+  z-index: 18;
+  color: #1a3c34;
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+}
+.masked .throw-card,
+.masked .board-throw {
+  display: none;
+}
+.board-throw {
+  inset: 0;
+  overflow: hidden;
+}
+.center-result {
+  position: absolute;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 7px;
+  min-width: 130px;
+  max-width: 92%;
+  white-space: nowrap;
+  border: 1px solid #ffffffb8;
+  color: #fff;
+  box-shadow: 0 4px 16px #15373042;
+  line-height: 1.2;
+  background: #163e36f5;
+  padding: 9px 20px;
+  font-weight: 600;
+  font-size: 16px;
+  border-radius: 14px;
+  opacity: 0;
+  transform: translateX(-50%);
+}
+.center-result b {
+  font-size: 14px;
+  max-width: 7em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-right: 3px;
+}
+.center-result span {
+  color: #e0f1e9;
+}
+.center-result strong {
+  font:
+    750 32px/1 'Segoe UI',
+    sans-serif;
+  color: #ffe4a2;
+}
+.landed .center-result {
+  opacity: 1;
+  animation: points-in 0.157s cubic-bezier(0.19, 0.84, 0.32, 1.32) both;
+}
+@keyframes points-in {
+  from {
+    opacity: 0.75;
+    transform: translate(-50%, 8px) scale(0.82);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+.plan-canvas.dice-in-air .board-labels {
+  opacity: 0;
+}
+.plan-canvas.preparing-dice .map-nav {
+  opacity: 0.2;
+}
+.plan-canvas.preparing-dice .piece-controls,
+.plan-canvas.preparing-dice #map-tip {
+  visibility: hidden;
+}
+.throw-card {
+  border-radius: 18px;
+  padding: 13px 16px 10px;
+  background: linear-gradient(#fffffffa, #e7f2eefb);
+  box-shadow:
+    0 10px 38px #09271d30,
+    inset 0 0 0 1px #fff;
+  border: 1px solid #d6e3dd;
+  animation: show-throw 0.148s ease-out;
+}
+.throw-card.ledger-throw {
+  position: fixed;
+  transform: translateX(-50%);
+  z-index: 25;
+  max-width: 92vw;
+  padding: 9px 12px 7px;
+  border-radius: 12px;
+}
+.throw-card.map-throw {
+  width: min(405px, 93%);
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+.throw-top,
+.throw-top > span,
+.throw-count {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.throw-top {
+  justify-content: space-between;
+  line-height: 1.4;
+  font-size: 14px;
+}
+.throw-top i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--owner);
+}
+.throw-top b {
+  max-width: 7em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.throw-top small {
+  font-size: 12px;
+  color: #4c6e66;
+}
+.throw-scene {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 828/444;
+}
+.throw-scene canvas,
+.dice-flat {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  inset: 0;
+}
+.throw-live .dice-flat {
+  display: none;
+}
+.throw-count {
+  min-height: 30px;
+  font-size: 13px;
+  justify-content: center;
+  color: #5c746c;
+}
+.throw-count b,
+.landed .throw-count span {
+  display: none;
+}
+.landed .throw-count b {
+  display: block;
+  font-size: 19px;
+  color: #115743;
+  animation: show-throw 0.18s ease-out;
+}
+.dice-flat .holder-piece {
+  position: absolute;
+  left: 4%;
+  top: 7%;
+  height: 82%;
+  margin: 0;
+  width: auto;
+}
+.dice-flat.released .holder-piece {
+  background-position: var(--slot) 100%;
+}
+.dice-flat svg {
+  position: absolute;
+  left: 28%;
+  top: 60%;
+  height: auto;
+  width: 17%;
+  filter: drop-shadow(0 5px 1px #859f979e);
+}
+@keyframes show-throw {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (max-width: 530px) {
+  .center-result {
+    padding: 8px 12px;
+    font-size: 14px;
+    gap: 5px;
+  }
+  .center-result b {
+    max-width: 4.6em;
+    font-size: 13px;
+  }
+  .center-result strong {
+    font-size: 26px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .throw-card,
+  .board-throw {
+    display: none;
+  }
+}

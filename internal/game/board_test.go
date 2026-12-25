@@ -26,12 +26,16 @@ func TestCanonicalOwnership(t *testing.T) {
 		t.Fatalf("triple valuation: %+v", p)
 	}
 	g.move(12, nil)
-	if g.Players[0].RentEarned != 120 {
+	if g.Players[0].RentEarned != 0 {
 		t.Fatal("triple gas fee")
 	}
 	check(t, g, Action{Type: "skip"})
 	g.move(10, nil)
-	if g.Players[0].RentEarned != 120+g.Plots[9].Rent {
+	if g.Phase != "spin" {
+		t.Fatal(g.Phase)
+	}
+	check(t, g, Action{Type: "accept"})
+	if g.Players[0].RentEarned != g.Visit.Roll*fuelRates[1] {
 		t.Fatal("double charge on stop")
 	}
 	g.Current = 0
@@ -48,7 +52,7 @@ func TestStreetModifiers(t *testing.T) {
 		owned(g, i, 0, 1, "house")
 	}
 	owned(g, 9, 0, 1, "hotel")
-	if g.Plots[1].Bonus != 40 || g.Plots[12].Bonus != 0 || g.Plots[9].Bonus != 0 || g.rent(1) != 490 {
+	if g.Plots[1].Bonus != 40 || g.Plots[12].Bonus != 0 || g.Plots[9].Bonus != 0 || g.rent(1) != 49000 {
 		t.Fatal("incorrect street bonus")
 	}
 	g.Expensive, g.Until = Sites[4].Street, 2
@@ -111,8 +115,9 @@ func TestExternalRoute(t *testing.T) {
 			base, exit = Jail, JailExit
 		}
 		g.detain(status, "测试")
+		for g.restDay() {
+		}
 		g.begin()
-		check(t, g, Action{Type: "accept"})
 		g.move(3, nil)
 		if p := g.Players[0]; p.Pos != base+3 || p.ReturnLeft != 2 || len(g.Last.Path) != 3 {
 			t.Fatal(p)

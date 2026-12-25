@@ -19,24 +19,29 @@ func (g *Game) rent(pos int) int {
 	if !s.Land() {
 		return 0
 	}
-	mod := 100
+	if b.Owner >= 0 && g.Players[b.Owner].Wait > 0 {
+		return 0
+	}
+	if s.Kind == "large" {
+		switch b.Building {
+		case "hotel":
+			return hotelRates[b.Level]
+		case "gas":
+			return fuelRates[b.Level]
+		default:
+			return 0
+		}
+	}
+	mod := 100 + g.parkBonus(pos)
 	if s.Zone == g.Hot && s.Kind == "small" {
 		mod += 30
 	}
-	building, level := 100, 100
+	level := 100
 	if b.Owner >= 0 {
-		if g.Players[b.Owner].Wait > 0 {
-			return 0
-		}
 		mod += g.streetBonus(pos)
-		for _, kind := range Buildings {
-			if kind.ID == b.Building {
-				building = kind.Percent
-			}
-		}
-		level = []int{0, 100, 180, 270, 400, 580}[b.Level]
+		level = rentRates[b.Level]
 	}
-	return int((int64(s.Base*level*building)*int64(mod) + 500000) / 1000000)
+	return int((int64(s.Base)*int64(level)*int64(mod) + 5_000) / 10_000)
 }
 
 func (g *Game) change(who, delta int, format string, args ...any) {
@@ -65,7 +70,7 @@ func (g *Game) pay(who, to, amount int, reason string) {
 	p := &g.Players[who]
 	for j, price := range g.Prices {
 		for p.Cash < amount && p.Shares[j] >= Lot {
-			p.Shares[j] -= Lot
+			p.adjustShares(j, -Lot, price)
 			g.change(who, Lot*price, "自动卖出 %s %d 股", Stocks[j], Lot)
 		}
 	}
@@ -85,7 +90,7 @@ func (g *Game) pay(who, to, amount int, reason string) {
 		amount = p.Cash
 		p.Out = true
 		p.Status, p.Wait = "", 0
-		p.Tickets, p.Hand = nil, nil
+		p.Hand, p.Stay = nil, nil
 	}
 	g.change(who, -amount, "%s", reason)
 	if to >= 0 && amount > 0 {
@@ -115,8 +120,11 @@ func (g *Game) trade(stock, qty int) error {
 	if cost > p.Cash {
 		return errors.New("可用资金不足")
 	}
+	if qty > 0 && cost > g.buyingPower(g.Current) {
+		return fmt.Errorf("股票总仓位上限为总资产的 %d%%，请减少买入股数", ShareLimit)
+	}
 	g.Traded = true
-	p.Shares[stock] += qty
+	p.adjustShares(stock, qty, g.Prices[stock])
 	verb := "买入"
 	if qty < 0 {
 		verb = "卖出"
@@ -126,86 +134,29 @@ func (g *Game) trade(stock, qty int) error {
 	return nil
 }
 
-func (g *Game) ticket(num int, free bool) error {
-	if !g.Rules.Lottery {
-		return errors.New("本场未启用彩票")
-	}
-	if num < 1 || num > Numbers {
-		return errors.New("请选择 01 到 12 的号码")
-	}
-	p := &g.Players[g.Current]
-	cost := 0
-	if !free {
-		if g.BoughtTicket {
-			return errors.New("本期已购买过彩票")
-		}
-		if p.Cash < TicketPrice {
-			return errors.New("可用资金不足")
-		}
-		cost = TicketPrice
-		g.BoughtTicket = true
-		g.Pot += cost
-	}
-	p.Tickets = append(p.Tickets, num)
-	g.change(g.Current, -cost, "登记彩票 %02d 号", num)
-	return nil
-}
-
-func (g *Game) draw() {
-	num := g.rng.Intn(Numbers) + 1
-	g.LastDraw = num
-	var winners []int
-	for i := range g.Players {
-		for _, n := range g.Players[i].Tickets {
-			if n == num && !g.Players[i].Out {
-				winners = append(winners, i)
-			}
-		}
-		g.Players[i].Tickets = nil
-	}
-	if len(winners) == 0 {
-		g.notice(-1, 0, "彩票开出 %02d 号，无人中奖，奖池 %d", num, g.Pot)
-		return
-	}
-	g.notice(-1, 0, "彩票开出 %02d 号，%d 注平分奖池 %d", num, len(winners), g.Pot)
-	for _, i := range winners {
-		g.change(i, g.Pot/len(winners), "彩票 %02d 中奖", num)
-	}
-	g.Pot = 2000 + g.Pot%len(winners)
-}
-
 func (g *Game) closePeriod() {
 	for i, b := range g.Plots {
 		if !canonical(i) {
 			continue
 		}
 		if b.Due > 0 && b.Due <= g.Round {
-			g.damage(i, true, "拆除令到期")
-		}
-		if b.Building == "park" && g.Plots[i].Level > 0 && b.Owner >= 0 && g.Players[b.Owner].Wait == 0 {
-			g.change(b.Owner, 150*b.Level, "%s · 公园经营收入", Sites[i].Name)
+			// Only this deadline or a successful demolition clears the order.
+			g.Plots[i].Due = 0
+			g.damage(i, true, "拆楼卡到期")
 		}
 	}
 	if g.Round < g.Rounds {
 		for i, p := range g.Players {
 			if !p.Out {
-				g.change(i, Stipend, "发放下期经营预算")
+				g.Players[i].Points++
+				g.change(i, Stipend, "发放下期经营预算及 1 道具点")
 			}
 		}
 	}
 	if g.Rules.Stocks {
-		for i, old := range g.Prices {
-			rate := g.rng.Intn(23) - 12 + min(8, g.development[i]*2)
-			if i == g.Hot {
-				rate += 3
-			}
-			next := min(360, max(30, (old*(100+rate)+50)/100))
-			g.Prices[i] = next
-			g.History[i] = append(g.History[i], next)
-		}
-		g.development = [4]int{}
+		g.reprice()
 	}
-	if g.Rules.Lottery && (g.Round%4 == 0 || g.Round == g.Rounds) {
+	if g.Rules.Lottery && g.Round%DrawInterval == 0 {
 		g.draw()
 	}
 }
@@ -218,7 +169,7 @@ func (g *Game) collectRent(pos int) {
 	if fee == 0 {
 		g.notice(g.Current, 0, "%s 暂停营业，免租", s.Name)
 	} else if p.remove("pass") {
-		g.notice(g.Current, 0, "使用报销单，免去%s租金 %d", s.Name, fee)
+		g.notice(g.Current, 0, "使用免租卡，免去%s租金 %d", s.Name, fee)
 	} else {
 		g.pay(g.Current, b.Owner, fee, fmt.Sprintf("%s租金", s.Name))
 	}

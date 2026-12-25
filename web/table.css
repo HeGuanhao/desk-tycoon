@@ -1,0 +1,283 @@
+/* The tabletop occupies the map tab only. Nothing leaks into the sheet. */
+.plan-canvas.three-board,
+.plan-canvas.board-loading {
+  background: radial-gradient(ellipse at 42% 48%, #f9faf9, #edf1f2 80%, #e6ecee);
+}
+.board-surface,
+.board-labels,
+.board-loading-message,
+.three-board #city,
+.three-board #cast,
+.board-loading #city,
+.board-loading #cast {
+  display: none;
+}
+.three-board .board-surface,
+.three-board .board-labels {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.board-loading .board-loading-message {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #658078;
+}
+.board-labels {
+  pointer-events: none;
+  overflow: hidden;
+}
+.board-surface.selectable,
+.board-pin[data-plot],
+.board-pin[data-person],
+.board-pin[data-road] {
+  cursor: pointer;
+}
+.board-pin {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
+  white-space: nowrap;
+  letter-spacing: 0.02em;
+  font: 600 10.5px/15px var(--font);
+  pointer-events: none;
+  user-select: none;
+}
+.board-pin[data-plot],
+.board-pin[data-person],
+.board-pin[data-road] {
+  pointer-events: auto;
+}
+.board-pin.person-pin,
+.board-pin.place-pin,
+.board-pin.rank-pin,
+.board-pin.danger-pin,
+.board-pin.stop-badge {
+  padding: 0 6px;
+  background: var(--piece);
+  color: white;
+  border-radius: 20px;
+  border: 1.5px solid white;
+  box-shadow:
+    0 2px 5px #2346542b,
+    0 1px 2px #2735411f;
+}
+.board-pin.person-pin {
+  line-height: 17px;
+  font-size: 11px;
+  font-weight: 600;
+  border-width: 2px;
+  z-index: 1;
+}
+.board-pin.person-pin:hover {
+  filter: brightness(1.13);
+  outline: 2px solid #fff9;
+}
+.board-pin.place-pin {
+  background: #ffffffef;
+  color: var(--piece);
+  font-size: 10px;
+  border-width: 1px;
+  line-height: 14px;
+  padding: 1px 5px;
+}
+.board-pin.rank-pin,
+.board-pin.danger-pin {
+  min-width: 17px;
+  text-align: center;
+  border-radius: 5px;
+  padding: 0 3px;
+  font-size: 11px;
+}
+.board-pin.street-pin {
+  color: #475f55;
+  font-size: 11px;
+  background: #f5f9f1da;
+  border-radius: 6px;
+  padding: 0 6px;
+}
+.board-pin.stop-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 23px;
+  height: 23px;
+  border-width: 2px;
+  font-size: 13px;
+  line-height: 1;
+  z-index: 2;
+  pointer-events: none;
+  padding: 0 4px;
+}
+.board-pin.stop-badge.pickable {
+  pointer-events: auto;
+}
+.board-pin.stop-badge.pickable:hover,
+.board-pin.stop-badge.selected {
+  outline: 3px solid #ffcc57;
+}
+.board-pin.stop-badge.pickable:after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+}
+.three-board .orbit-angle {
+  background: #ffffffc9;
+  border-color: #dce5e0;
+  font-size: 11px;
+}
+.three-board .legend-card,
+.three-board .map-nav {
+  border-color: #d5deda;
+}
+.three-board .piece-controls:not([hidden]) {
+  display: flex;
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 5;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  align-items: center;
+  gap: 4px;
+  background: #fffffff7;
+  padding: 6px;
+  border: 1px solid #cadbd5;
+  box-shadow:
+    0 4px 20px #23392b15,
+    0 1px 3px #12483c19;
+  border-radius: 12px;
+  color: #305049;
+  cursor: default;
+}
+.piece-controls span {
+  margin: 0 7px;
+  max-width: 90px;
+  font-weight: 600;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.piece-controls button {
+  height: 32px;
+  font-size: 12px;
+  background: #f1f6f4;
+  color: #27594b;
+  min-width: 31px;
+  padding: 0 10px;
+}
+.piece-controls button[aria-pressed='true'],
+.piece-controls button:hover:not(:disabled) {
+  background: #0f795a;
+  color: white;
+}
+.piece-controls button:last-child {
+  padding-inline: 6px;
+  background: none;
+  color: #49665d;
+}
+.three-board .legend-card {
+  z-index: 3;
+}
+.three-board .map-nav,
+.three-board .orbit-tools,
+.three-board .zoom-help {
+  z-index: 3;
+}
+.three-board #aim-bar,
+.three-board #move-notice,
+.three-board #map-action,
+.three-board #map-tip {
+  z-index: 5;
+}
+.three-board #map-tip {
+  pointer-events: none;
+}
+.three-board .board-surface:active,
+.three-board.dragging,
+.three-board.dragging .board-surface {
+  cursor: grabbing;
+}
+.three-board.flipping :is(.board-labels, .orbit-angle, .legend-card, #viewbox, .zoom-help) {
+  visibility: hidden;
+}
+.three-board.aiming .piece-controls {
+  display: none;
+}
+@container (max-width:1100px) {
+  .three-board:has(.piece-controls:not([hidden])) .legend-card {
+    display: none;
+  }
+  .three-board.aiming .orbit-angle {
+    display: none;
+  }
+}
+@container (max-width:790px) {
+  .three-board .orbit-tools {
+    top: 7px;
+    right: 7px;
+    flex-direction: column;
+    align-items: flex-end;
+  }
+  .orbit-mode {
+    font-size: 11.5px;
+    height: 29px;
+    padding: 0 8px;
+  }
+  .three-board .orbit-angle {
+    display: none;
+  }
+  .three-board .reset-label {
+    display: none;
+  }
+  .three-board .piece-controls:not([hidden]) {
+    bottom: 62px;
+  }
+}
+@container (max-width:480px) {
+  .piece-controls span {
+    display: none;
+  }
+  .piece-controls button {
+    padding: 0 7px;
+  }
+  .three-board .board-pin.person-pin {
+    font-size: 10px;
+    line-height: 15px;
+    padding: 0 5px;
+  }
+  .board-pin.stop-badge.pickable {
+    min-width: 25px;
+    height: 25px;
+  }
+}
+@media (max-height: 510px) {
+  .three-board .legend-card.reduced {
+    display: none;
+  }
+  .three-board .piece-controls:not([hidden]) {
+    bottom: 7px;
+  }
+}
+
+.three-board[data-flip]::after {
+  content: attr(data-flip);
+  position: absolute;
+  left: 50%;
+  bottom: 8%;
+  transform: translateX(-50%);
+  padding: 7px 13px;
+  background: #254038ed;
+  color: #fff;
+  pointer-events: none;
+  border-radius: 24px;
+  font-size: 12px;
+  box-shadow: 0 4px 14px #2336291c;
+  white-space: nowrap;
+}

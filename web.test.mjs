@@ -1,5 +1,16 @@
 // Run with Node.js 22.7+ using `node --test web.test.mjs`. No npm dependencies.
 import test from 'node:test'
+import { boardView, fromPlan, stopXZ, outline, units, panAfterOrbit } from './web/table-view.js'
+import { T, Batch, disposeGeo } from './web/solid.js'
+import { wheelAngle } from './web/visits.js'
+import { faceNormals, holdArm, pipOrder, releaseTime, throwPose, throwTiming } from './web/throw-path.js'
+import { landingRotation } from './web/throw-stage.js'
+import { sightLines } from './web/sight.js'
+import { estate } from './web/estates.js'
+import { strideAngles } from './web/tokens.js'
+import { figurine } from './web/transport.js'
+import { freePin } from './web/board-pins.js'
+import './web/map.js'
 import assert from 'node:assert/strict'
 import {
   road,
@@ -14,11 +25,37 @@ import {
 import { branches } from './web/facilities.js'
 import { graphics } from './web/avenues.js'
 import { lot, parcel, structure, tiers } from './web/architecture.js'
-import { actor, portrait } from './web/people.js'
-import { xy } from './web/town.js'
+import { enlarged, tierRent } from './web/catalogue.js'
+import { actor, portrait, stridePose } from './web/people.js'
+import { xy, withProjection } from './web/town.js'
+import {
+  anchoredPan,
+  badgePosition,
+  viewpoint,
+  pathPoint,
+  stepProgress,
+  duration,
+  animationTime,
+  heading,
+} from './web/camera.js'
+import { holdings } from './web/holdings.js'
+import { availableNumbers, selection, updateSelection, ticketCost } from './web/lottery.js'
+import { landingText } from './web/movement-notice.js'
+import { mapHint, lotChanges, placeTooltip } from './web/map-info.js'
+import {
+  position,
+  buyingRoom,
+  rideTip,
+  storeCards,
+  ticketPool,
+  drawReceipt,
+  itemSummary,
+  itemSymbol,
+} from './web/commerce.js'
+import { pathChoices, aimChoices, aimResult, eligible, stopText } from './web/targeting.js'
 import { elapsed, S } from './web/ui.js'
 import { invitationURLs, invitationBlock, roomLinks } from './web/invite.js'
-import { boot, refreshInvites } from './web/client.js'
+import { boot, refreshInvites, openRoom, command } from './web/client.js'
 
 test('120 unique, connected stops and eight contiguous corner parcels', () => {
   assert.equal(road.length, 120)
@@ -131,6 +168,25 @@ test('invite link contains the port and six digits without local-only URLs or se
   assert.deepEqual(invitationURLs('bad', local, network), [])
 })
 
+function roomCatalog() {
+  return {
+    sites: road.map((p, i) => ({ anchor: p.plot?.id ?? i, price: 0, base: 0 })),
+    rules: {},
+    buildings: [],
+    history: [
+      [987, 1000],
+      [1215, 1200],
+      [889, 900],
+      [1106, 1100],
+    ],
+    hotelRates: [0, 68000, 124000, 182000],
+    fuelRates: [0, 5000, 7000, 9000],
+    rentRates: [0, 100, 180, 270, 400, 580],
+    ticketPrice: 10000,
+    jackpotBase: 100000,
+  }
+}
+
 test('server addresses survive room changes and invitation retries', async (t) => {
   const saved = { ...S }
   const location = globalThis.location
@@ -140,12 +196,7 @@ test('server addresses survive room changes and invitation retries', async (t) =
     if (location === undefined) delete globalThis.location
     else globalThis.location = location
   })
-  const catalog = {
-    sites: road.map((p, i) => ({ anchor: p.plot?.id ?? i, price: 0, base: 0 })),
-    rules: {},
-    buildings: [],
-    history: [],
-  }
+  const catalog = roomCatalog()
   const origin = 'http://192.168.25.8:8765'
   const paths = []
   let config, result
@@ -156,11 +207,17 @@ test('server addresses survive room changes and invitation retries', async (t) =
     return result
   })
 
-  for (const [initial, endpoint] of [[null, '/_local/links.js'], [[], '/api/links']]) {
+  for (const [initial, endpoint] of [
+    [null, '/_local/links.js'],
+    [[], '/api/links'],
+  ]) {
     config = initial
     S.room = null
     paths.length = 0
-    await boot(() => {}, () => {})
+    await boot(
+      () => {},
+      () => {},
+    )
     S.room = { code: '001234' }
     result = Response.error()
     const pending = refreshInvites()
@@ -186,5 +243,819 @@ test('server addresses survive room changes and invitation retries', async (t) =
     assert.deepEqual(paths, Array(4).fill(endpoint))
     S.room.game = {}
     assert.deepEqual(roomLinks(), [])
+  }
+})
+
+test('leaving cancels the old watch, a rejected leave resumes it and a new room uses the new link', async (t) => {
+  const original = { ...S }
+  const location = globalThis.location
+  globalThis.location = new URL('http://127.0.0.1:8765/')
+  t.after(() => {
+    Object.assign(S, original)
+    if (location === undefined) delete globalThis.location
+    else globalThis.location = location
+  })
+  const links = ['http://10.0.0.2:8765']
+  const watches = []
+  const resets = []
+  const leaves = []
+  const rooms = ['123456', '654321']
+  t.mock.method(globalThis, 'fetch', async (path, options) => {
+    if (path === '/api/config') return Response.json({ catalog: roomCatalog(), links })
+    if (path === '/api/links') return Response.json(links)
+    if (path === '/api/create')
+      return Response.json({
+        code: rooms.shift(),
+        token: 'a'.repeat(48),
+        version: 1,
+        rules: {},
+        members: [{ name: '林晓' }],
+        you: 0,
+      })
+    if (path === '/api/watch') {
+      watches.push(options.signal)
+      return new Promise((_, reject) =>
+        options.signal.addEventListener('abort', () => reject(Error('closed')), { once: true }),
+      )
+    }
+    if (path === '/api/action') {
+      leaves.push([JSON.parse(options.body).code, watches.at(-1)?.aborted])
+      if (leaves.length === 1) return Response.json({ error: '请重试' }, { status: 409 })
+      return Response.json({ left: true })
+    }
+    throw Error('unexpected endpoint ' + path)
+  })
+  S.room = null
+  S.name = '林晓'
+  S.report = true
+  await boot(
+    () => {},
+    (reason) => resets.push(reason),
+  )
+  await openRoom('create')
+  assert.equal(await command('leave'), false)
+  assert.equal(watches.length, 2)
+  assert.equal(watches[1].aborted, false)
+  assert.deepEqual(roomLinks(), ['http://10.0.0.2:8765/#join=123456'])
+  assert.equal(await command('leave'), true)
+  assert.equal(S.room, null)
+  await openRoom('create')
+  assert.deepEqual(roomLinks(), ['http://10.0.0.2:8765/#join=654321'])
+  assert.equal(await command('leave'), true)
+  assert.deepEqual(leaves, [
+    ['123456', true],
+    ['123456', true],
+    ['654321', true],
+  ])
+  assert.equal(watches.length, 3)
+  assert.deepEqual(resets, ['', ''])
+})
+
+test('camera transforms 130 ground anchors, keeps buildings upright and leaves atlas untouched', () => {
+  const reference = xy(8, 15, 38)
+  const close = (a, b, epsilon = 1e-8) => assert.ok(Math.abs(a - b) < epsilon, a + ' ≠ ' + b)
+  const a = viewpoint(4, 0.85)
+  for (const c of [viewpoint(-99, 2), viewpoint(), viewpoint(99, 0.01)]) {
+    const [m, n, p, q, e, f] = c.relative(a)
+    assert.ok(c.turn >= -6 && c.turn <= 21 && c.tilt > 0)
+    for (let i = 0; i < 130; i++) {
+      const point = coordinates(i),
+        [x, y] = a.place(point)
+      const [u, v] = c.place(point)
+      const [r, s] = c.unplace([u, v])
+      close(r, point[0])
+      close(s, point[1])
+      close(m * x + p * y + e, u)
+      close(n * x + q * y + f, v)
+      const [roofX, roofY] = c.place(point, 55)
+      close(roofX, u)
+      close(v - roofY, 55 * c.height)
+    }
+    withProjection(c, () => {
+      const roof = xy(8, 15, 38),
+        ground = xy(8, 15)
+      close(ground[0], roof[0])
+      close(ground[1] - roof[1], 38 * c.height, 0.11)
+      const markup = graphics({ hospital: true, jail: true })
+      assert.doesNotMatch(markup, /NaN|Infinity|undefined/)
+      assert.match(markup, /linearGradient/)
+    })
+    assert.deepEqual(xy(8, 15, 38), reference)
+  }
+  assert.throws(() =>
+    withProjection(a, () => {
+      throw new Error('draw interrupted')
+    }),
+  )
+  assert.deepEqual(xy(8, 15, 38), reference)
+})
+
+test('one continuous path on bends, reverse, payday and branch exit', () => {
+  const bend = [
+    [0, 0],
+    [10, 0],
+    [10, 10],
+  ]
+  assert.deepEqual(pathPoint(bend, 0), [0, 0])
+  assert.deepEqual(pathPoint(bend, 2), [10, 10])
+  const [x, y] = pathPoint(bend, 1)
+  assert.ok(x > 9 && x < 10 && y > 0 && y < 1)
+  for (const stops of [
+    [118, 119, 0, 1],
+    [1, 0, 119, 118],
+    [123, 124, 25, 26],
+    [128, 129, 104, 103],
+  ]) {
+    const path = stops.map(coordinates)
+    let prev = path[0],
+      progress = 0
+    for (let i = 1; i <= 240; i++) {
+      const k = stepProgress(i / 240)
+      const curr = pathPoint(path, k * (stops.length - 1))
+      assert.ok(k > progress)
+      assert.ok(Math.hypot(curr[0] - prev[0], curr[1] - prev[1]) < 2)
+      prev = curr
+      progress = k
+    }
+    assert.deepEqual(prev, path.at(-1))
+  }
+  assert.ok(duration(6, 'bike') < duration(6, 'walk'))
+  assert.ok(duration(6, 'car') < duration(6, 'bike'))
+  assert.ok(duration(18, 'car') < 2000)
+  assert.match(actor(0, 0, 0, 'car'), /class="rim"/)
+  assert.match(actor(1, 0, 0, 'bike'), /class="pedal-leg"/)
+  assert.match(actor(2, 0, 0, 'walk'), /class="arm"/)
+})
+
+test('property quotes use current asking prices, detours have independent directions', () => {
+  for (let i = 120; i < 130; i++) {
+    const h = mapHint(i, false)
+    assert.match(h.name, i < 125 ? /医院/ : /监狱/)
+    if (i % 5) assert.ok(h.detail.includes(5 - (i % 5) + ' 步'))
+  }
+  const cat = {
+    sites: [
+      { anchor: 0, price: 1000, kind: 'small', name: '样例', street: '甲街', zone: 0 },
+      { anchor: 1, price: 1200, kind: 'small', street: '甲街', zone: 0 },
+    ],
+  }
+  const g = {
+    hot: 0,
+    plots: [
+      { owner: -1, rent: 230, asking: 1300 },
+      { owner: 0, level: 1 },
+    ],
+  }
+  const hint = mapHint(0, true, g, cat, 0)
+  assert.match(hint.detail, /1,300/)
+  assert.match(hint.foot, /同街 \+20%/)
+  const before = new Map([
+    [1, { owner: 0, level: 1 }],
+    [2, { owner: 1, level: 2 }],
+    [3, { owner: 0, level: 1 }],
+  ])
+  assert.deepEqual(
+    lotChanges(before, [
+      { id: 1, owner: 0, level: 2 },
+      { id: 2, owner: 1, level: 0 },
+      { id: 3, owner: 1, level: 1 },
+    ]).map((c) => c.effect),
+    ['built', 'damaged', 'transferred'],
+  )
+})
+
+test('cooldown, disabled items and stock carrying costs match the panel', () => {
+  assert.equal(rideTip({ rideReady: 5 }, 5), '')
+  assert.match(rideTip({ rideReady: 5 }, 4), /第 5 期/)
+  const basic = storeCards({})
+  for (const id of ['pit', 'proof', 'lower', 'guard', 'wreck']) assert.ok(!basic.includes(id))
+  assert.ok(storeCards({ jail: true }).includes('proof'))
+  assert.ok(!storeCards({ jail: true }).includes('pit'))
+  assert.equal(storeCards({ hospital: true, damage: true }).length, 13)
+  assert.deepEqual(position({ shares: [20], basis: [2000] }, 0, 115), {
+    shares: 20,
+    total: 2300,
+    profit: 300,
+    average: '100.00',
+  })
+  assert.equal(position({ shares: [0], basis: [0] }, 0, 115).average, '—')
+})
+
+test('consecutive turns accelerate continuously and reversible models face the road', () => {
+  for (const t0 of [0, 250, 990, 1760]) {
+    let prev = 0
+    for (let ms = 0; ms <= 1840; ms += 5) {
+      const now = animationTime(ms, 1840, t0)
+      assert.ok(now >= prev)
+      if (ms <= t0) assert.equal(now, ms / 1840)
+      if (ms >= t0 + 200) assert.ok(now >= 1)
+      prev = now
+    }
+  }
+  for (const [dx, dy] of [
+    [1, 1],
+    [-1, -1],
+    [0, 10],
+    [0, -10],
+  ]) {
+    const { flip, bearing } = heading(dx, dy, 'car')
+    const markup = actor(0, 0, 0, 'car', flip, bearing)
+    assert.equal(markup.includes('class="rear"'), dy < 0)
+    assert.doesNotMatch(markup, /NaN|Infinity/)
+    assert.equal(flip, dx < 0)
+  }
+})
+
+test('map hints avoid neighbouring avatars and stay on the board', () => {
+  const view = { left: 0, top: 0, right: 600, bottom: 450 }
+  const tile = { left: 200, top: 175, right: 260, bottom: 210 }
+  const actor = { left: 210, top: 100, right: 250, bottom: 155 }
+  const size = { width: 160, height: 70 }
+  const [x, y] = placeTooltip(tile, size, view, [actor])
+  assert.ok(y > tile.bottom && x >= 0 && x + size.width <= view.right)
+  const [u, v] = placeTooltip({ left: 580, top: 0, right: 650, bottom: 50 }, size, view, [])
+  assert.ok(u >= 0 && v >= 0 && u + size.width <= view.right && v + size.height <= view.bottom)
+  assert.ok(u + size.width < 580 || v > 50)
+})
+
+test('step choices stop at a rival roadblock and follow the correct return lane', () => {
+  const lots = []
+  lots[118] = { owner: 0, meeting: true }
+  lots[116] = { owner: 1, meeting: true }
+  assert.deepEqual(pathChoices({ pos: 0, detour: 2 }, 0, lots), [
+    { arg: 1, pos: 119 },
+    { arg: 2, pos: 118 },
+    { arg: 3, pos: 117 },
+    { arg: 4, pos: 116 },
+  ])
+  assert.deepEqual(
+    pathChoices({ pos: 123, detour: 1 }, 0, lots, 4).map((c) => c.pos),
+    [124, 25, 24, 23],
+  )
+  assert.deepEqual(
+    pathChoices({ pos: 129 }, 0, lots, 2).map((c) => c.pos),
+    [104, 105],
+  )
+  assert.deepEqual(
+    pathChoices({ pos: 117 }, 0, lots, 5).map((c) => c.pos),
+    [118, 119, 0, 1, 2],
+  )
+})
+
+test('map selection uses the same affordability and target rules as the list', () => {
+  const before = { room: S.room, cat: S.cat, aim: S.aim }
+  try {
+    const plots = Array.from({ length: 120 }, () => ({ owner: -1 }))
+    const sites = plots.map((_, i) => ({ anchor: i, kind: 'road' }))
+    for (const i of [8, 9, 10]) {
+      plots[i] = { owner: 1, level: 1, rent: 1050 }
+      sites[i] = { anchor: 9, kind: 'large', price: 3000 }
+    }
+    const g = {
+      plots,
+      players: [{ cash: 4400, pos: 2 }, { name: '青禾' }],
+      phase: 'roll',
+      round: 1,
+      rounds: 20,
+      current: 0,
+    }
+    S.cat = { sites, tools: { take: { target: 'other' }, wreck: { target: 'demolish' } } }
+    S.room = { game: g, you: 0, members: [{}, {}], hand: ['take', 'plan', 'wreck'] }
+    S.aim = 'take'
+    assert.equal(aimChoices().length, 0)
+    g.players[0].cash = 4500
+    assert.equal(aimChoices().length, 1)
+    assert.equal(aimResult(8).arg, 9)
+    assert.equal(aimResult(10).cost, 4500)
+    assert.match(stopText(9), /青禾.*1,050/)
+    S.aim = 'plan'
+    assert.equal(aimResult(8).arg, 6)
+    assert.equal(aimResult(9, true).arg, 6)
+    assert.ok(!aimResult(10))
+    S.aim = 'wreck'
+    assert.equal(aimChoices().length, 1)
+    g.round = 20
+    assert.equal(aimChoices().length, 0)
+    g.used = true
+    assert.equal(aimChoices('plan').length, 0)
+    assert.equal(eligible('own', 9, plots[9], 1, sites[9]), true)
+    assert.equal(eligible('empty', 9, plots[9], 0, sites[9]), false)
+  } finally {
+    Object.assign(S, before)
+  }
+})
+
+test('only unclaimed numbers can be picked and historic receipts remain readable', () => {
+  assert.deepEqual(ticketPool([1, 2, 2], 5), [3, 4, 5])
+  assert.deepEqual(ticketPool([1, 2], 3), [3])
+  assert.deepEqual(ticketPool([1, 2, 3], 3), [])
+  assert.equal(drawReceipt({}, 0), '')
+  const drawResult = { round: 4, winners: 3, pool: 2200, hits: [2, 1, 0, 0] }
+  const g = { lastDraw: 2, drawResult }
+  assert.match(drawReceipt(g, 0), /02 号.*2 注.*1,466/)
+  assert.match(drawReceipt(g, 2), /每注.*733/)
+  assert.match(
+    drawReceipt({ lastDraw: 4, drawResult: { ...drawResult, winners: 0, hits: [0, 0, 0, 0] } }, 0),
+    /滚存/,
+  )
+  for (const id of storeCards({ hospital: true, damage: true, jail: true })) {
+    assert.match(itemSymbol(id), /<svg/)
+    assert.ok(itemSummary(id).length > 1)
+  }
+})
+
+test('walking feet swing along the street with an alternating planted foot', () => {
+  const linear = heading(1, 0, 'walk'),
+    away = heading(0, -1, 'walk')
+  assert.ok(away.bearing < -1 && linear.bearing > 0 && linear.bearing < 0.5)
+  for (const bearing of [linear.bearing, away.bearing, -away.bearing]) {
+    for (let t = 0; t < Math.PI * 2; t += 0.1) {
+      const l = stridePose(bearing, t, true),
+        r = stridePose(bearing, t, false)
+      assert.equal(Math.min(l.lift, r.lift), 0)
+      assert.ok(Math.abs(l.x) < 24 && Math.abs(l.y) < 20)
+      assert.doesNotMatch(l.path + l.boot, /NaN|Infinity/)
+      assert.equal(stridePose(bearing, t, true, 0).y, -6)
+    }
+  }
+  const walkX = stridePose(linear.bearing, Math.PI / 2, false)
+  const walkY = stridePose(away.bearing, Math.PI / 2, false)
+  assert.ok(walkX.x > walkY.x && walkY.y < walkX.y)
+})
+
+// An unclosed group may pull the rest of a street inside a fountain or
+// shop. Each independent sprite must end at exactly its starting depth.
+test('SVG fragments are balanced before they are patched into the board', () => {
+  const check = (markup) => {
+    const stack = []
+    for (const m of markup.matchAll(/<(\/?)([\w:-]+)\b[^>]*?(\/?)>/g)) {
+      if (m[3]) continue
+      if (m[1]) assert.equal(stack.pop(), m[2])
+      else stack.push(m[2])
+    }
+    assert.deepEqual(stack, [])
+  }
+  for (const [type, levels] of Object.entries(tiers)) {
+    levels.forEach((_, i) => check(parcel(type, i + 1, '#138369', type !== '住宅')))
+  }
+  for (let i = 0; i < 4; i++) {
+    check(portrait(i))
+    for (const m of ['walk', 'bike', 'car'])
+      for (const facing of [-1, -0.25, 0.25, 1]) check(actor(i, 0, 0, m, false, facing))
+  }
+  check(graphics({ hospital: true, jail: true }))
+})
+
+test('a local update repaints only changed roads and large parcel ownership bands', () => {
+  const g = { players: [{ name: '甲' }], plots: road.map(() => ({ owner: -1, level: 0 })) }
+  const c = { sites: road.map(() => ({ kind: 'road' })) }
+  updatePlan(g, c)
+  let d = updatePlan(g, c)
+  assert.deepEqual([d.lots.length, d.tiles.size, d.icons], [0, 0, false])
+  g.plots[1] = { owner: 0, level: 1, building: 'house' }
+  d = updatePlan(g, c)
+  assert.deepEqual(
+    d.lots.map((p) => p.id),
+    [1],
+  )
+  assert.equal(d.tiles.size, 0)
+  g.plots[9] = { owner: 0, level: 2, building: 'park' }
+  g.plots[24].hazard = 'cash'
+  d = updatePlan(g, c)
+  assert.deepEqual([...d.tiles], [8, 9, 10, 24])
+  assert.deepEqual(
+    d.lots.map((p) => p.id),
+    [9],
+  )
+  assert.equal(d.icons, true)
+})
+
+test('personal speed only rescales visual durations', () => {
+  for (const mode of ['walk', 'bike', 'car']) {
+    const base = duration(5, mode)
+    assert.equal(duration(5, mode, 0.75), base / 0.75)
+    assert.equal(duration(5, mode, 1.5), base / 1.5)
+    for (const value of [-5, 0, Infinity, NaN]) assert.equal(duration(5, mode, value), base)
+  }
+})
+
+test('a pinch follows the original ground point while the board twists', () => {
+  const current = viewpoint(3, 0.81),
+    origin = [1232, 745]
+  const point = [990, 813],
+    pan = [43, -50],
+    scale = 0.51
+  const start = current.place(point).map((v, i) => pan[i] + (v - origin[i]) * scale)
+  for (const angle of [-6, 0, 18])
+    for (const k of [0.3, 0.9, 2.3]) {
+      const next = viewpoint(angle, 0.72)
+      const end = [81, 62]
+      const shift = anchoredPan(current, next, scale, k, pan, start, end)
+      const screen = next.place(point).map((v, i) => shift[i] + (v - origin[i]) * k)
+      assert.ok(screen.every((v, i) => Math.abs(v - end[i]) < 1e-8))
+    }
+})
+
+test('a step badge clears both neighbouring tiles on a bend', () => {
+  for (const yaw of [-6, 2, 21]) {
+    const v = viewpoint(yaw, 0.64)
+    for (const tile of road.filter((s) => s.corner)) {
+      const p = v.place(coordinates(tile.id))
+      const prev = v.place(coordinates(nextStop(tile.id, -1))),
+        next = v.place(coordinates(nextStop(tile.id, 1)))
+      const [x, y] = badgePosition(p, next, prev)
+      for (const pt of [p, prev, next]) assert.ok(Math.hypot(x - pt[0], y - pt[1]) >= 43)
+    }
+  }
+})
+
+test('map receipts combine pickups with rent and never award a reverse salary', () => {
+  const p = { name: '北岸', pos: 1 }
+  const m = { path: [0, 1], to: 1, dice: [3, 4], steps: 2, outcome: '路边红包 +800 · 青禾路租金 -350' }
+  assert.match(landingText(p, m, 'small', '青禾路'), /发薪.*道具点.*路障.*实走 2 格.*800.*350/)
+  assert.equal(
+    landingText({ ...p, pos: 0 }, { path: [0], to: 0, steps: -1 }, 'pay', '财务中心'),
+    '逆向经过财务中心，不发薪',
+  )
+  assert.equal(
+    landingText(p, { ...m, steps: 1, path: [1], dice: [], outcome: '北岸 · 领取 4 道具点' }, 'event', '随机'),
+    '领取 4 道具点',
+  )
+})
+
+test('building previews project every tier, without mutating the board or sharing material IDs', () => {
+  const base = xy(0, 0)
+  for (const [type, labels] of Object.entries(tiers)) {
+    for (let i = 1; i <= labels.length; i++) {
+      const a = enlarged(type, i, '#138369', viewpoint(-6, 1.06))
+      const b = enlarged(type, i, '#138369', viewpoint(21, 0.64))
+      assert.notEqual(a, b)
+      for (const model of [a, b]) {
+        assert.doesNotMatch(model, /NaN|undefined|surface-/)
+        assert.ok(model.includes(labels[i - 1]))
+        assert.match(model, /id="viewer-/)
+        const ids = [...model.matchAll(/ id="([^"]+)"/g)].map((match) => match[1])
+        assert.equal(new Set(ids).size, ids.length)
+        for (const ref of model.matchAll(/url\(#([^)]+)\)/g)) assert.ok(ids.includes(ref[1]))
+      }
+      assert.deepEqual(xy(0, 0), base)
+    }
+  }
+})
+test('tier comparisons distinguish nightly fees, free parks and fuel per pip', () => {
+  const cat = {
+    hotelRates: [0, 68000, 124000, 182000],
+    fuelRates: [0, 5000, 7000, 9000],
+    rentRates: [0, 100, 180, 270, 400, 580],
+  }
+  assert.deepEqual(
+    [1, 2, 3, 4, 5].map((n) => tierRent(cat, '住宅', n, 2000)),
+    [500, 900, 1350, 2000, 2900],
+  )
+  assert.equal(tierRent(cat, '宾馆', 1, 300000), 68000)
+  assert.equal(tierRent(cat, '公园', 2, 300000), 0)
+  assert.equal(tierRent(cat, '加油站', 3, 300000), 9000)
+})
+
+test('all stops survive a perspective round trip at every orbit, pitch and zoom', () => {
+  for (const turn of [-180, -151, -92, -35, 0, 11, 80, 149, 179, 990]) {
+    for (const pitch of [12, 23, 51, 73, 89.6]) {
+      const lens = boardView(turn, pitch)
+      for (const id of Array.from({ length: 130 }, (_, i) => i)) {
+        const [x, z] = stopXZ(id),
+          uv = lens.project(x, z)
+        const [u, v] = lens.ground(...uv)
+        assert.ok(Math.hypot(u - x, v - z) < 1e-10)
+        const [a, b] = fromPlan(coordinates(id))
+        assert.ok(Math.hypot(a - x, b - z) < 0.002)
+      }
+      const n = boardView(turn + 129, 42),
+        center = [143, -36],
+        offset = [-245, 290]
+      const scale = lens.fit(880, 513) * 6
+      const after = n.fit(880, 513) * 14
+      const [x, z] = lens.ground(
+        (center[0] - offset[0]) / (units * scale),
+        (center[1] - offset[1]) / (units * scale),
+      )
+      const target = [-30, 81]
+      const [dx, dy] = panAfterOrbit(lens, n, scale, after, offset, center, target)
+      const [u, v] = n.project(x, z)
+      assert.ok(Math.hypot(u * units * after + dx - target[0], v * units * after + dy - target[1]) < 1e-8)
+      for (const hospital of [false, true])
+        for (const jail of [false, true]) {
+          const ratio = lens.fit(864, 630, { hospital, jail }) * units
+          for (const [px, pz] of outline(hospital, jail))
+            for (const py of [-0.69, 1.12]) {
+              const [u, v] = lens.project(px, pz, py)
+              assert.ok(Math.abs(u * ratio) < 432 && Math.abs(v * ratio) < 315)
+            }
+        }
+    }
+  }
+})
+
+test('the physical land tiles do not overlap roads or another foundation', () => {
+  const footprints = sites.map((p) => ({ x: p.x, z: p.y, d: p.big ? 1.689 : 0.954, id: 'plot ' + p.id }))
+  for (const r of road) footprints.push({ x: r.pos[0], z: r.pos[1], d: 0.976, id: 'road ' + r.id })
+  for (let k = 0; k < footprints.length; k++) {
+    const a = footprints[k]
+    for (const b of footprints.slice(k + 1)) {
+      const gap = Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z)) - (a.d + b.d) / 2
+      assert.ok(gap >= -0.0001, a.id + ' and ' + b.id + ' overlap by ' + -gap)
+    }
+  }
+})
+
+test('14 distinct solid models stay within their base, with sound vertices and normals', () => {
+  const profiles = new Set()
+  const mat = new T.MeshBasicMaterial()
+  for (const [type, labels] of Object.entries(tiers)) {
+    for (let k = 0; k < labels.length; k++) {
+      const b = new Batch()
+      estate(b, type, k + 1, k % 4)
+      const m = b.mesh(mat)
+      const g = m.geometry
+      const radius = type === '住宅' ? 0.478 : 0.846
+      const { min, max } = g.boundingBox
+      assert.ok(Math.max(-min.x, -min.z, max.x, max.z) <= radius, type + ' ' + (k + 1))
+      assert.ok(max.y > 0.5 && min.y >= -0.01)
+      profiles.add(g.attributes.position.count + ':' + max.y.toFixed(3))
+      for (const attr of Object.values(g.attributes)) {
+        assert.ok(attr.array.every(Number.isFinite))
+      }
+      for (const key of ['color', 'normal']) {
+        const attr = g.attributes[key]
+        assert.equal(attr.normalized, true)
+        assert.equal(attr.array.BYTES_PER_ELEMENT, 2)
+      }
+      const normals = g.attributes.normal
+      for (let k = 0; k < normals.count; k += 47) {
+        const len = new T.Vector3().fromBufferAttribute(normals, k).length()
+        assert.ok(Math.abs(1 - len) < 0.0001, 'invalid normal in ' + type)
+      }
+      assert.equal(g.index.count % 3, 0)
+      assert.ok(g.index.array.every((i) => i < g.attributes.position.count))
+      g.dispose()
+    }
+  }
+  assert.equal(profiles.size, 14)
+  mat.dispose()
+})
+
+test('rigged miniatures have stable poses on foot, on pedals and in cars', () => {
+  for (const [down, forward] of [
+    [0.287, -0.096],
+    [0.197, 0.102],
+    [0.306, 0],
+    [0.12, -0.05],
+  ]) {
+    const [a, b, c] = strideAngles(down, forward)
+    assert.ok(Math.abs(a + b + c) < 1e-10)
+    assert.ok(Math.abs(0.161 * (Math.cos(a) + Math.cos(a + b)) - down) < 0.0001)
+    assert.ok(Math.abs(-0.161 * (Math.sin(a) + Math.sin(a + b)) - forward) < 0.0001)
+  }
+  const mat = new T.MeshBasicMaterial(),
+    scene = new T.Scene()
+  for (let id = 0; id < 4; id++) {
+    const person = figurine(scene, mat, id)
+    for (const vehicle of ['walk', 'bike', 'car', 'walk']) {
+      for (const gesture of [null, 'wave', 'cheer', 'bow']) {
+        for (const t of [0, 0.28, 0.75, 1]) {
+          person.pose(vehicle, t, gesture ? 0 : 1, gesture, t)
+          scene.updateMatrixWorld(true)
+          const head = person.head.getWorldPosition(new T.Vector3())
+          assert.ok(head.y > 0.47 && head.y < 1.58)
+          person.root.traverseVisible((obj) => {
+            if (!obj.matrixWorld.elements.every(Number.isFinite)) assert.fail(vehicle + ' ' + gesture)
+          })
+        }
+      }
+    }
+    disposeGeo(person.root)
+  }
+  mat.dispose()
+})
+
+test('zoomed-in sight lines reveal feet, shoulders and head, then restore exact original materials', () => {
+  const camera = new T.PerspectiveCamera(45, 1, 0.1, 30)
+  camera.position.set(0, 1, 8)
+  camera.lookAt(0, 0.6, 0)
+  camera.updateMatrixWorld(true)
+  const sight = sightLines(camera),
+    scene = new T.Scene()
+  const root = new T.Group(),
+    head = new T.Group()
+  head.position.set(0, 1, 0)
+  root.add(head)
+  scene.add(root)
+  const material = new T.MeshBasicMaterial()
+  const obstacle = new T.Mesh(new T.BoxGeometry(0.34, 0.23, 0.15), material)
+  obstacle.geometry.computeBoundingBox()
+  scene.add(obstacle)
+  const frame = { w: 600, h: 600, angle: boardView(0, 16), zoom: 5, ppu: 190 }
+  const player = { root, head, ride: 'walk' }
+  const sample = (x, y, z, t, animated = false) => {
+    obstacle.position.set(x, y, z)
+    scene.updateMatrixWorld(true)
+    return sight.check([player], [obstacle], frame, t, animated)
+  }
+  for (const [x, y] of [
+    [0, 0.235],
+    [0.269, 0.42],
+    [0.305, 1],
+  ]) {
+    sample(x, y, 1, 0)
+    assert.ok(sight.hidden(obstacle))
+    assert.ok(obstacle.material.transparent && obstacle.material.opacity < 0.2)
+    assert.equal(obstacle.children.length, 1)
+    assert.ok(obstacle.children[0].material.depthWrite)
+    sample(x, y, -1, 200)
+    assert.equal(obstacle.material, material)
+    assert.equal(obstacle.children.length, 0)
+  }
+  assert.ok(sample(0, 0.61, 1, 500, true))
+  for (let i = 1; i < 11; i++) sample(0, 0.61, 1, 500 + i * 16, true)
+  assert.ok(sight.hidden(obstacle))
+  for (let i = 1; i < 14; i++) sample(1, 0.61, 1, 700 + i * 16, true)
+  assert.equal(obstacle.material, material)
+  // Only the corner of the die is behind a roof here. The centre
+  // ray, face, legs and hands all miss this narrow obstruction.
+  const held = new T.Group()
+  held.position.set(0.415, 0.75, 0.36)
+  held.scale.setScalar(0.5)
+  scene.add(held)
+  sample(0.6, 0.57, 1, 1020)
+  assert.equal(obstacle.material, material)
+  player.grip = [held]
+  sample(0.6, 0.57, 1, 1036, true)
+  assert.ok(sight.hidden(obstacle))
+  assert.ok(obstacle.material.opacity < 0.2)
+  player.grip = null
+  sample(0.6, 0.57, 1, 1052)
+  assert.equal(obstacle.material, material)
+  sight.dispose()
+  obstacle.geometry.dispose()
+  material.dispose()
+})
+
+test('pins avoid buildings, other labels, board controls and edges', () => {
+  const limits = { w: 240, h: 150 }
+  const reserved = [{ x: 10, y: 10, w: 78, h: 56 }]
+  const out = freePin(
+    [
+      [4, 4],
+      [39, 27],
+      [144, 91],
+    ],
+    40,
+    22,
+    limits,
+    reserved,
+  )
+  assert.deepEqual(out, { x: 124, y: 80, w: 40, h: 22 })
+  assert.equal(
+    freePin(
+      [
+        [4, 4],
+        [39, 27],
+        [144, 91],
+      ],
+      40,
+      22,
+      limits,
+      [...reserved, out],
+    ),
+    null,
+  )
+})
+
+test('a lottery order never includes reserved numbers, duplicate numbers or a fourth pick', () => {
+  const g = { players: [{ tickets: [1, 2, 99] }, { tickets: [6, 10] }, { tickets: null }] }
+  const c = { numbers: 99, ticketLimit: 3 }
+  assert.equal(availableNumbers(g, c.numbers).length, 94)
+  assert.deepEqual(selection('1,3,4,4,99,100,5,9', g, c), [3, 4, 5])
+  assert.deepEqual(updateSelection('ticket', 4, '3,4,5', g, c), [3, 5])
+  assert.deepEqual(updateSelection('ticket', 99, '3,4', g, c), [3, 4])
+  assert.deepEqual(updateSelection('ticket', 9, '3,4,5', g, c), [3, 4, 5])
+  for (let i = 0; i < 100; i++) {
+    const picks = updateSelection('randomTicket', 3, '3,4', g, c)
+    assert.equal(picks.length, 3)
+    assert.deepEqual(selection(picks.join(','), g, c), picks)
+  }
+  assert.deepEqual(
+    [0, 1, 2, 3].map((n) => ticketCost(n, 10000)),
+    [0, 10000, 30000, 60000],
+  )
+  assert.match(
+    drawReceipt(
+      { lastDraw: 9, rounds: 45, drawResult: { round: 15, pool: 310000, hits: [1, 0, 0, 0], winners: 1 } },
+      0,
+    ),
+    /09 号.*独得.*310,000/,
+  )
+  assert.match(
+    drawReceipt({ lastDraw: 77, rounds: 45, drawResult: { round: 15, hits: [0, 0, 0, 0], winners: 0 } }, 1),
+    /滚存.*10 万/,
+  )
+})
+test('a three-stop estate has one entry, cash and equity never double-counted', () => {
+  const plot = { owner: 0, level: 3 },
+    small = { owner: 0, level: 1 },
+    vacant = { owner: 0, level: 0 }
+  const p = {
+    cash: 475000,
+    realty: 660000,
+    shares: [10, 20],
+    worth: 1169000,
+    tickets: [95, 5],
+    cards: 3,
+    points: 6,
+  }
+  const g = { players: [p], prices: [1000, 1200], plots: [plot, plot, plot, small, vacant] }
+  const summary = holdings(
+    g,
+    0,
+    [1, 1, 1, 3, 4].map((anchor, i) => ({ anchor, kind: i < 3 ? 'large' : 'small' })),
+  )
+  assert.deepEqual(summary, {
+    cash: 475000,
+    realty: 660000,
+    stocks: 34000,
+    worth: 1169000,
+    small: 1,
+    large: 1,
+    vacant: 1,
+    tickets: [5, 95],
+    items: 3,
+    points: 6,
+  })
+  assert.deepEqual(p.tickets, [95, 5])
+  assert.deepEqual(buyingRoom(p, g.prices, 15), { market: 34000, cap: 175350, budget: 141350 })
+  assert.equal(buyingRoom({ ...p, worth: 150000 }, g.prices, 15).budget, 0)
+  assert.equal(buyingRoom({ ...p, cash: 1 }, g.prices, 15).budget, 1)
+})
+
+test('a numbered die finishes with the server face toward the viewer at any table angle', () => {
+  for (let n = 1; n <= 6; n++) {
+    assert.equal(new Set(pipOrder[n]).size, n)
+    assert.ok(pipOrder[n].every((j) => j >= 0 && j < 9))
+    const a = new T.Vector3(...faceNormals[n - 1]),
+      b = new T.Vector3(...faceNormals[6 - n])
+    assert.equal(a.dot(b), -1)
+    for (let i = -1; i <= 1; i++) {
+      const result = landingRotation(n, i * 0.105 - 0.078)
+      const normal = a.clone().applyQuaternion(result)
+      assert.ok(normal.z > 0.98)
+      for (let k = 0; k < faceNormals.length; k++)
+        if (k !== n - 1) {
+          const side = new T.Vector3(...faceNormals[k]).applyQuaternion(result)
+          assert.ok(side.z < 0.2)
+        }
+    }
+  }
+})
+
+test('miniature hands maintain a stable reach and the three dice bounce and settle in sequence', () => {
+  for (let i = 0; i <= 100; i++) {
+    const pose = throwPose(i / 100)
+    for (const k of Object.values(pose)) assert.ok(k >= 0 && k <= 1)
+    const distance = 0.238 + 0.042 * pose.lift - 0.021 * pose.wind,
+      drop = 0.137 - 0.25 * pose.lift + 0.028 * pose.wind
+    const [a, b] = holdArm(distance, drop)
+    const z = -0.148 * Math.sin(a) - 0.153 * Math.sin(a + b),
+      y = 0.148 * Math.cos(a) + 0.153 * Math.cos(a + b)
+    const reach = Math.min(0.3009, Math.hypot(distance, drop))
+    assert.ok(Math.abs(Math.hypot(z, y) - reach) < 1e-9)
+    assert.ok(Math.abs(z * drop - y * distance) < 1e-9)
+  }
+  for (let index = 0; index < 3; index++) {
+    const land = 0.641 + 0.033 * index
+    const peaks = [(land + releaseTime) / 2, land + 0.047, land + 0.094 + 0.029].map(
+      (t) => throwTiming(t, index).jump,
+    )
+    assert.ok(peaks[0] > peaks[1] && peaks[1] > peaks[2] && peaks[2] > 0)
+    let prev = 0
+    for (let i = 0; i <= 1000; i++) {
+      const { jump, angle } = throwTiming(i / 1000, index)
+      assert.ok(angle >= prev && angle <= 1 && jump >= 0 && jump < 1)
+      if (i <= releaseTime * 1000) assert.equal(angle + jump, 0)
+      if (i >= 880) {
+        assert.equal(angle, 1)
+        assert.equal(jump, 0)
+      }
+      prev = angle
+    }
+  }
+})
+
+test('hotel and fuel wheels land exactly in the centre of every possible server sector', () => {
+  for (const sectors of [3, 6]) {
+    assert.equal(wheelAngle(0, sectors), 0)
+    for (let n = 1; n <= sectors; n++) {
+      const rotation = wheelAngle(n, sectors)
+      assert.ok(rotation >= 720)
+      assert.equal((rotation + ((n - 1) * 360) / sectors) % 360, 0)
+    }
   }
 })

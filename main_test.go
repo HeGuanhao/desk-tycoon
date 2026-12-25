@@ -3,8 +3,12 @@ package main
 import (
 	"io/fs"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"testing"
+
+	"github.com/HeGuanhao/desk-tycoon/internal/server"
 )
 
 func TestInviteAddresses(t *testing.T) {
@@ -38,5 +42,37 @@ func TestLocalInviteConfigurationIsNotEmbedded(t *testing.T) {
 	}
 	if _, err := fs.Stat(assets, "web/invite.js"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDoubleClickRecognisesOnlyOurServer(t *testing.T) {
+	web, err := fs.Sub(assets, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ours := httptest.NewServer(server.New(web, nil))
+	defer ours.Close()
+	if !alreadyRunning(ours.URL) {
+		t.Fatal("running server not recognised")
+	}
+	unrelated := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer unrelated.Close()
+	if alreadyRunning(unrelated.URL) {
+		t.Fatal("another program must not be opened")
+	}
+	redirect := httptest.NewServer(http.RedirectHandler(ours.URL+"/api/config", http.StatusFound))
+	defer redirect.Close()
+	if alreadyRunning(redirect.URL) {
+		t.Fatal("redirect mistaken for game")
+	}
+}
+func TestRequiredOfflineAssets(t *testing.T) {
+	for _, path := range []string{"web/app.js", "web/vendor/three.module.min.js", "web/vendor/LICENSE", "web/table-renderer.js", "web/lottery-crew.webp", "web/index.html"} {
+		b, err := assets.ReadFile(path)
+		if err != nil || len(b) == 0 {
+			t.Errorf("missing %s: %v", path, err)
+		}
 	}
 }

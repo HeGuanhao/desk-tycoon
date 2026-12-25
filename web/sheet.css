@@ -517,3 +517,24 @@
     size: landscape;
   }
 }
+
+.kind.hospital {
+  background: #f9e9eb;
+  color: #a03745;
+}
+.kind.jail {
+  background: #e9edf3;
+  color: #425a77;
+}
+.venue-rate small {
+  font-size: 10.5px;
+  color: #69807a;
+}
+.venue-rate .park-free {
+  color: #1b7156;
+  font-size: 12px;
+}
+.sheet .figure.venue-rate {
+  padding-left: 2px;
+  padding-right: 10px;
+}

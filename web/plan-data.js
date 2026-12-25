@@ -40,7 +40,18 @@ export const large = [
   [108, 1, -1, -1, 0, '待开发', '南园广场'],
 ].map(([id, a, b, owner, level, type, name]) => {
   const [x, y] = road[id].pos
-  const p = { id, x: x + a * 1.42, y: y + b * 1.42, owner, level, type, name, big: true }
+  // The last corner is next to the first lot of Nanyuan Road. Leave the
+  // entire frontage free; its three road anchors and price do not change.
+  const p = {
+    id,
+    x: x + a * (id === 108 ? 2.48 : 1.42),
+    y: y + b * 1.42,
+    owner,
+    level,
+    type,
+    name,
+    big: true,
+  }
   for (let i = id - 1; i <= id + 1; i++) road[i].plot = p
   return p
 })
@@ -65,6 +76,9 @@ export const streets = [
   const lots = owners.map((owner, k) => {
     const id = from + k,
       [x, y] = road[id].pos
+    // The first and last streets meet at a right angle. Keep their lots
+    // on the cell centres so the two foundations share a gap at the bend.
+    const setback = from === 1 || from === 116 ? 1 : 1.09
     const p = {
       id,
       street: name,
@@ -73,8 +87,8 @@ export const streets = [
       level: levels[k],
       type: owner < 0 ? '待开发' : '住宅',
       big: false,
-      x: x + offset[0] * 1.09,
-      y: y + offset[1] * 1.09,
+      x: x + offset[0] * setback,
+      y: y + offset[1] * setback,
     }
     if (road[id].plot) throw Error('Duplicate stop ' + id)
     road[id].plot = p
@@ -87,15 +101,17 @@ export const sites = [...large, ...streets.flatMap((s) => s.lots)]
 export const marks = {}
 export const symbolName = {
   pay: '发薪',
+  hospital: '急诊入口',
+  jail: '稽查岗',
   chance: '随机',
   lottery: '彩票',
   shop: '商店',
   gift: '道具',
   turn: '改道',
-  pit: '施工',
+  pit: '地雷',
   audit: '稽查',
   cash: '红包',
-  meeting: '会议',
+  meeting: '路障',
   ticket: '赠票',
 }
 
@@ -116,10 +132,18 @@ export function example(c) {
   const players = order.map((name, i) => ({
     name,
     pos: [14, 39, 61, 113][i],
-    cash: [8650, 7250, 9190, 6800][i],
+    cash: [865000, 725000, 919000, 680000][i],
     worth: 0,
     realty: 0,
-    shares: [0, 0, 0, 0],
+    cards: [4, 3, 2, 4][i],
+    points: [5, 9, 7, 6][i],
+    tickets: [[8, 36], [15, 63, 97], [19], [50, 79]][i],
+    shares: [
+      [30, 20, 0, 0],
+      [0, 10, 0, 50],
+      [0, 0, 60, 0],
+      [0, 20, 10, 0],
+    ][i],
     count: 0,
     detour: 0,
     rentEarned: 0,
@@ -134,19 +158,27 @@ export function example(c) {
     const bonus = s.street
       ? 20 * (sites.filter((q) => q.street === s.street && q.owner === owner).length - 1)
       : 0
-    const mult = c.buildings.find((b) => b.id === dict[type])?.percent || 100
-    const rent = Math.round(
-      (s.base *
-        [0, 1, 1.8, 2.7, 4, 5.8][level] *
-        (100 + bonus + (s.zone === 0 && !site.big ? 30 : 0)) *
-        mult) /
-        10000,
-    )
-    Object.assign(plots[id], { owner, level, building: dict[type], value, rent, bonus })
+    const parkBonus = s.street
+      ? sites
+          .filter((q) => q.type === '公园' && q.level && c.neighbors?.[q.id]?.includes(s.street))
+          .reduce((n, q) => n + q.level * c.parkRate, 0)
+      : 0
+    const rent =
+      type === '宾馆'
+        ? c.hotelRates[level]
+        : type === '公园'
+          ? 0
+          : type === '加油站'
+            ? c.fuelRates[level]
+            : Math.round(
+                (s.base * c.rentRates[level] * (100 + bonus + parkBonus + (s.zone === 0 ? 30 : 0))) / 10000,
+              )
+    Object.assign(plots[id], { owner, level, building: dict[type], value, rent, bonus, parkBonus })
     player.realty += value
     player.count++
   }
-  for (const p of players) p.worth = p.cash + p.realty
+  for (const p of players)
+    p.worth = p.cash + p.realty + p.shares.reduce((v, n, i) => v + n * c.history[i].at(-1), 0)
   for (const [i, s] of c.sites.entries()) {
     if (s.anchor !== i) plots[i] = plots[s.anchor]
     if (road[i].plot?.id !== s.anchor && s.price > 0) throw new Error('地块编号不一致 ' + i)
@@ -163,33 +195,46 @@ export function example(c) {
     history: c.history,
     prices: c.history.map((a) => a.at(-1)),
     phase: 'roll',
-    pot: 3400,
+    guarantee: c.jackpotBase,
+    stakes: 13 * c.ticketPrice,
+    pot: c.jackpotBase + 13 * c.ticketPrice,
     ranking: [0, 1, 2, 3].sort((a, b) => players[b].worth - players[a].worth),
     log: [
-      { round: 6, who: 2, text: '经过财务中心，发放薪资', delta: 1600 },
-      { round: 6, who: 3, text: '购入滨河街 3 号，建成住宅', delta: -2200 },
-      { round: 6, who: 1, text: '买入汇金商业 10 股', delta: -1200 },
+      { round: 6, who: 2, text: '经过财务中心，发放薪资', delta: 160000 },
+      { round: 6, who: 3, text: '购入滨河街 3 号，建成住宅', delta: -220000 },
+      { round: 6, who: 1, text: '买入汇金商业 10 股', delta: -12000 },
       { round: 7, who: -1, text: '本期热点为文创园，小地租金上浮 30%', delta: 0 },
-      { round: 7, who: 0, text: '梧桐里 3 号升至 2 级', delta: -500 },
+      { round: 7, who: 0, text: '梧桐里 3 号升至 2 级', delta: -50000 },
     ],
   }
 }
 
 const labels = { house: '住宅', hotel: '宾馆', park: '公园', gas: '加油站' }
 export function updatePlan(g, c) {
+  const lots = [],
+    tiles = new Set()
+  let icons = false
   for (const p of sites) {
     const b = g.plots[p.id]
-    p.owner = b.owner
-    p.holder = (g.players[b.owner]?.name || '')
+    const holder = (g.players[b.owner]?.name || '')
       .replaceAll('&', '&amp;')
       .replaceAll('<', '&lt;')
       .replaceAll('>', '&gt;')
-    p.type = b.level ? labels[b.building] : b.owner < 0 ? '待开发' : '空地'
+    const type = b.level ? labels[b.building] : b.owner < 0 ? '待开发' : '空地'
+    if (p.owner !== b.owner || p.holder !== holder || p.type !== type || p.level !== b.level) {
+      lots.push(p)
+      if (p.big && p.owner !== b.owner) for (let i = p.id - 1; i <= p.id + 1; i++) tiles.add(i)
+    }
+    p.owner = b.owner
+    p.holder = holder
+    p.type = type
     p.level = b.level
     p.due = b.due
   }
   const fixed = {
     event: 'chance',
+    hospital: 'hospital',
+    jail: 'jail',
     shop: 'shop',
     lottery: 'lottery',
     detour: 'turn',
@@ -197,25 +242,16 @@ export function updatePlan(g, c) {
     supply: 'gift',
   }
   const drop = { bag: 'gift', cash: 'cash', ticket: 'ticket', pit: 'pit', audit: 'audit', detour: 'turn' }
-  return road
-    .map((p) => {
-      const b = g.plots[p.id]
-      marks[p.id] = b.meeting ? 'meeting' : drop[b.hazard] || fixed[c.sites[p.id].kind]
-      return (
-        (p.plot?.owner ?? -1) +
-        '.' +
-        (p.plot?.holder || '') +
-        '.' +
-        b.level +
-        '.' +
-        b.building +
-        '.' +
-        (marks[p.id] || '') +
-        '.' +
-        b.due
-      )
-    })
-    .join('|')
+  for (const p of road) {
+    const b = g.plots[p.id]
+    const next = b.meeting ? 'meeting' : drop[b.hazard] || fixed[c.sites[p.id].kind]
+    if (next !== marks[p.id]) {
+      tiles.add(p.id)
+      icons = true
+      marks[p.id] = next
+    }
+  }
+  return { lots, tiles, icons }
 }
 
 export function coordinates(id) {

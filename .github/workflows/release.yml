@@ -1,0 +1,50 @@
+name: Windows 免安装版
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: 测试并发布 Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: 检出对应标签
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: 准备 Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: stable
+          cache: false
+      - name: 准备 Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: 检查后端
+        run: go vet ./...
+      - name: 测试房间和游戏规则
+        run: go test -count=1 ./...
+      - name: 测试棋盘和浏览器规则
+        run: node --test web.test.mjs
+      - name: 构建并检查 Windows 免安装版
+        shell: pwsh
+        run: |
+          go run ./cmd/package-windows -version "$env:GITHUB_REF_NAME"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./scripts/check-package.ps1 -Version "$env:GITHUB_REF_NAME"
+      - name: 发布可执行文件、压缩包和校验值
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          gh release create "$env:GITHUB_REF_NAME" --verify-tag --title "工位大亨 · Desk Tycoon $env:GITHUB_REF_NAME" --notes-file docs/release.md dist/desk-tycoon.exe dist/desk-tycoon-windows-x64.zip dist/SHA256SUMS.txt docs/demo/desk-tycoon-3d.mp4

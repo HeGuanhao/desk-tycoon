@@ -153,6 +153,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			h.Set("Content-Type", "text/javascript; charset=utf-8")
 		case ".css":
 			h.Set("Content-Type", "text/css; charset=utf-8")
+		case ".webp":
+			h.Set("Content-Type", "image/webp")
 		case ".svg":
 			h.Set("Content-Type", "image/svg+xml")
 		case ".html":
@@ -178,7 +180,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		if route == "/api/links" {
 			send(w, req, 200, encode(links))
 		} else {
-			send(w, req, 200, encode(map[string]any{"catalog": game.Catalog(), "links": links}))
+			h.Set("X-Desk-Tycoon", "1")
+			send(w, req, 200, encode(map[string]any{"catalog": game.Catalog(), "links": links, "gestures": true}))
 		}
 		return
 	}
@@ -218,7 +221,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		send(w, req, 200, b)
 		return
 	}
-	if route != "/api/join" && route != "/api/watch" && route != "/api/action" {
+	if route != "/api/join" && route != "/api/watch" && route != "/api/action" && route != "/api/gesture" {
 		fail(w, req, 404, "未找到接口")
 		return
 	}
@@ -246,8 +249,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		fail(w, req, 401, errSession.Error())
 		return
 	}
+	if route == "/api/gesture" {
+		err := r.gesture(id, a.Type, now)
+		r.mu.Unlock()
+		if err != nil {
+			fail(w, req, 409, err.Error())
+		} else {
+			w.WriteHeader(http.StatusNoContent)
+		}
+		return
+	}
 	r.touch(id, now)
-	if route == "/api/watch" && r.version == a.Version {
+	if route == "/api/watch" && r.version == a.Version && (a.Pulse == nil || *a.Pulse == r.pulse) {
 		signal := r.updated
 		r.mu.Unlock()
 		timeout := time.NewTimer(watchPeriod)
@@ -269,6 +282,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		}
 		now = time.Now()
 		r.touch(id, now)
+	}
+	if route == "/api/watch" && r.version == a.Version && a.Pulse != nil {
+		// A wave must never invalidate a pending roll, rerender an order
+		// form, or require a fresh copy of the board on every screen.
+		b := encode(r.gesturesSince(id, *a.Pulse, now))
+		r.mu.Unlock()
+		send(w, req, 200, b)
+		return
 	}
 	if route == "/api/action" {
 		if err := r.apply(id, a, now); err != nil {

@@ -1,3 +1,5 @@
+import { briefing } from './holdings.js'
+import { rideTip, rideForecast, drawReceipt } from './commerce.js'
 import {
   S,
   icon,
@@ -19,6 +21,8 @@ import {
   netFee,
   posName,
 } from './ui.js'
+import { landingText } from './movement-notice.js'
+import { visitSummary, waitLabelFor } from './visits.js'
 import { portrait } from './people.js'
 import { roomLinks } from './invite.js'
 import { miniature, displayLevel } from './symbols.js'
@@ -50,7 +54,7 @@ function lobby() {
       ${
         create
           ? `<label>参与人数</label>${segments('limit', [2, 3, 4], S.limit, '人')}
-        <label>经营周期</label>${segments('rounds', [20, 40, 60], S.rounds, '期')}
+        <label>经营周期</label>${segments('rounds', [20, 30, 40, 45, 60], S.rounds, '期')}
         ${button('rules', icon('settings', 16) + '玩法设置<span>' + Object.values(S.setup).filter(Boolean).length + ' 项已启用</span>' + icon('right', 14), 'options-link')}
         <div class="launch-buttons">${main('create', icon('plus', 18) + '创建房间')}${sub('quick', '单人开始 · ' + (S.limit - 1) + ' 位人机')}</div>
         <p class="caption">创建后可邀请同一局域网的同事。开始时空位由人机补齐，真人回合不限时。</p>`
@@ -78,9 +82,12 @@ function lobby() {
 
 export function panel() {
   const r = S.room
-  if (!r?.game) return heading() + lobby()
+  if (!r?.game)
+    return heading() + '<div id="holding" class="demo-holding" data-focus="-1" hidden></div>' + lobby()
   const g = r.game,
     p = g.players[g.current]
+  const target = g.phase === 'done' ? g.ranking[0] : g.current
+  const order = g.players.map((_, i) => (i + (g.first || 0)) % g.players.length)
   return (
     heading() +
     `<div class="panel-body">
@@ -88,17 +95,21 @@ export function panel() {
       ${r.saveFailed ? '<div class="callout warn">本机存档写入失败。请提醒房主检查存档目录和可用空间。</div>' : ''}
       <div class="between period"><h3>第 ${pad(g.round)} <span>/ ${g.rounds} 期</span></h3>
       ${button('hot', '热点 · ' + S.cat.districts[g.hot] + ' ' + icon('info', 13), 'hot')}</div>
-      <div class="people head"><span>参与成员</span><span>可用资金</span><span>净资产</span></div>
-      ${g.players
-        .map((a, i) => {
-          const m = r.members[i],
-            tag = m.bot ? '人机' : !m.online ? '离线' : m.auto ? '托管' : i === r.you ? '我' : ''
-          return `<button class="people ${i === g.current && g.phase !== 'done' ? 'active' : ''} ${a.out ? 'out' : ''}" data-a="person:${i}" title="${esc(a.name + ' · ' + locationName(a) + ' · ' + tag)}">
+      <div class="people head"><span>${g.rules.drawFirst ? '本期行动顺序' : '参与成员'}</span><span>现金</span><span>总资产</span></div>
+      ${order
+        .map((i) => {
+          const a = g.players[i],
+            m = r.members[i],
+            tag =
+              waitLabelFor(a).replaceAll(' ', '') ||
+              (m.bot ? '人机' : !m.online ? '离线' : m.auto ? '托管' : i === r.you ? '我' : '')
+          return `<button data-view-seat="${i}" class="people ${i === g.current && g.phase !== 'done' ? 'active' : ''} ${a.out ? 'out' : ''}" data-a="person:${i}" title="${esc(a.name + ' · ' + locationName(a) + ' · ' + tag)}">
          <span>${portrait(i, 28)}<span class="person-name">${esc(a.name)}</span>${tag ? '<small>' + tag + '</small>' : ''}</span>
          <span>${a.out ? '已破产' : num(a.cash)}</span><span>${num(a.worth)}</span></button>`
         })
         .join('')}
     </section>
+    <div id="holding" data-focus="${target}">${briefing(g, target)}</div>
     <section class="operation">${decisions(g, p)}</section>
     ${feed(g)}
   </div>`
@@ -113,26 +124,38 @@ function transport(g, r) {
     ['bike', '自行车', '2'],
     ['car', '汽车', '3'],
   ]
+  const cooldown = rideTip(g.players[r.you], g.round)
   const count = { walk: 1, bike: 2, car: 3 }[S.modeTravel]
   return `<div class="travel">${option
     .map(([a, name, n]) => {
-      const owned = r.hand?.includes(a)
-      const can = a === 'walk' || (!g.used && owned)
-      const tip = can ? n + ' 颗骰子' : !owned ? '需要' + name + '道具' : '本期已用过主动工具'
+      const owned = r.hand?.filter((id) => id === a).length || 0
+      const can = a === 'walk' || (!g.used && !cooldown && owned)
+      const tip = can
+        ? n + ' 颗骰子'
+        : cooldown
+          ? cooldown
+          : !owned
+            ? '需要' + name + '道具'
+            : '本期已用过主动道具'
       return button(
         'travel:' + a,
-        (a === 'walk' ? walkIcon() : icon(a, 19)) + '<span>' + name + '</span>',
+        (a === 'walk' ? walkIcon() : icon(a, 19)) +
+          '<span>' +
+          name +
+          '</span>' +
+          (owned ? '<small>×' + owned + '</small>' : ''),
         a === S.modeTravel ? 'travel-active' : '',
-        `title="${tip}" ${can ? '' : 'disabled'}`,
+        `title="${tip}" aria-pressed="${S.modeTravel === a}" ${can ? '' : 'disabled'}`,
       )
     })
     .join('')}</div>
+    ${cooldown ? '<div class="cooldown">' + icon('time', 13) + cooldown + '</div>' : S.modeTravel !== 'walk' ? '<div class="cooldown">' + icon('time', 13) + rideForecast(S.modeTravel, g) + '</div>' : ''}
     ${button('roll', icon('arrow', 19) + `掷 ${count} 颗骰子　${count}–${count * 6} 格 <kbd>空格</kbd>`, 'primary main-op roll-now', S.connected ? '' : 'disabled')}`
 }
 function choose(g, s, p) {
   const r = S.room,
     b = g.plots[p.pos]
-  const cancel = button('skip', g.phase === 'release' ? '休息一期' : '跳过', 'outline')
+  const cancel = button('skip', '跳过', 'outline')
   const decide = (body, label, cost) => {
     const no = g.cost > p.cash
     return (
@@ -142,11 +165,18 @@ function choose(g, s, p) {
   }
   switch (g.phase) {
     case 'roll':
+      if (S.aim)
+        return (
+          '<div class="callout">在地图中选择高亮目标，确认后使用' +
+          S.cat.tools[S.aim].name +
+          '。</div>' +
+          button('aimOff', '取消选择', 'outline aim-launch')
+        )
       return transport(g, r)
     case 'buy':
       if (s.kind === 'large')
         return `<p class="caption">购入连续三格并建造 · ${netFee(g.cost)}</p>
-        <div class="big-choice">${S.cat.buildings.map((a, i) => button('accept:' + i, miniature('large', { owner: r.you, level: 1, building: a.id }) + '<b>' + a.name + '</b><small>' + ['高租金', '定期收入', '过路费'][i] + '</small>', 'outline', `title="${esc(a.effect)}"`)).join('')}</div>
+        <div class="big-choice">${S.cat.buildings.map((a, i) => button('accept:' + i, miniature('large', { owner: r.you, level: 1, building: a.id }) + '<b>' + a.name + '</b><small>' + ['住 1–3 天', '邻街加租', '转盘加油'][i] + '</small>', 'outline', `title="${esc(a.effect)}"`)).join('')}</div>
         <div class="between">${button('property:' + p.pos, '查看不同建筑收益', 'green')}${cancel}</div>`
       return decide(
         `<div class="hint-strip">${miniature('small', { owner: r.you, building: 'house', level: 1 })}<span>购入并新建独栋平房<br><small>${s.street} · 基准租金 ${num(s.base)}</small></span></div>`,
@@ -161,24 +191,20 @@ function choose(g, s, p) {
         true,
       )
     }
-    case 'release':
-      return decide(
-        `<p class="caption">${p.status === 'jail' ? '服刑' : '住院'}剩余 ${p.wait} 期，期间不收租。离开后还需走 5 格并回主路。</p>`,
-        '提前离开',
-        true,
+    case 'spin':
+      return main('spin', b.building === 'hotel' ? '转动宾馆入住转盘' : '转动加油站转盘')
+    case 'target':
+      return main(
+        'eventPick',
+        g.choice === 'park' ? '指定一处大地改成公园' : g.choice === 'jail' ? '指定一人入狱' : '指定一人住院',
       )
     case 'lottery':
-      return `<p class="caption">免费选一注，本期奖池 ${netFee(g.pot)}</p>${numbers('accept')}<div class="right-align">${cancel}</div>`
-    case 'supply':
+      return `<div class="decide">${main('ticket', '到站选号 · 最多 3 注')}${cancel}</div>`
     case 'shop':
-      return `<p class="caption">${g.cost ? '采购一件 · ¥ 300' : '免费领取一件'}</p>
-      <div class="offer-grid">${g.offered.map((id, i) => button('offer:' + i, S.cat.tools[id].name, 'outline', `title="${esc(S.cat.tools[id].help)}"`)).join('')}</div>
-      <div class="right-align">${cancel}</div>`
+    case 'supply':
+      return `<div class="decide">${main('store', g.phase === 'shop' ? '到店选购 · 省 2 点' : '免费选一件道具')}${cancel}</div>`
   }
   return ''
-}
-export function numbers(a) {
-  return `<div class="numbers">${Array.from({ length: S.cat.numbers }, (_, i) => button(a + ':' + (i + 1), pad(i + 1), 'outline')).join('')}</div>`
 }
 function decisions(g, p) {
   const r = S.room,
@@ -186,7 +212,7 @@ function decisions(g, p) {
     m = r.members[r.you],
     current = r.members[g.current]
   if (g.phase === 'done') {
-    return `<h3>核算完成</h3><p class="caption">第一名 · ${esc(g.players[g.ranking[0]].name)}　净资产 ${netFee(g.players[g.ranking[0]].worth)}</p>
+    return `<h3>核算完成</h3><p class="caption">第一名 · ${esc(g.players[g.ranking[0]].name)}　总资产 ${netFee(g.players[g.ranking[0]].worth)}</p>
       ${main('results', '查看排名与结算')}${host() ? button('restart', '再来一局', 'green leave-link') : ''}${button('leave', '退出协作', 'muted leave-link')}`
   }
   const active = mine(),
@@ -203,7 +229,8 @@ function decisions(g, p) {
       : `<span class="timer" title="已等待时长，不限时">${icon('time', 14)}已等 <span class="elapsed">${waitLabel()}</span>${canRemind(g.current) ? ib('remind:' + g.current, 'copy', '复制私聊提醒', 14, 'remind') : ''}</span>`
   const report = g.last?.dice?.length ? dieText(g.last.dice) : '指定'
   const last = g.last
-    ? `<button data-a="property:${g.last.to}" class="last-step">上次 · ${esc(g.players[g.last.who].name)}　${report} → ${posName(g.last.to)}</button>`
+    ? `<div class="last-turn"><button data-a="property:${g.last.to}" class="last-step" title="${esc(landingText(g.players[g.last.who], g.last, S.cat.sites[g.last.to]?.kind, posName(g.last.to)))}">上次 · ${esc(g.players[g.last.who].name)}　${report} → ${posName(g.last.to)}</button>
+       ${g.last.path?.length && S.movement && !matchMedia('(prefers-reduced-motion: reduce)').matches ? button('replay:' + g.last.serial, icon('cycle', 13) + '回看', 'replay-step', 'title="在地图上回看上次移动"') : ''}</div>`
     : ''
   let control = ''
   if (r.paused) control = host() ? main('pause', '继续经营') : main('hold', '等待房主继续', true)
@@ -221,11 +248,12 @@ function decisions(g, p) {
       'outline main-op',
     )
   const tools = [
-    ['hand', 'case', '工具 ' + (r.hand?.length || 0)],
+    ['hand', 'case', '背包 ' + (r.hand?.length || 0)],
     ['build', 'build', '建设'],
+    ['store', 'wallet', '商店'],
   ]
   if (S.rules.lottery) tools.push(['ticket', 'ticket', '彩票'])
-  if (S.rules.stocks) tools.push(['stocks', 'chart', '股票'])
+  if (S.rules.stocks) tools.push(['trade:' + S.focusedStock, 'chart', '股票'])
   const warning = g.plots.findIndex((b, i) => b.owner === r.you && b.due && S.cat.sites[i].anchor === i)
   const urgent =
     warning >= 0
@@ -235,7 +263,11 @@ function decisions(g, p) {
     <div class="location">${icon('pin', 15)} ${posCode(p.pos)}　${locationName(p)}
     ${s ? '<span>·</span>' + kindName[s.kind] : ''}${p.detour ? ' · 反向 ' + p.detour + ' 次' : ''}</div>
     ${urgent}${control}
+    <div class="point-line"><span>我的道具点 <b>${g.players[r.you].points}</b></span><span>${mine() && g.shopped ? '本期已购' : '每期 +1 · 过起点 +2'}</span></div>
     <div class="utilities" style="grid-template-columns:repeat(${tools.length},1fr)">${tools.map(([a, k, t]) => button(a, icon(k, 18) + t)).join('')}</div>
+    ${g.advisory && g.eventRound >= g.round - 1 ? '<div class="turn-news">' + esc(g.advisory) + '</div>' : ''}
+    ${S.rules.lottery && g.drawResult?.round === g.round - 1 ? button('ticket', icon('ticket', 14) + drawReceipt(g, r.you), 'draw-news') : ''}
+    ${g.visit && g.visit.round >= g.round - 1 ? button('receipt', icon(g.visit.kind === 'gas' ? 'car' : 'landmark', 14) + visitSummary(g, g.visit), 'draw-news') : ''}
     ${last}`
 }
 function feed(g) {

@@ -1,3 +1,5 @@
+import { stopDice, showDice, warmDice, afterDice } from './toss.js'
+import { focusSeat } from './holdings.js'
 import {
   S,
   $,
@@ -26,8 +28,24 @@ import { chrome, formula, status } from './chrome.js'
 import { panel } from './panel.js'
 import { roomLinks, selectLink } from './invite.js'
 import { dialog, dismiss } from './dialogs.js'
+import { rideTip } from './commerce.js'
+import { selection, updateSelection, inspectTickets } from './lottery.js'
+import { aimChoices, aimResult } from './targeting.js'
 import { drawSheet, selectCell } from './sheets.js'
-import { drawMap, showGuides, resetMap, locate, disposeMap } from './map.js'
+import {
+  drawMap,
+  showGuides,
+  resetMap,
+  locate,
+  disposeMap,
+  reuseMap,
+  toggleOrbit,
+  flipBoard,
+  switchDepth,
+  receiveGesture,
+  onArrival,
+  replayMove,
+} from './map.js'
 import { setupBook, syncFormat, bookAction, closeMenus, arrow, setZoom, copyText } from './book.js'
 
 let lastSelection = {},
@@ -96,7 +114,27 @@ function renderSide() {
   }
   updateClock()
 }
-function pick(i, person) {
+function stopAim(refresh = true) {
+  if (!S.aim) return
+  S.aim = null
+  S.aimIndex = -1
+  if (refresh && !S.report && S.tab === 'map') {
+    showGuides()
+    renderSide()
+  }
+}
+function pick(i, person, isLot = false) {
+  if (S.aim) {
+    const option = aimResult(i, isLot)
+    if (!option) return toast('请选择带有绿色标记的位置，或切回列表。')
+    const id = S.aim
+    stopAim()
+    S.pos = option.pos
+    formula()
+    showGuides()
+    dialog(id === 'plan' ? 'step:' + option.arg : 'target:' + id + ':' + option.arg)
+    return
+  }
   S.pos = i
   formula()
   showGuides()
@@ -111,6 +149,7 @@ function draw() {
   updateClock()
 }
 function saveTab() {
+  stopDice(S.report)
   lastSelection[S.tab] = S.selected
   scrollPositions[S.tab] = [grid.scrollLeft, grid.scrollTop]
   if (S.tab === 'map') disposeMap()
@@ -126,14 +165,13 @@ function go(tab) {
     return
   }
   if (!visibleTabs().some((t) => t[0] === tab)) return
+  if (tab !== 'map' && S.aim) stopAim()
   if (S.tab !== tab) saveTab()
   dismiss()
   closeMenus()
   S.tab = tab
   S.selected =
-    lastSelection[tab] ||
-    { ledger: 'B4', report: 'B4', summary: 'B4', stocks: 'A3', logs: 'D2' }[tab] ||
-    'B4'
+    lastSelection[tab] || { ledger: 'B4', report: 'B4', summary: 'B4', stocks: 'A3', logs: 'D2' }[tab] || 'B4'
   S.zoom = tab === 'map' ? S.mapZoom : S.sheetZoom
   if (!S.report) remember('gw.tab', tab)
   if (isSmallScreen()) S.mobileSide = false
@@ -167,6 +205,7 @@ function cover(hide) {
       grid: S.grid,
     }
     S.report = true
+    stopDice(true)
     $('#side').replaceChildren()
     S.tab = 'report'
     S.sheetZoom = 100
@@ -243,8 +282,18 @@ function render(what, old) {
   const moved = g && g.last && g.serial !== prev?.serial
   const newTurn =
     g && (!prev || g.current !== prev.current || g.round !== prev.round || g.phase !== prev.phase)
-  if (!g || g.phase !== 'roll' || !mine() || g.used || newTurn) S.modeTravel = 'walk'
+  if (
+    !g ||
+    g.phase !== 'roll' ||
+    !mine() ||
+    g.used ||
+    newTurn ||
+    (S.modeTravel !== 'walk' && (!r.hand?.includes(S.modeTravel) || rideTip(me(), g.round)))
+  )
+    S.modeTravel = 'walk'
+  if (S.aim && (newTurn || !aimChoices().length)) stopAim(false)
   if (newRun || (!g && prev)) {
+    S.spinReceipt = null
     S.sub = 'events'
     S.filter = 'all'
     S.pos = me()?.pos || 0
@@ -272,7 +321,7 @@ function render(what, old) {
     )
       dismiss()
     else if (S.dialog === 'rules' && old && !g && !host()) dialog('rules')
-    if (S.tab === 'map') {
+    if (S.tab === 'map' && !reuseMap(first || newRun || (prev && !g))) {
       disposeMap(true)
       grid.innerHTML = ''
     }
@@ -283,18 +332,85 @@ function render(what, old) {
     toggleSide(true)
   }
   // Keep the panel collapsed when the player deliberately hid it.
-  if (mine() && newTurn && g.phase !== 'roll' && isSmallScreen()) toggleSide(true)
+  if (moved && g.last.who === r.you && isSmallScreen() && S.tab === 'map') toggleSide(false)
   const commentOnly =
     prev && g && old.comments?.length !== r.comments?.length && g.log.length === prev.log.length
   if (!commentOnly) draw()
   renderSide()
   if (moved && g.last.who === r.you && S.tab === 'ledger') showLast()
-  if (newTurn && mine() && S.tab === 'map' && S.mapZoom > 112) locate(me().pos, false)
-  if (S.dialog && newTurn && /^(tool|target|offer|trade|ticket|confirmSell|discardCheck)/.test(S.dialog))
+  if (moved && prev && !newRun && S.tab !== 'map' && !S.dialog && g.last.dice?.length)
+    showDice(g, g.last, true)
+  else if (!g || newRun) stopDice()
+  if (
+    S.followPiece &&
+    newTurn &&
+    mine() &&
+    S.tab === 'map' &&
+    S.mapZoom > 112 &&
+    (!moved || g.last.who !== r.you)
+  )
+    onArrival(() => {
+      if (
+        S.followPiece &&
+        mine() &&
+        !S.report &&
+        S.tab === 'map' &&
+        S.mapZoom > 112 &&
+        game().serial === g.serial
+      )
+        locate(me().pos, false)
+    })
+  if (
+    S.dialog &&
+    (newTurn || r?.paused !== old?.paused || r?.members[r?.you]?.auto !== old?.members[old?.you]?.auto) &&
+    /^(tool|target|store|trade|ticket|spin|eventPick|confirmSell|discardCheck|step)/.test(S.dialog)
+  )
     dismiss()
-  if (g?.phase === 'done' && prev?.phase !== 'done' && r) dialog('results')
+  if (
+    g?.visit &&
+    prev?.phase === 'spin' &&
+    prev.serial === g.visit.serial &&
+    g.visit.who === r.you &&
+    !old.members[r.you].auto &&
+    !S.dialog &&
+    !document.hidden
+  ) {
+    // Even the final guest sees the wheel before the rankings. A link
+    // on the receipt leads straight to the final totals.
+    S.spinReceipt = g.visit
+    dialog('receipt')
+  } else if (g?.phase === 'done' && prev?.phase !== 'done' && r) {
+    const showRanking = () => {
+      if (S.room?.code === r.code && game()?.phase === 'done' && !S.report && !S.dialog) dialog('results')
+    }
+    if (S.tab === 'map') onArrival(showRanking)
+    else afterDice(showRanking)
+  } else if (newTurn && mine() && g.phase !== 'roll') {
+    const { serial, phase } = g
+    const open = () => {
+      if (
+        S.room?.code !== r.code ||
+        game()?.serial !== serial ||
+        game()?.phase !== phase ||
+        !mine() ||
+        S.dialog ||
+        S.report ||
+        document.hidden
+      )
+        return
+      if (isSmallScreen()) toggleSide(true)
+      const popup = { lottery: 'ticket', shop: 'store', supply: 'store', spin: 'spin', target: 'eventPick' }[
+        phase
+      ]
+      if (popup) dialog(popup)
+    }
+    if (S.tab === 'map' && moved) onArrival(open)
+    else afterDice(open)
+  }
 }
 function reset(reason) {
+  stopDice(true)
+  stopAim(false)
   S.modeTravel = 'walk'
   S.pos = 4
   S.selected = 'B4'
@@ -318,6 +434,7 @@ async function send(type, fields = {}) {
   return command(type, fields)
 }
 async function roll() {
+  if (S.aim) return toast('正在地图上选择目标，可点取消后掷骰。')
   if (!rollable() || S.report || S.dialog || S.actionBusy) return
   const vehicle = S.modeTravel
   if (vehicle !== 'walk') await send('card', { card: vehicle })
@@ -325,7 +442,7 @@ async function roll() {
 }
 function selectTransport(mode) {
   if (!rollable()) return
-  if (mode !== 'walk' && (game().used || !S.room.hand?.includes(mode))) return
+  if (mode !== 'walk' && (game().used || rideTip(me(), game().round) || !S.room.hand?.includes(mode))) return
   S.modeTravel = mode
   renderSide()
   if (S.tab === 'map') drawMap(pick)
@@ -356,7 +473,62 @@ async function action(a, node) {
     if (key === 'reportHelp') dialog('reportHelp')
     return
   }
+  if (
+    S.aim &&
+    ![
+      'roll',
+      'aim',
+      'aimOff',
+      'aimList',
+      'aimMove',
+      'aimPick',
+      'reset',
+      'locate',
+      'locatePos',
+      'orbit',
+      'depth',
+      'flipBoard',
+      'side',
+    ].includes(key)
+  )
+    stopAim()
   switch (key) {
+    case 'aim': {
+      const list = aimChoices(v)
+      if (!list.length) return toast('当前没有适用的目标')
+      dismiss()
+      if (S.tab !== 'map') go('map')
+      S.aim = v
+      S.aimIndex = -1
+      if (isSmallScreen()) toggleSide(false)
+      if (S.mapZoom > 112) locate(list[0].pos, false)
+      showGuides()
+      renderSide()
+      break
+    }
+    case 'aimOff':
+      stopAim()
+      break
+    case 'aimList': {
+      const id = S.aim
+      stopAim()
+      if (id) dialog('tool:' + id)
+      break
+    }
+    case 'aimPick': {
+      const item = aimChoices()[S.aimIndex]
+      if (item) pick(item.pos)
+      break
+    }
+    case 'aimMove': {
+      const list = aimChoices()
+      if (!list.length) return stopAim()
+      const index = S.aimIndex < 0 ? (i > 0 ? -1 : 0) : S.aimIndex
+      S.aimIndex = (index + i + list.length) % list.length
+      locate(list[S.aimIndex].pos)
+      showGuides()
+      break
+    }
     case 'side':
       toggleSide()
       break
@@ -449,7 +621,7 @@ async function action(a, node) {
       renderSide()
       break
     case 'defaults':
-      for (const [k] of settingsLabels) $('#rule-' + k).checked = true
+      for (const [k] of settingsLabels) $('#rule-' + k).checked = !!S.cat.rules[k]
       break
     case 'saveRules': {
       const rules = Object.fromEntries(settingsLabels.map(([k]) => [k, $('#rule-' + k).checked]))
@@ -472,15 +644,29 @@ async function action(a, node) {
     case 'savePrefs':
       S.autoHide = $('#blur-hide').checked
       S.movement = $('#motion').checked
+      S.motionSpeed = Number($('#motion-speed').value)
+      S.followPiece = $('#follow-piece').checked
       S.shortcut = $('#shortcut').value
       put('autoHide', S.autoHide ? '1' : '0')
       put('movement', S.movement ? '1' : '0')
+      put('motionSpeed', String(S.motionSpeed))
+      put('followPiece', S.followPiece ? '1' : '0')
       put('shortcut', S.shortcut)
       dismiss()
       chrome()
       renderSide()
       syncFormat()
+      if (S.tab === 'map') drawMap(pick)
       toast('个人设置已保存')
+      break
+    case 'flipBoard':
+      flipBoard()
+      break
+    case 'depth':
+      switchDepth()
+      break
+    case 'orbit':
+      toggleOrbit()
       break
     case 'reset':
       resetMap()
@@ -499,6 +685,34 @@ async function action(a, node) {
       locate(pos)
       break
     }
+    case 'showTickets':
+      inspectTickets(i)
+      break
+    case 'ticket':
+    case 'randomTicket': {
+      if (!v) {
+        dialog('ticket')
+        break
+      }
+      if (!mine() || game().phase !== 'lottery') break
+      const next = updateSelection(key, i, S.dialog?.split(':')[1])
+      dialog('ticket:' + next.join(','))
+      break
+    }
+    case 'spinNow':
+      if (mine() && game().phase === 'spin') await command('accept')
+      break
+    case 'receipt':
+      S.spinReceipt = game()?.visit
+      dialog('receipt')
+      break
+    case 'trade':
+      S.focusedStock = i
+      dialog(a)
+      break
+    case 'shop':
+      if (await send('shop', { card: v })) toast('已购入' + S.cat.tools[v].name + '，可在背包中查看')
+      break
     case 'stock':
       S.focusedStock = i
       go('stocks')
@@ -507,8 +721,18 @@ async function action(a, node) {
       go('stocks')
       break
     case 'order':
-      await send('trade', { arg: i, qty: +x })
+      S.focusedStock = i
+      if (await send('trade', { arg: i, qty: +x }))
+        toast((+x > 0 ? '已买入 ' : '已卖出 ') + Math.abs(+x) + ' 股' + S.cat.stocks[i])
       break
+    case 'replay': {
+      if (i !== game()?.last?.serial) return toast('刚刚有新的移动，请再点一次回看')
+      if (S.tab !== 'map') go('map')
+      if (isSmallScreen()) toggleSide(false)
+      const message = replayMove()
+      if (message) toast(message)
+      break
+    }
     case 'travel':
       selectTransport(v)
       break
@@ -521,9 +745,14 @@ async function action(a, node) {
     case 'defend':
       await send(key, { arg: i || 0 })
       break
-    case 'buyTicket':
-      await send('ticket', { arg: i })
+    case 'buyTicket': {
+      if (!mine() || game().phase !== 'lottery') break
+      const picks = selection(S.dialog?.split(':')[1], game(), S.cat)
+      if (!picks.length) return toast('先选择号码')
+      if (await command('accept', { picks }))
+        toast('已购入 ' + picks.map((n) => String(n).padStart(2, '0')).join('、') + ' 号彩票')
       break
+    }
     case 'construct':
       await send('build', { arg: i })
       break
@@ -580,11 +809,21 @@ document.addEventListener('input', (e) => {
   if (el.id === 'comment') S.comment = el.value
   if (el.closest('.zoom-controls')) setZoom(+el.value)
 })
+function watchMember(e, active) {
+  const seat = e.target.closest('#side [data-view-seat]')
+  if (!seat || seat.contains(e.relatedTarget)) return
+  focusSeat(active ? seat.dataset.viewSeat : null)
+}
+document.addEventListener('focusin', (e) => watchMember(e, true))
+document.addEventListener('focusout', (e) => watchMember(e, false))
 document.addEventListener('pointerover', (e) => {
+  if (e.pointerType !== 'touch') watchMember(e, true)
+  if (S.tab !== 'map' && e.target.closest('[data-a=roll]')) warmDice()
   if (S.tab === 'map' && e.target.closest('[data-a=roll]'))
     showGuides(S.modeTravel === 'car' ? 18 : S.modeTravel === 'bike' ? 12 : 6)
 })
 document.addEventListener('pointerout', (e) => {
+  if (e.pointerType !== 'touch') watchMember(e, false)
   if (S.tab === 'map' && e.target.closest('[data-a=roll]')) showGuides()
 })
 document.addEventListener('keydown', (e) => {
@@ -622,6 +861,19 @@ document.addEventListener('keydown', (e) => {
       if (e.target.id === 'nickname') void action(S.mode === 'join' ? 'join' : 'create')
     }
     return
+  }
+  if (S.aim && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    const direction = { ArrowLeft: -1, ArrowRight: 1 }[e.key]
+    if (direction) {
+      e.preventDefault()
+      void action('aimMove:' + direction)
+      return
+    }
+    if (e.key === 'Enter' && S.aimIndex >= 0 && !e.target.closest('button')) {
+      e.preventDefault()
+      if (!e.repeat) void action('aimPick')
+      return
+    }
   }
   if (e.ctrlKey || e.metaKey) {
     const k = { z: 'undo', y: 'redo', c: 'copy', b: 'bold', i: 'italic', u: 'underline', f: 'search' }[
@@ -670,7 +922,7 @@ setInterval(() => {
   if (!document.hidden) updateClock()
 }, 1000)
 setupBook(draw, go)
-boot(render, reset).catch((err) => {
+boot(render, reset, receiveGesture).catch((err) => {
   console.error(err)
   grid.innerHTML =
     '<div class="loading">工作表暂时无法打开。请确认服务已启动。 <button id="retry" class="outline">重新连接</button></div>'

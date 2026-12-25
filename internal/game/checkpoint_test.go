@@ -39,7 +39,7 @@ func TestRestoreEveryPhase(t *testing.T) {
 			}
 		}
 	}
-	for _, p := range []string{"roll", "buy", "upgrade", "release", "shop", "lottery", "supply"} {
+	for _, p := range []string{"roll", "buy", "upgrade", "spin", "shop", "lottery", "supply"} {
 		if !phases[p] {
 			t.Errorf("missing coverage: %s", p)
 		}

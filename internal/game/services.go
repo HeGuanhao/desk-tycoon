@@ -1,0 +1,158 @@
+package game
+
+import (
+	"errors"
+	"fmt"
+)
+
+const (
+	WaitLimit = 3
+	ParkRate  = 15
+)
+
+// Daily hotel prices slightly exceed the highest unmodified house rent
+// at the same level. Even six fuel units cost less than one hotel day.
+var hotelRates = [4]int{0, 68_000, 124_000, 182_000}
+var fuelRates = [4]int{0, 5_000, 7_000, 9_000}
+
+// Walk in both directions. Each corner benefits the nearest named street
+// on each side even if a shop or another large lot lies in between.
+var parkNeighbors = func() map[int][2]string {
+	result := make(map[int][2]string, len(corners))
+	for center := range corners {
+		sides := [2]string{}
+		for j, d := range []int{-1, 1} {
+			for step := 1; step < Loop; step++ {
+				if street := Sites[(center+d*step+Loop)%Loop].Street; street != "" {
+					sides[j] = street
+					break
+				}
+			}
+		}
+		result[center] = sides
+	}
+	return result
+}()
+
+func (g *Game) parkBonus(i int) int {
+	street := Sites[i].Street
+	if street == "" {
+		return 0
+	}
+	sum := 0
+	for index, sides := range parkNeighbors {
+		if sides[0] != street && sides[1] != street {
+			continue
+		}
+		b := g.Plots[index]
+		if b.Owner >= 0 && b.Building == "park" {
+			sum += ParkRate * b.Level
+		}
+	}
+	return sum
+}
+
+// Left counts future missed actions. The first night is charged at check-in,
+// so a three-night stay has three skipped actions and three (not four) bills.
+type HotelStay struct {
+	Anchor int `json:"anchor"`
+	Rate   int `json:"rate"`
+	Days   int `json:"days"`
+	Left   int `json:"left"`
+}
+
+type ServiceReceipt struct {
+	Serial int    `json:"serial"`
+	Round  int    `json:"round"`
+	Who    int    `json:"who"`
+	Owner  int    `json:"owner"`
+	Anchor int    `json:"anchor"`
+	Kind   string `json:"kind"`
+	Roll   int    `json:"roll"`
+	Rate   int    `json:"rate"`
+	Paid   int    `json:"paid"`
+	Waived bool   `json:"waived"`
+}
+
+func (g *Game) canSpin() bool {
+	pos := g.Players[g.Current].Pos
+	if pos < 0 || pos >= Loop || Sites[pos].Kind != "large" {
+		return false
+	}
+	i := Sites[pos].Anchor
+	b := g.Plots[i]
+	return b.Owner >= 0 && b.Owner != g.Current && b.Level > 0 && (b.Building == "hotel" || b.Building == "gas") && g.rent(i) > 0
+}
+
+func (g *Game) resolveVisit() error {
+	if !g.canSpin() {
+		return errors.New("当前地块无需结算")
+	}
+	id := g.Current
+	p := &g.Players[id]
+	i := Sites[p.Pos].Anchor
+	b := g.Plots[i]
+	r := &ServiceReceipt{Serial: g.Serial, Round: g.Round, Who: id, Owner: b.Owner, Anchor: i, Kind: b.Building, Rate: g.rent(i)}
+	g.Visit = r
+	earned := g.Players[b.Owner].RentEarned
+	if b.Building == "gas" {
+		r.Roll = 1 + g.rng.Intn(6)
+		p.RideReady = max(p.RideReady, g.Round+r.Roll+1)
+		g.pay(id, b.Owner, r.Rate*r.Roll, fmt.Sprintf("%s加油费 · %d 点，禁用载具 %d 天", Sites[i].Name, r.Roll, r.Roll))
+	} else {
+		r.Roll = 1 + g.rng.Intn(3)
+		p.Stay = &HotelStay{Anchor: i, Rate: r.Rate, Days: r.Roll, Left: r.Roll}
+		r.Waived = g.billNight(id, b.Owner, *p.Stay)
+	}
+	r.Paid = g.Players[b.Owner].RentEarned - earned
+	return nil
+}
+
+func (g *Game) billNight(id, owner int, s HotelStay) bool {
+	label := fmt.Sprintf("%s宾馆房费 · 第 %d/%d 天", Sites[s.Anchor].Name, s.Days-s.Left+1, s.Days)
+	if g.Players[id].remove("pass") {
+		g.notice(id, 0, "使用免租卡，免去%s", label)
+		return true
+	}
+	g.pay(id, owner, s.Rate, label)
+	return false
+}
+
+// No human input or timeout is required for a day with no available move.
+// The host advances even when every remaining player is temporarily resting.
+func (g *Game) restDay() bool {
+	id := g.Current
+	p := &g.Players[id]
+	if p.Wait > 0 {
+		p.Wait--
+		label := "住院"
+		if p.Status == "jail" {
+			label = "服刑"
+		}
+		if p.Wait == 0 {
+			p.Status = ""
+			g.notice(id, 0, "%s结束，下次行动从支路出发，走 5 格回到主路", label)
+		} else {
+			g.notice(id, 0, "%s休息一天，剩余 %d 天", label, p.Wait)
+		}
+		return true
+	}
+	if p.Stay == nil {
+		return false
+	}
+	s := p.Stay
+	b := g.Plots[s.Anchor]
+	if b.Level <= 0 || b.Owner < 0 || b.Owner == id || b.Building != "hotel" || g.Players[b.Owner].Wait > 0 {
+		p.Stay = nil
+		g.notice(id, 0, "宾馆停止收费，提前退房")
+		return false
+	}
+	s.Left--
+	if s.Left == 0 {
+		p.Stay = nil
+		g.notice(id, 0, "%s住满 %d 天，下次行动离店", Sites[s.Anchor].Name, s.Days)
+	} else {
+		g.billNight(id, b.Owner, *s)
+	}
+	return true
+}

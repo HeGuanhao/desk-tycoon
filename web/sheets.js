@@ -16,6 +16,7 @@ import {
   at,
   instructions,
 } from './ui.js'
+import { position, trend, buyingRoom } from './commerce.js'
 import { thumbnail } from './symbols.js'
 
 const col = (n) => String.fromCharCode(65 + n)
@@ -72,7 +73,7 @@ function spark(n) {
     .join(' ')
   return `<button type="button" class="ticker" data-a="stock:${n}" title="查看${S.cat.stocks[n]}的行情">
     <div><div class="ticker-name">${S.cat.stocks[n]} <span>${S.cat.districts[n]}</span></div>
-    <div class="quote"><strong>${price.toFixed(2)}</strong><span style="color:${color}">${pct}</span></div></div>
+    <div class="quote"><strong>${num(price)}</strong><span style="color:${color}">${pct}</span></div></div>
     <svg width="101" height="40" viewBox="-1 0 103 40" aria-hidden="true"><defs>
       <linearGradient id="shade${n}" x1="0" x2="0" y1="0" y2="1"><stop stop-color="${color}" stop-opacity=".18"/><stop offset="1" stop-opacity="0" stop-color="${color}"/></linearGradient></defs>
       <path d="${path} V39 H0Z" fill="url(#shade${n})"/><path d="${path}" stroke="${color}" fill="none" stroke-width="1.9" stroke-linejoin="round"/></svg>
@@ -96,7 +97,10 @@ export function matches(i) {
       return s.kind === S.filter || 'zone' + s.zone === S.filter
   }
 }
-function ledger() {
+// Keep the table and untouched rows mounted during multiplayer updates.
+// The weak key lets a hidden report or a different tab release the old sheet.
+const ledgerRows = new WeakMap()
+function drawLedger(grid) {
   const g = game(),
     r = S.room
   const rows = S.cat.sites
@@ -105,10 +109,21 @@ function ledger() {
       const n = i + 4,
         p = g.plots[i],
         owner = g.players[p.owner],
-        marker = p.meeting ? '会议' : S.cat.hazards[p.hazard]
+        marker = p.meeting ? '路障' : S.cat.hazards[p.hazard]
       const occupied = g.players.flatMap((a, j) => (!a.out && a.pos === i ? [j] : []))
       const active = r?.game && g.phase !== 'done' && occupied.includes(g.current)
       const title = esc(instructions(i))
+      const rate =
+        p.level && p.building === 'park'
+          ? '<span class="park-free">免费</span>'
+          : s.kind === 'large' && p.owner < 0
+            ? dash
+            : s.price
+              ? num(p.rent) +
+                (p.level && s.kind === 'large'
+                  ? '<small>／' + (p.building === 'gas' ? '点' : '天') + '</small>'
+                  : '')
+              : dash
       const build = p.owner >= 0 ? at(s, p) : s.price ? '待开发' : ''
       const kind = s.kind === 'large' ? '大地 ' + (i - s.anchor + 2) + '/3' : kindName[s.kind]
       return `<tr data-pos="${i}" class="parcel ${active ? 'current' : ''}" title="${title}">
@@ -117,23 +132,21 @@ function ledger() {
       ${c('C' + n, S.cat.districts[s.zone])}
       ${c('D' + n, kind, `<span class="kind ${s.kind}">${kind}</span>`)}
       ${c('E' + n, p.asking || '', cash(p.asking), p.asking > s.price ? 'figure premium' : 'figure')}
-      ${c('F' + n, s.price ? p.rent : '', s.price ? num(p.rent) : dash, 'figure')}
+      ${c('F' + n, s.price && (s.kind !== 'large' || p.owner >= 0) ? p.rent : '', rate, 'figure venue-rate')}
       ${c('G' + n, build, build || dash, p.building ? 'structure' : 'empty')}
       ${c('H' + n, owner?.name || '', owner ? `<span class="owner"><i style="background:${colors[p.owner]}"></i>${esc(owner.name)}</span>` : dash)}
       ${c('I' + n, marker || '', marker ? `<span class="condition ${p.hazard}">${marker}</span>` : '')}
       ${c('J' + n, occupied.map((j) => g.players[j].name).join('、'), `<div class="visitors">${occupied.map((j) => badge(g.players[j], j)).join('')}</div>`)}
     </tr>`
     })
-    .join('')
+    .filter(Boolean)
   const title = r?.game ? '园区资产清单' : '园区资产清单　·　示例'
   const filters =
     S.filter === 'all' ? '' : button('filter:all', '清除筛选 ' + icon('close', 13), 'clear-filter')
   const info = `<div class="sheet-caption"><div class="flex"><b>${title}</b><span>共 ${S.cat.sites.filter((s, i) => matches(i)).length} 项</span>${filters}</div>
       <div class="flex">${r?.game ? `<span>第 ${pad(g.round)} 期</span><i></i>热点片区　${S.cat.districts[g.hot]}　租金 +30%` : '双击任意地块查看详情'}${button('tab:map', icon('map', 15) + '查看平面图', 'go-plan')}</div></div>`
-  return shell(
-    [5.8, 15.4, 9.2, 8.3, 9.4, 9.1, 11.4, 10.1, 9.3, 12],
-    `
-    <tr class="quotes">${index(1)}${c(
+  const lines = [
+    `<tr class="quotes">${index(1)}${c(
       'A1',
       S.rules.stocks ? '片区行情' : '片区资产',
       `<div class="tickers">${
@@ -142,8 +155,7 @@ function ledger() {
           : S.cat.districts
               .map((s, i) => {
                 const parts = g.plots.filter(
-                  (v, j) =>
-                    S.cat.sites[j].zone === i && S.cat.sites[j].anchor === j && S.cat.sites[j].price,
+                  (v, j) => S.cat.sites[j].zone === i && S.cat.sites[j].anchor === j && S.cat.sites[j].price,
                 )
                 return button(
                   'filter:zone' + i,
@@ -155,12 +167,33 @@ function ledger() {
       }</div>`,
       '',
       'colspan="10"',
-    )}</tr>
-    <tr class="summary">${index(2)}${c('A2', title, info, '', 'colspan="10"')}</tr>
-    ${headings(3, ['序号', '地块名称', '所在片区', '类型', '地价', '租金', '建筑情况', '持有人', '路况', '当前停留'])}
-    ${rows || '<tr><th></th><td colspan="10" class="no-data">暂无匹配记录</td></tr>'}`,
-    'ledger',
-  )
+    )}</tr>`,
+    `<tr class="summary">${index(2)}${c('A2', title, info, '', 'colspan="10"')}</tr>`,
+    headings(3, [
+      '序号',
+      '地块名称',
+      '所在片区',
+      '类型',
+      '地价',
+      '租金及费用',
+      '建筑情况',
+      '持有人',
+      '路况',
+      '当前停留',
+    ]),
+    ...(rows.length ? rows : ['<tr><th></th><td colspan="10" class="no-data">暂无匹配记录</td></tr>']),
+  ]
+  const layout = [S.grid, S.zoom, S.font, S.size].join('|')
+  let table = grid.querySelector('table.ledger')
+  const previous = ledgerRows.get(table)
+  if (previous?.layout === layout && table.tBodies[0].rows.length === lines.length) {
+    const mounted = table.tBodies[0].rows
+    for (let i = 0; i < lines.length; i++) if (lines[i] !== previous.lines[i]) mounted[i].outerHTML = lines[i]
+  } else {
+    grid.innerHTML = shell([5.5, 15.4, 8.8, 8.3, 8.8, 10.9, 11.4, 10.1, 8.8, 12], lines.join(''), 'ledger')
+    table = grid.querySelector('table.ledger')
+  }
+  ledgerRows.set(table, { layout, lines })
 }
 
 function logs() {
@@ -195,7 +228,7 @@ function stockChart(i) {
     ${Array.from(
       { length: 5 },
       (_, j) => `<path d="M58 ${37 + 53 * j}H942" stroke="#dde4e4" stroke-dasharray="4 4"/>
-      <text x="42" y="${42 + 53 * j}" text-anchor="end">${(hi - ((hi - lo) * j) / 4).toFixed(1)}</text>`,
+      <text x="50" y="${42 + 53 * j}" text-anchor="end">${(hi - ((hi - lo) * j) / 4).toFixed(0)}</text>`,
     ).join('')}
     <path d="${path}V249H59Z" fill="url(#price-fill)"/><path d="${path}" stroke="${color}" fill="none" stroke-width="2.5" stroke-linejoin="round"/>
     ${history
@@ -216,24 +249,27 @@ function stocks() {
     .map((name, i) => {
       const n = i + 3,
         { price, color, pct, delta } = quote(i),
-        held = p?.shares[i] || 0
+        { shares: held, profit, average } = position(p, i, price)
       return `<tr class="stock-row ${id === i ? 'active' : ''}" data-stock="${i}">${index(n)}
-      ${c('A' + n, name, button('stock:' + i, esc(name), 'link-text'))}${c('B' + n, catalog.districts[i])}
-      ${c('C' + n, price, price.toFixed(2), 'figure')}
-      ${c('D' + n, delta, `<span style="color:${color}">${signed(delta)}　${pct}</span>`, 'figure')}
-      ${c('E' + n, held, undefined, 'figure')}${c('F' + n, held * price, num(held * price), 'figure')}
+      ${c('A' + n, name, button('stock:' + i, esc(name) + (g.hot === i ? ' · 热' : ''), 'link-text'))}${c('B' + n, price, num(price), 'figure')}
+      ${c('C' + n, delta, '<span style="color:' + color + '">' + pct + '</span>', 'figure')}
+      ${c('D' + n, held, undefined, 'figure')}${c('E' + n, average, undefined, 'figure')}
+      ${c('F' + n, held ? profit : '—', held ? '<b class="pnl ' + trend(profit) + '">' + signed(profit) + '</b>' : '—', 'figure')}
       ${c('G' + n, '委托', button('trade:' + i, '买入 / 卖出', 'link-text'))}</tr>`
     })
     .join('')
-  const chart = `<div class="chart-panel"><div class="between"><b>${catalog.stocks[id]}　<span class="muted">价格走势</span></b><span>每期末更新 · 最近 ${g.history[id].length} 期</span></div>
+  const { market, cap } = buyingRoom(p, g.prices, catalog.shareLimit)
+  const chart = `<div class="chart-panel"><div class="between"><b>${catalog.stocks[id]}　<span class="muted">价格走势</span></b><span>每期末更新 · 涨跌不超过 ${catalog.priceLimit}% · 含 ${catalog.history[id].length} 个开局参考价</span></div>
     ${stockChart(id)}</div>`
   const hint =
-    '每期移动前可交易一次，每笔 10 至 50 股。片区建设、热点及随机消息会影响股价，持股按收盘价计入净资产。'
+    '持仓盈亏 = 当前市值 − 持仓成本。掷骰前可买卖一笔，四只股票合计最多按总资产的 ' +
+    catalog.shareLimit +
+    '% 买入。'
   return shell(
-    [16, 12, 13, 18, 11, 15, 15],
+    [19, 11, 12, 13, 14, 15, 16],
     `
-    <tr class="summary">${index(1)}${c('A1', '证券持仓', `<div class="sheet-caption"><b>证券持仓</b><span>可用资金　¥ ${num(p?.cash || 0)}　　 持仓市值　¥ ${num(p ? p.worth - p.cash - p.realty : 0)}</span></div>`, '', 'colspan="7"')}</tr>
-    ${headings(2, ['名称', '片区', '现价', '涨跌 / 幅度', '持股数', '市值', '交易'])}${rows}
+    <tr class="summary">${index(1)}${c('A1', '证券持仓', `<div class="sheet-caption"><b>证券持仓</b><span>可用资金　¥ ${num(p?.cash || 0)}　　 持仓市值　¥ ${num(market)}　　 买入上限　¥ ${num(cap)}</span></div>`, '', 'colspan="7"')}</tr>
+    ${headings(2, ['公司', '股价', '涨跌幅', '持有股数', '每股成本', '持仓盈亏', '交易'])}${rows}
     <tr>${index(7)}${c('A7', catalog.stocks[id], chart, '', 'colspan="7"')}</tr>
     <tr>${index(8)}${c('A8', hint, undefined, 'desc muted', 'colspan="7"')}</tr>`,
     'market',
@@ -290,17 +326,7 @@ function report() {
   const widths = summary ? [8, 22, 12, 17, 16, 15, 10] : [6, 12, 14, 11, 16, 10, 11, 10, 10]
   const headers = summary
     ? ['序号', '归属部门', '单据数', '预算合计', '实际支出', '结余', '已入账']
-    : [
-        '序号',
-        '业务日期',
-        '凭证编号',
-        '归属部门',
-        '费用摘要',
-        '核定预算',
-        '支出金额',
-        '预算结余',
-        '审核状态',
-      ]
+    : ['序号', '业务日期', '凭证编号', '归属部门', '费用摘要', '核定预算', '支出金额', '预算结余', '审核状态']
   const title = `${year} 年 ${month} 月行政费用${summary ? '汇总' : '明细'}表`
   const body = (summary ? groups : data)
     .map((row, j) => {
@@ -330,12 +356,13 @@ function report() {
 
 export function drawSheet() {
   const grid = $('#grid')
-  const body = { ledger, stocks, logs, report, summary: report }[S.tab]
+  const body = { stocks, logs, report, summary: report }[S.tab]
   const x = grid.scrollLeft,
     y = grid.scrollTop
-  grid.innerHTML = body()
+  if (S.tab === 'ledger') drawLedger(grid)
+  else grid.innerHTML = body()
   grid.scrollTo(x, y)
-  if (!$('.sheet td.selected'))
+  if (!$('.sheet [data-cell="' + S.selected + '"]'))
     S.selected = $('.sheet tr:not(.summary,.quotes,.headings) td')?.dataset.cell || 'A1'
   selectCell(S.selected)
 }
@@ -364,7 +391,7 @@ export function navigateCell(dx, dy) {
 export function rowsForCSV() {
   if (S.tab === 'map')
     return [
-      ['序号', '名称', '区域', '建筑', '租金', '持有人'],
+      ['序号', '名称', '区域', '建筑', '租金及费用', '计费单位', '持有人'],
       ...S.cat.sites.map((s, i) => {
         const p = game().plots[i]
         return [
@@ -373,6 +400,15 @@ export function rowsForCSV() {
           S.cat.districts[s.zone],
           at(s, p),
           p.rent,
+          p.building === 'hotel'
+            ? '天'
+            : p.building === 'gas'
+              ? '点'
+              : p.building === 'park'
+                ? '免费'
+                : s.price
+                  ? '次'
+                  : '',
           game().players[p.owner]?.name || '',
         ]
       }),

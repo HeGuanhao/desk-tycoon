@@ -12,7 +12,8 @@
     linear-gradient(to bottom, #e6ece7 1px, transparent 1px);
   background-size: 24px 24px;
 }
-#city {
+#city,
+#cast {
   position: absolute;
   left: 0;
   top: 0;
@@ -36,13 +37,13 @@
 .plan-canvas.dragging * {
   cursor: grabbing;
 }
-.plan-lot:hover .boundary,
-.plan-lot.active .boundary {
+.plan-lot:hover .lot-outline,
+.plan-lot.active .lot-outline {
   stroke: #116f53;
   stroke-width: 5;
   fill: #1283520d;
 }
-.plan-lot.active .boundary {
+.plan-lot.active .lot-outline {
   stroke-dasharray: 10 5;
 }
 .concept-nav {
@@ -242,4 +243,444 @@
   .legend-card:not(.reduced) .legend-title {
     margin-bottom: 4px;
   }
+}
+
+.orbit-tools {
+  position: absolute;
+  top: 15px;
+  right: 15px;
+  display: flex;
+  flex-direction: row-reverse;
+  align-items: center;
+  gap: 5px;
+}
+.orbit-mode,
+.orbit-angle,
+#map-tip {
+  background: #fffffff7;
+  border: 1px solid #d1dfd8;
+  border-radius: 7px;
+  box-shadow: 0 2px 6px #24453712;
+  padding: 0 11px;
+  font-size: 12px;
+  color: #405c50;
+}
+.orbit-mode {
+  height: 32px;
+  gap: 6px;
+}
+.orbit-mode[aria-pressed='true'] {
+  color: #fff;
+  background: #14745a;
+  border-color: #14745a;
+}
+.orbit-angle {
+  line-height: 30px;
+  font-variant-numeric: tabular-nums;
+}
+.plan-canvas.orbit:not(.dragging),
+.plan-canvas.orbit #city * {
+  cursor: move;
+}
+#map-tip {
+  position: absolute;
+  pointer-events: none;
+  padding: 8px 12px;
+  max-width: 255px;
+  line-height: 1.55;
+  background: #203c36f5;
+  color: #fff;
+  box-shadow: 0 4px 13px #1d392e26;
+  border: 0;
+}
+#map-tip span {
+  display: block;
+  color: #daeee5;
+  font-size: 11.5px;
+}
+#city,
+#cast {
+  overflow: visible;
+}
+#cast {
+  pointer-events: none;
+}
+#cast .map-person {
+  pointer-events: visiblePainted;
+}
+#mini {
+  overflow: hidden;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .plan-lot .structure,
+  #design .road-icon {
+    transition: transform 0.17s ease-out;
+  }
+  .plan-canvas:not(.dragging) .plan-lot:hover .structure {
+    transform: translateY(-7px);
+  }
+  .plan-canvas:not(.dragging) #design .road-icon:hover {
+    transform: translateY(-4px);
+  }
+}
+@media (max-width: 640px) {
+  .orbit-tools {
+    top: 8px;
+    right: 8px;
+    flex-direction: column;
+    align-items: flex-end;
+  }
+  .orbit-angle {
+    font-size: 10px;
+    padding-inline: 5px;
+    line-height: 22px;
+  }
+}
+
+#map-tip small {
+  display: block;
+  color: #bdd9cb;
+  font-size: 11px;
+}
+#preview {
+  opacity: 0.68;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .plan-lot.built .structure,
+  .preview-building {
+    transform-box: fill-box;
+    transform-origin: center bottom;
+    animation: construct 0.38s cubic-bezier(0.21, 0.82, 0.3, 1.25);
+  }
+  .preview-building {
+    animation-duration: 0.18s;
+  }
+  .plan-lot.damaged {
+    animation: settle 0.4s ease-out;
+  }
+  .plan-lot.transferred .lot-outline {
+    animation: transfer 0.72s ease-out;
+  }
+  .plan-lot:hover .water-jet {
+    animation: fountain 0.7s ease-out 2;
+  }
+  .pond:hover .ripples {
+    animation: ripple 1.2s ease-out 2;
+  }
+}
+@keyframes construct {
+  from {
+    opacity: 0.25;
+    transform: translateY(4px) scaleY(0.34);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes settle {
+  15% {
+    transform: translate(-4px, 5px);
+  }
+  38% {
+    transform: translate(3px, -3px);
+  }
+  66% {
+    transform: translate(-2px, 1px);
+  }
+}
+@keyframes transfer {
+  from {
+    fill: #ffd8779e;
+    stroke: #edab5b;
+    stroke-width: 7px;
+  }
+}
+@keyframes fountain {
+  50% {
+    transform: translateY(-5px);
+    opacity: 0.7;
+  }
+}
+@keyframes ripple {
+  60% {
+    transform: translateX(0.14px);
+    opacity: 0.3;
+  }
+}
+
+#map-action {
+  display: none;
+}
+@media (max-width: 640px) {
+  .legend-card.reduced {
+    display: none;
+  }
+  #map-action:not(:empty) {
+    display: block;
+    position: absolute;
+    bottom: 10px;
+    left: 8px;
+  }
+  #map-action button {
+    height: 36px;
+    padding: 0 12px;
+    gap: 6px;
+    box-shadow: 0 2px 9px #193d3430;
+  }
+  .reset-label {
+    bottom: 10px;
+  }
+  .plan-canvas:has(#map-action:not(:empty)) .legend-card {
+    display: none;
+  }
+  .orbit-mode {
+    min-width: 68px;
+  }
+}
+
+.plan-canvas.minimal .plan-lot .structure,
+.plan-canvas.minimal .preview-building,
+.plan-canvas.minimal .water-jet,
+.plan-canvas.minimal .pond * {
+  animation: none;
+  transition: none;
+}
+
+#move-notice:not([hidden]) {
+  position: absolute;
+  left: 50%;
+  top: 14px;
+  transform: translateX(-50%);
+  box-shadow: 0 2px 8px #405e5214;
+  border: 1px solid #d0ded7;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+  gap: 7px;
+  color: #3c5650;
+  background: #fffffff7;
+  font-size: 12px;
+  line-height: 1.5;
+  max-width: min(395px, calc(100% - 398px));
+  padding: 8px 12px;
+  font-variant-numeric: tabular-nums;
+}
+#move-notice i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: none;
+}
+#move-notice b {
+  max-width: 66px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#move-notice strong {
+  white-space: nowrap;
+  min-width: 62px;
+  text-align: center;
+}
+#move-notice svg {
+  flex: none;
+}
+#move-notice span {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  #move-notice:not([hidden]) {
+    top: auto;
+    bottom: 64px;
+    max-width: calc(100% - 20px);
+    width: max-content;
+  }
+}
+@media (max-height: 540px) {
+  #move-notice:not([hidden]) {
+    top: 8px;
+    bottom: auto;
+    max-width: calc(100% - 220px);
+  }
+}
+
+.aim-launch {
+  width: 100%;
+  min-height: 38px;
+  margin: 10px 0;
+  color: #116e55;
+  border-color: #82bcaa;
+  background: #f6fcf9;
+}
+.plan-canvas {
+  container-type: inline-size;
+}
+.plan-canvas.aiming .plan-lot:not(.possible) {
+  opacity: 0.43;
+}
+.plan-canvas.aiming .plan-lot.possible .lot-outline {
+  fill: #12b3832b;
+  stroke: #137259;
+  stroke-width: 5;
+  stroke-dasharray: none;
+}
+.plan-canvas.aiming .plan-lot.possible:hover .lot-outline {
+  fill: #12b38347;
+}
+.plan-canvas.aiming #map-action,
+.plan-canvas.aiming .legend-card {
+  display: none;
+}
+#aim-bar:not([hidden]) {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 4px;
+  padding: 5px;
+  border: 1px solid #a5c7b9;
+  align-items: center;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  border-radius: 9px;
+  background: #fff;
+  color: #295449;
+  font-size: 12px;
+  box-shadow: 0 4px 12px #13322b17;
+  cursor: default;
+  white-space: nowrap;
+}
+#aim-bar b {
+  margin: 0 5px;
+  color: #0a7958;
+}
+#aim-bar span,
+#aim-bar .aim-pick {
+  min-width: 0;
+  width: 119px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: center;
+}
+#aim-bar button {
+  flex: none;
+  min-height: 30px;
+  min-width: 30px;
+  border-radius: 5px;
+  color: #0c7959;
+  font-size: 12px;
+}
+#aim-bar .aim-pick {
+  background: #e9f5ef;
+  font-weight: 600;
+  padding-inline: 4px;
+  display: block;
+  flex-shrink: 1;
+}
+#aim-bar .aim-text {
+  padding: 0 9px;
+  background: #eaf5f1;
+}
+#aim-bar .aim-text:last-child {
+  background: #f2f4f4;
+  color: #465451;
+}
+#aim-bar button:hover {
+  background: #d7ebe3;
+}
+@container (max-width:820px) {
+  #aim-bar:not([hidden]) {
+    top: auto;
+    bottom: 10px;
+  }
+  .aiming .reset-label {
+    display: none;
+  }
+}
+@container (max-width:440px) {
+  #aim-bar b {
+    display: none;
+  }
+  #aim-bar .aim-text {
+    padding: 0 6px;
+  }
+}
+
+/* Moving a single cached terrain layer avoids repainting every building
+   each frame. Keep the full-board view cheap when it is at rest. */
+#city.enlarged,
+.plan-canvas.dragging #city,
+.plan-canvas.orbit #city {
+  will-change: transform;
+}
+.plan-lot.related .lot-outline {
+  fill: #12835213;
+  stroke: #157456;
+  stroke-width: 4;
+}
+.road-tile.related rect {
+  stroke: #147855;
+  stroke-width: 0.064;
+}
+.plan-lot.related:hover .lot-outline {
+  fill: #12835223;
+  stroke-width: 5;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .plan-canvas:not(.minimal) .plan-lot.related:not(:hover) .lot-outline {
+    animation: relate 0.3s ease-out;
+  }
+}
+@keyframes relate {
+  from {
+    fill: #1387612c;
+    stroke-width: 6;
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .plan-canvas:not(.minimal, .dragging) .tree:hover .crown {
+    animation: breathe 0.9s ease-in-out;
+    transform-origin: 0 -10px;
+  }
+  .plan-canvas:not(.minimal, .dragging) .pond:hover .pond-boat {
+    animation: drift 1.5s ease-in-out;
+  }
+}
+@keyframes breathe {
+  30% {
+    transform: rotate(-6deg);
+  }
+  68% {
+    transform: rotate(3deg);
+  }
+}
+@keyframes drift {
+  50% {
+    transform: translate(0.27px, 0.06px);
+  }
+}
+
+#aim-bar .aim-pick:has(small) {
+  line-height: 1.25;
+  min-height: 38px;
+  width: 152px;
+  padding: 3px 6px;
+}
+#aim-bar .aim-pick small {
+  display: block;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  font-weight: 400;
+  font-size: 11px;
+  color: #476a5d;
+  margin-top: 2px;
+}
+.aiming .route-step:hover circle {
+  stroke: #ffefb6;
+  stroke-width: 5;
 }

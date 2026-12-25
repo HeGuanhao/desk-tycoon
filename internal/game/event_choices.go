@@ -1,0 +1,95 @@
+package game
+
+import (
+	"errors"
+	"slices"
+	"strings"
+)
+
+// Players on the road participate, regardless of who owns the houses.
+// Use fixed catalog order to keep seeded games reproducible.
+func (g *Game) busyStreets() []int {
+	var ids []int
+	for j, s := range Streets {
+		for _, p := range g.Players {
+			if !p.Out && p.Pos >= s.Start && p.Pos < s.Start+s.Size {
+				ids = append(ids, j)
+				break
+			}
+		}
+	}
+	return ids
+}
+
+func (g *Game) streetDetain(s Street, status string) {
+	label := "集中体检"
+	if status == "jail" {
+		label = "专项稽查"
+	}
+	var names []string
+	for id, p := range g.Players {
+		if !p.Out && p.Pos >= s.Start && p.Pos < s.Start+s.Size && g.detainAt(id, status, s.Name+label) {
+			names = append(names, p.Name)
+		}
+	}
+	if len(names) == 0 {
+		g.bulletin("%s%s · 免处罚卡生效，全部放行", s.Name, label)
+		return
+	}
+	where := "住院"
+	if status == "jail" {
+		where = "入狱"
+	}
+	g.bulletin("%s%s · %s%s 3 天", s.Name, label, strings.Join(names, "、"), where)
+}
+
+func (g *Game) parkOptions(opponentsOnly bool) []int {
+	var ids []int
+	for i, b := range g.Plots {
+		if canonical(i) && Sites[i].Kind == "large" && b.Owner >= 0 && b.Level > 0 && b.Building != "park" && (!opponentsOnly || b.Owner != g.Current) {
+			ids = append(ids, i)
+		}
+	}
+	return ids
+}
+func (g *Game) convertPark(i int) {
+	b := &g.Plots[i]
+	b.Building = "park"
+	sides := parkNeighbors[i]
+	g.bulletin("公园改造 · %s 的%s变为 %d 级公园，%s和%s住宅租金提高 %d%%", g.Players[b.Owner].Name, Sites[i].Name, b.Level, sides[0], sides[1], ParkRate*b.Level)
+}
+
+func (g *Game) targetOptions() []int {
+	if g.Choice == "park" && g.Rules.Damage && g.Rules.StreetEvents {
+		return g.parkOptions(true)
+	}
+	if !(g.Choice == "jail" && g.Rules.Jail || g.Choice == "hospital" && g.Rules.Hospital) {
+		return nil
+	}
+	var ids []int
+	for id, p := range g.Players {
+		if !p.Out && id != g.Current {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+func (g *Game) resolveTarget(i int) error {
+	if !slices.Contains(g.targetOptions(), i) {
+		return errors.New("请选择有效的对手或大地")
+	}
+	if g.Choice == "park" {
+		g.convertPark(i)
+	} else {
+		if g.detainAt(i, g.Choice, g.Players[g.Current].Name+" 指定 "+g.Players[i].Name) {
+			label := "住院"
+			if g.Choice == "jail" {
+				label = "入狱"
+			}
+			g.bulletin("%s 指定 %s%s 3 天", g.Players[g.Current].Name, g.Players[i].Name, label)
+		} else {
+			g.bulletin("%s 使用免处罚卡，免去停留", g.Players[i].Name)
+		}
+	}
+	return nil
+}

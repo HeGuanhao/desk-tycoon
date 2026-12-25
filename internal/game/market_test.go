@@ -1,0 +1,310 @@
+package game
+
+import (
+	"encoding/json"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestRideCooldownIsShared(t *testing.T) {
+	for _, card := range []string{"bike", "car"} {
+		g := New([]string{"甲", "乙"}, 20, 18)
+		p := &g.Players[0]
+		p.Hand = []string{card, "bike", "car"}
+		// Isolate the ride from random gifts on the destination tile.
+		for i := range g.Plots {
+			g.Plots[i].Hazard = ""
+		}
+		check(t, g, Action{Type: "card", Card: card})
+		if p.RideReady != 2+RideRest[card] {
+			t.Fatal(p.RideReady)
+		}
+		g.Current = 0
+		hand := append([]string(nil), p.Hand...)
+		for g.Round = 2; g.Round < p.RideReady; g.Round++ {
+			p.Wait = 0
+			g.begin()
+			for _, k := range []string{"bike", "car"} {
+				if g.Apply(0, Action{Type: "card", Card: k}) == nil || !reflect.DeepEqual(p.Hand, hand) || g.Used {
+					t.Fatalf("card=%s attempted=%s ready=%d round=%d hand=%v used=%v", card, k, p.RideReady, g.Round, p.Hand, g.Used)
+				}
+			}
+		}
+		check(t, g, Action{Type: "card", Card: "bike"})
+	}
+}
+func TestStoreCurrencyAndRestore(t *testing.T) {
+	g := New([]string{"甲", "乙"}, 20, 12)
+	p := &g.Players[0]
+	p.Hand = nil
+	p.Cash = 0
+	check(t, g, Action{Type: "shop", Card: "bike"})
+	if p.Cash != 0 || p.Points != 2 || g.Used || !g.Shopped {
+		t.Fatal(p)
+	}
+	p.Points = 20
+	if g.Apply(0, Action{Type: "shop", Card: "car"}) == nil {
+		t.Fatal("second order")
+	}
+	p.Pos = 7
+	g.land(1)
+	if g.Phase != "shop" || g.Cost != 0 {
+		t.Fatal("no store")
+	}
+	raw, _ := json.Marshal(g.Checkpoint())
+	var cp Checkpoint
+	if json.Unmarshal(raw, &cp) != nil {
+		t.Fatal("invalid checkpoint")
+	}
+	restored, err := cp.Restore(1)
+	if err != nil || !restored.Shopped {
+		t.Fatal(err)
+	}
+	check(t, restored, Action{Type: "accept", Arg: 2})
+	if restored.Players[0].Cash != 0 || restored.Players[0].Points != 15 {
+		t.Fatal("discount")
+	}
+	g.Rules.Damage = false
+	g.Shopped = false
+	if g.Apply(0, Action{Type: "accept", Arg: len(g.Offered) - 1}) == nil {
+		t.Fatal("rule bypass")
+	}
+}
+func TestNoFreeOrOverBudgetItems(t *testing.T) {
+	g := NewWithRules([]string{"甲", "乙"}, 20, 1, Rules{})
+	for _, k := range allCards {
+		if PointPrices[k] <= StoreDiscount {
+			t.Fatal(k)
+		}
+	}
+	for _, k := range []string{"", "bad", "pit", "proof", "guard", "lower", "wreck", "car", "build"} {
+		before, _ := json.Marshal(g.Checkpoint())
+		if g.Apply(0, Action{Type: "shop", Card: k}) == nil {
+			t.Fatal(k)
+		}
+		after, _ := json.Marshal(g.Checkpoint())
+		if !reflect.DeepEqual(before, after) {
+			t.Fatal("rejected order mutated game")
+		}
+	}
+}
+func TestEventsEligibleAndVaried(t *testing.T) {
+	seen := map[string]bool{}
+	for i := int64(1); i < 650; i++ {
+		g := New([]string{"甲", "乙", "丙"}, 20, i)
+		g.Players[2].Out = true
+		for j, id := range []int{1, 9} {
+			g.Plots[id] = Plot{Owner: j, Level: 2, Building: []string{"house", "hotel"}[j]}
+			g.Players[j].Hand = nil
+		}
+		g.revalue()
+		g.event()
+		g.revalue()
+		seen[g.LastEvent] = true
+		if g.Advisory == "" || g.Players[2].Wait > 0 || g.Players[2].Points != StartPoints || g.Players[2].Cash != StartCash {
+			t.Fatal(g.LastEvent)
+		}
+		switch g.LastEvent {
+		case "swap":
+			if g.Plots[1].Owner != 1 || g.Plots[8].Owner != 0 || g.Plots[10].Owner != 0 {
+				t.Fatal("swap")
+			}
+		case "wind":
+			if g.Plots[1].Level+g.Plots[9].Level != 3 {
+				t.Fatal("wind")
+			}
+		case "fire":
+			if g.Plots[1].Level+g.Plots[9].Level != 2 {
+				t.Fatal("fire")
+			}
+		case "audit":
+			if g.Players[0].Wait+g.Players[1].Wait != 3 {
+				t.Fatal("audit")
+			}
+		}
+	}
+	for _, id := range []string{"swap", "wind", "fire", "audit", "found", "dividend", "points", "dues", "renovate"} {
+		if !seen[id] {
+			t.Fatal("missing", id)
+		}
+	}
+}
+func TestCostBasis(t *testing.T) {
+	p := Player{}
+	p.adjustShares(0, 10, 80)
+	p.adjustShares(0, 10, 100)
+	p.adjustShares(0, -10, 120)
+	if p.Basis[0] != 900 || p.Shares[0] != 10 {
+		t.Fatal(p)
+	}
+	p.adjustShares(0, -10, 40)
+	if p.Basis[0] != 0 {
+		t.Fatal(p)
+	}
+}
+
+func TestFirstSeatAndSave(t *testing.T) {
+	for _, draw := range []bool{false, true} {
+		for seats := 2; seats <= 4; seats++ {
+			rules := DefaultRules()
+			rules.DrawFirst = draw
+			names := []string{"一", "二", "三", "四"}
+			g := NewWithRules(names[:seats], 20, int64(seats), rules)
+			seen := map[int]bool{}
+			for round := 1; round <= 20; round++ {
+				first := g.First
+				expected := first
+				for g.Players[expected].Out {
+					expected = (expected + 1) % seats
+				}
+				if !draw && first != 0 || g.Round != round || expected != g.Current || (draw && g.Players[first].Out) {
+					t.Fatalf("seats=%d draw=%v round=%d first=%d current=%d", seats, draw, round, first, g.Current)
+				}
+				seen[first] = true
+				n := g.activeCount()
+				done := map[int]bool{}
+				for j := 0; j < n; j++ {
+					if g.Round != round || done[g.Current] || g.Players[g.Current].Out {
+						t.Fatal("empty or duplicate turn", round, g.Current)
+					}
+					done[g.Current] = true
+					// A bankrupt first player remains the period boundary until closing.
+					if j == 0 && round == 5 && seats > 2 {
+						g.Players[first].Out = true
+					}
+					if j == 1 && round == 7 {
+						data, err := json.Marshal(g.Checkpoint())
+						if err != nil {
+							t.Fatal(err)
+						}
+						var saved Checkpoint
+						if err := json.Unmarshal(data, &saved); err != nil {
+							t.Fatal(err)
+						}
+						restored, err := saved.Restore(77)
+						if err != nil || restored.First != first || restored.Current != g.Current {
+							t.Fatal("lost turn order", err)
+						}
+						g = restored
+					}
+					g.endTurn()
+				}
+			}
+			if g.Phase != "done" || draw && len(seen) < 2 {
+				t.Fatal(draw, seats, seen)
+			}
+		}
+	}
+}
+
+func TestDisabledEventFamilies(t *testing.T) {
+	g := NewWithRules([]string{"甲", "乙"}, 20, 82, Rules{})
+	for i := 0; i < 600; i++ {
+		last := g.LastEvent
+		g.Players[0].Cash = StartCash
+		g.event()
+		if last == g.LastEvent {
+			t.Fatal("immediate duplicate", last)
+		}
+		switch g.LastEvent {
+		case "ill", "pit", "jail", "audit", "free", "news", "downturn", "price", "overhaul", "fire", "wind", "wreck", "guard", "lower", "swap", "renovate":
+			t.Fatal("ineligible event", g.LastEvent)
+		}
+	}
+}
+
+func TestLegacyMarketMigration(t *testing.T) {
+	g := New([]string{"甲", "乙"}, 20, 10)
+	g.MarketVersion = 0
+	g.Players[0].Points = 0
+	g.Players[0].Shares[1] = 20
+	g.Phase = "shop"
+	g.Players[0].Pos = 7
+	g.Cost = 300
+	g.Offered = []string{"car", "plan"}
+	old := g.Checkpoint()
+	restored, err := old.Restore(87)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restored.Players[0].Points != StartPoints || restored.Players[0].Basis[1] != 20*g.Prices[1] || restored.Cost != 0 || restored.First != 0 {
+		t.Fatal("incorrect migration")
+	}
+	check(t, restored, Action{Type: "accept"})
+	if restored.Players[0].Points != StartPoints-itemPrice("car", true) || restored.Players[0].Cash != StartCash {
+		t.Fatal("stale cash price")
+	}
+}
+
+func TestMoveRetainsEventAndRoadblock(t *testing.T) {
+	g := New([]string{"甲", "乙"}, 20, 90)
+	var pos int
+	for i, s := range Sites {
+		if s.Kind == "event" {
+			pos = i
+			break
+		}
+	}
+	if pos == 0 {
+		t.Fatal("missing event tile")
+	}
+	g.Players[0].Pos = pos - 1
+	g.move(1, nil)
+	if g.Last.Outcome == "" {
+		t.Fatal("no event on move")
+	}
+	outcome := g.Last.Outcome
+	g.bulletin("另一条通知")
+	if g.Last.Outcome != outcome {
+		t.Fatal("period overwrote the event")
+	}
+	h := New([]string{"甲", "乙"}, 20, 90)
+	h.Plots[2] = Plot{Owner: 1, Level: 1, Building: "house", Meeting: true}
+	h.move(5, nil)
+	if !h.Last.Blocked || len(h.Last.Path) != 2 || h.Last.To != 2 {
+		t.Fatal(h.Last)
+	}
+}
+
+func TestShieldBlocksOnlyOneAttack(t *testing.T) {
+	g := New([]string{"甲", "乙"}, 20, 3)
+	g.Plots[1] = Plot{Owner: 1, Building: "house", Level: 4, Due: 2}
+	g.Players[1].Hand = []string{"guard"}
+	g.damage(1, true, "突发火灾")
+	if g.Plots[1].Due != 2 || g.Plots[1].Level != 4 || g.Players[1].has("guard") {
+		t.Fatal("shield also cancelled a future demolition")
+	}
+	g.Round = 2
+	g.closePeriod()
+	if g.Plots[1].Due != 0 || g.Plots[1].Level != 0 || g.Plots[1].Owner != 1 {
+		t.Fatal("demolition failed")
+	}
+}
+
+func TestArrivalSummaryIsScopedToOneMove(t *testing.T) {
+	for _, kind := range []string{"cash", "pit", "ticket", "bag", "detour"} {
+		g := New([]string{"甲", "乙"}, 20, 219)
+		g.Current = 1
+		g.Players[1].Hand = nil
+		g.Plots[1] = Plot{Owner: 0, Level: 1, Building: "house", Hazard: kind}
+		g.move(1, nil)
+		want := map[string]string{"cash": "+80000", "pit": "住院", "bag": "获得", "ticket": "彩票", "detour": "反向"}[kind]
+		summary := g.Last.Outcome
+		if !strings.Contains(summary, want) || strings.Contains(summary, "下期") || strings.Contains(summary, "收到 乙") {
+			t.Fatal(kind, summary)
+		}
+		if kind != "pit" && !strings.Contains(summary, "租金 -") {
+			t.Fatal("missing rent", summary)
+		}
+		if g.Round != 2 {
+			t.Fatalf("unexpected round after %s: %d", kind, g.Round)
+		}
+	}
+	g := New([]string{"甲", "乙"}, 20, 219)
+	g.Plots[1] = Plot{Owner: -1, Hazard: "cash"}
+	g.move(1, nil)
+	if g.Phase != "buy" || g.Current != 0 || !strings.Contains(g.Last.Outcome, "+80000") {
+		t.Fatal("did not keep purchase pending", g.Last, g.Phase)
+	}
+}

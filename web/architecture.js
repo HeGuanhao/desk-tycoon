@@ -1,7 +1,22 @@
 // Architectural details are built in unit-cell coordinates. All models use a
 // common ground plane, with their height and silhouette specific to each tier.
 import { team } from './people.js'
-import { xy, pt, round, poly, top, front, side, line, oval, box, shade, tree, bench } from './town.js'
+import {
+  material,
+  xy,
+  pt,
+  round,
+  poly,
+  top,
+  front,
+  side,
+  line,
+  oval,
+  box,
+  shade,
+  tree,
+  bench,
+} from './town.js'
 
 export const tiers = {
   住宅: ['独栋平房', '露台小楼', '阳台公寓', '退台写字楼', '塔冠大厦'],
@@ -20,7 +35,7 @@ const glass = '#6998aa',
 function pane(x, y, w, h, z, c = glass) {
   return (
     front(x, y, w, h, z, dark) +
-    front(x + 0.012, y, w - 0.024, h - 1.5, z + 0.4, c) +
+    front(x + 0.012, y, w - 0.024, h - 1.5, z + 0.4, material(c, 'glass')) +
     front(x + 0.016, y, w - 0.032, 1.4, z + h - 2.3, shade(c, 0.35))
   )
 }
@@ -92,7 +107,7 @@ function pitched(x, y, w, d, z, h, c) {
       [m, b, z + h],
       [x, b, z],
     ],
-    shade(c, 0.21),
+    material(shade(c, 0.21), 'tile'),
   )
   out += poly(
     [
@@ -101,7 +116,7 @@ function pitched(x, y, w, d, z, h, c) {
       [a, b, z],
       [m, b, z + h],
     ],
-    shade(c, -0.04),
+    material(shade(c, -0.04), 'tile'),
   )
   for (let i = 1; i < 6; i++) {
     const t = i / 6
@@ -122,6 +137,8 @@ function pitched(x, y, w, d, z, h, c) {
       0.62,
     )
   }
+  out += side(a, y, d, 2.4, z - 2.25, shade(c, -0.31))
+  out += front(x + 0.021, b - 0.018, w - 0.042, 2.4, z - 2.3, '#4d575a35')
   out += line(
     [
       [x, b, z],
@@ -307,8 +324,8 @@ function fountain(x, y, s) {
     <ellipse rx="36" ry="22" cy="-5" fill="#6bb5c8"/><ellipse rx="34" ry="20" cy="-3" fill="#93d0d9"/>
     <ellipse cy="-6" rx="27" ry="14" fill="none" stroke="#c4ede6" stroke-width="2"/>
     <path d="M-6-5L-4-21H4L6-5" fill="#e7dfca"/><ellipse cy="-23" rx="15" ry="8" fill="#fffff2"/>
-    <ellipse cy="-24" rx="12" ry="5" fill="#8fd3df"/><path d="M-23-11Q-7-50 0-25 8-50 22-11M0-25V-47" fill="none" stroke="#fcffff" stroke-width="3.4" stroke-linecap="round"/>
-    <circle r="4" cx="-1" cy="-51" fill="#b5e3ec"/><circle r="2.1" cx="5" cy="-43" fill="white"/>
+    <ellipse cy="-24" rx="12" ry="5" fill="#8fd3df"/><g class="water-jet"><path d="M-23-11Q-7-50 0-25 8-50 22-11M0-25V-47" fill="none" stroke="#fcffff" stroke-width="3.4" stroke-linecap="round"/>
+    <circle r="4" cx="-1" cy="-51" fill="#b5e3ec"/><circle r="2.1" cx="5" cy="-43" fill="white"/></g>
   </g>`
 }
 function gazebo(x, y, c) {
@@ -392,8 +409,7 @@ function gas(c, n) {
     h = n === 1 ? 34 : 42
   out += top(-0.74, 0.373, 1.48, 0.043, 2, '#f7f7ed')
   if (n === 1) {
-    out +=
-      tree(-0.5, -0.367, 0.814, 0) + tree(0.451, -0.461, 0.659, 1) + shrub(-0.29, -0.66, 0.584, 0.083, 2)
+    out += tree(-0.5, -0.367, 0.814, 0) + tree(0.451, -0.461, 0.659, 1) + shrub(-0.29, -0.66, 0.584, 0.083, 2)
   } else {
     out += box(-0.666, -0.713, 1.266, 0.36, 23, cream, 2) + row(-0.6, -0.352, 1.18, 6, 16, 6, '#81a5ab')
     out += trim(-0.666, -0.713, 1.266, 0.36, 25, c)
@@ -445,15 +461,7 @@ function vacant(big) {
   const d = big ? 0.63 : 0.317
   const [a, b] = xy(0, 0, 4)
   return (
-    top(
-      -d,
-      -d,
-      d * 2,
-      d * 2,
-      3,
-      '#ffffff66',
-      'stroke="#90aba0" stroke-width="1.8" stroke-dasharray="6 4"',
-    ) +
+    top(-d, -d, d * 2, d * 2, 3, '#ffffff66', 'stroke="#90aba0" stroke-width="1.8" stroke-dasharray="6 4"') +
     `<path d="M${a - 9} ${b}h18m-9-9v18" fill="none" stroke="#9ab2a7" stroke-width="2.6" stroke-linecap="round"/>`
   )
 }
@@ -465,7 +473,7 @@ export function parcel(type, level, ink, big = type !== '住宅') {
   const color = level || ink !== '#93a59a' ? shade(ink, 0.745) : '#edf2e9'
   let out =
     top(-d + 0.05, -d + 0.06, size, size, -4, '#526c6922') +
-    box(-d, -d, size, size, 6, shade(ink, 0.18), -5, color)
+    box(-d, -d, size, size, big ? 11 : 8, shade(ink, 0.22), big ? -10 : -7, color)
   out += top(
     -d + 0.012,
     -d + 0.012,
@@ -473,9 +481,27 @@ export function parcel(type, level, ink, big = type !== '住宅') {
     size - 0.024,
     1,
     color,
-    `stroke="${level ? shade(ink, 0.07) : '#b9cbc2'}" stroke-width="${w}" stroke-linejoin="round"`,
+    `class="lot-outline" stroke="${level ? shade(ink, 0.07) : '#b9cbc2'}" stroke-width="${w}" stroke-linejoin="round"`,
   )
-  out += level ? structure(type, level, ink) : vacant(big)
+  if (level) {
+    // Cast the silhouette away from the key light, in ground coordinates.
+    const width = big ? 0.66 : 0.35
+    const reach = (type === '公园' ? 0.045 : big ? 0.13 : 0.065) + level * 0.042
+    const shadow = (r, c) =>
+      poly(
+        [
+          [-width, -width, 1.1],
+          [width, -width, 1.1],
+          [width + r, -width + r * 0.5, 1.1],
+          [width + r, width + r * 0.5, 1.1],
+          [-width + r, width + r * 0.5, 1.1],
+          [-width, width, 1.1],
+        ],
+        c,
+      )
+    out += shadow(reach, '#3b536e1f') + shadow(reach * 0.58, '#354c6726')
+    out += `<g class="structure">${structure(type, level, ink)}</g>`
+  } else out += vacant(big)
   if (!big && level) {
     const [u, v] = xy(0.367, 0.367, 1)
     out += `<g class="level-mark" transform="translate(${u} ${v})"><rect x="-9" y="-10" height="19" width="18" rx="4" fill="${ink}" stroke="#fff" stroke-width="1.45"/>
@@ -488,11 +514,12 @@ export function lot(p) {
   const { x, y, owner, id, street, name, level, type, big } = p,
     ink = team[owner]?.ink || '#93a59a'
   const [u, v] = xy(x, y),
+    [ox, oy] = xy(0, 0),
     d = big ? 0.8475 : 0.489
   const label = level ? (tiers[type]?.[level - 1] || type) + ' ' + level + ' 级' : '空地 · 可重建'
   const detail = owner < 0 ? '待开发' : p.holder + ' · ' + label
   return `<g class="plan-lot" data-plot="${id}"><title>${name} · ${big ? '大地 3 格' : '小地 1 格'} · ${detail}</title>
-    <g transform="translate(${round(u - 379)} ${round(v - 33)})">${parcel(type, level, ink, big)}</g>
+    <g transform="translate(${round(u - ox)} ${round(v - oy)})">${parcel(type, level, ink, big)}</g>
     <polygon class="boundary" points="${[
       [x - d, y - d],
       [x + d, y - d],

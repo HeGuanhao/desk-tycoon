@@ -27,10 +27,10 @@ export const kindName = {
 }
 export const buildingName = { house: '住宅', hotel: '宾馆', park: '公园', gas: '加油站' }
 export const roadNotes = {
-  cash: '获得 800 奖金',
-  bag: '随机获得一件工具',
-  pit: '施工意外，住院两期',
-  audit: '遇到稽查，入狱两期',
+  cash: '获得 8 万奖金',
+  bag: '随机获得一件道具',
+  pit: '踩到地雷，住院 3 天',
+  audit: '遇到稽查，入狱 3 天',
   ticket: '随机获得一注彩票',
   detour: '接下来两次移动反向，再次踩中恢复正常',
 }
@@ -83,12 +83,13 @@ export const S = {
   linkStatus: 'ready',
   room: null,
   demo: null,
+  exampleGame: null,
   tab: 'ledger',
   side: true,
   mobileSide: false,
   name: get('name') || randomName(),
   limit: 4,
-  rounds: 40,
+  rounds: 45,
   mode: 'new',
   code: '',
   comment: '',
@@ -103,6 +104,8 @@ export const S = {
   rules: null,
   setup: null,
   originSites: [],
+  aim: null,
+  aimIndex: -1,
   modeTravel: 'walk',
   mapZoom: 100,
   sheetZoom: 100,
@@ -116,6 +119,8 @@ export const S = {
   dialog: null,
   actionBusy: false,
   movement: get('movement', '1') !== '0',
+  followPiece: get('followPiece', '1') !== '0',
+  motionSpeed: Number(get('motionSpeed', '1')),
   report: false,
   pending: false,
 }
@@ -169,29 +174,54 @@ export const posName = (i) => (i >= 125 ? '监狱回程' : i >= 120 ? '医院回
 export const posCode = (i) => (i >= 120 ? '支路' : String(i + 1).padStart(3, '0'))
 export function locationName(p) {
   return p.wait
-    ? p.status === 'jail'
-      ? '园区监狱'
-      : '中心医院'
-    : p.returnLeft
-      ? posName(p.pos) + ' · 剩 ' + p.returnLeft + ' 格'
-      : posName(p.pos)
+    ? (p.status === 'jail' ? '园区监狱' : '中心医院') + ' · 剩 ' + p.wait + ' 天'
+    : p.stay
+      ? posName(p.pos) + ' · 住店剩 ' + p.stay.left + ' 天'
+      : p.returnLeft
+        ? posName(p.pos) + ' · 剩 ' + p.returnLeft + ' 格'
+        : posName(p.pos)
 }
 export const isSmallScreen = () => matchMedia('(max-width:930px)').matches
 export const host = () => S.room?.you === S.room?.host
 export const settingsLabels = [
-  ['hospital', '医院', '施工和意外可能让人住院'],
-  ['jail', '监狱', '稽查或违规事件可能导致入狱'],
-  ['stocks', '股票市场', '开放四支股票及交易'],
-  ['lottery', '彩票', '每四期开奖，关闭时改为补给点'],
+  ['hospital', '医院', '急诊格、地雷和事件可住院 3 天'],
+  ['jail', '监狱', '稽查岗和事件可入狱 3 天'],
+  ['stocks', '股票市场', '每期涨跌限 3%，总仓位限 15%'],
+  ['lottery', '彩票', '到站购买，每 15 期开奖，关闭时改为补给点'],
   ['damage', '建筑攻防', '允许拆楼、降层、申诉与加固'],
-  ['streetEvents', '街区事件', '临时涨价，开启攻防时也会集体降层'],
+  ['streetEvents', '街区事件', '临时涨价，开启攻防时也会集体降级'],
+  ['drawFirst', '每期抽先手', '从第 2 期起随机抽一人先走，仍按座次各行动一次'],
 ]
 export function setRules(r) {
   S.rules = { ...r }
+  // Previewing the lobby with one of the optional markets switched off
+  // must remove its sample holdings as well as its buttons and markers.
+  if (!S.room?.game && S.exampleGame) {
+    const base = S.exampleGame
+    const players = base.players.map((p) => ({
+      ...p,
+      shares: r.stocks ? p.shares : p.shares.map(() => 0),
+      tickets: r.lottery ? p.tickets : [],
+      worth: r.stocks ? p.worth : p.cash + p.realty,
+    }))
+    S.demo = {
+      ...base,
+      players,
+      rounds: S.room?.rounds || S.rounds,
+      ranking: base.ranking.slice().sort((a, b) => players[b].worth - players[a].worth),
+    }
+  }
   S.cat.sites = S.originSites.map((s) =>
-    !r.lottery && s.kind === 'lottery'
-      ? { ...s, name: '后勤补给', kind: 'supply', note: '三件工具中免费领取一件' }
-      : s,
+    (s.kind === 'hospital' && !r.hospital) || (s.kind === 'jail' && !r.jail)
+      ? {
+          ...s,
+          kind: 'road',
+          name: '园区支路 ' + String(s.anchor + 1).padStart(3, '0'),
+          note: '普通路面，停留无需付费',
+        }
+      : !r.lottery && s.kind === 'lottery'
+        ? { ...s, name: '后勤补给', kind: 'supply', note: '三件道具中免费领取一件' }
+        : s,
   )
   if (!r.stocks && S.tab === 'stocks') S.tab = 'ledger'
 }

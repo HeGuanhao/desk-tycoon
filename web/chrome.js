@@ -1,8 +1,8 @@
+import { estateRate } from './visits.js'
 import {
   S,
   $,
   esc,
-  num,
   game,
   icon,
   ib,
@@ -65,7 +65,7 @@ export function formula() {
     S.tab === 'map' && !s
       ? posName(i)
       : S.tab === 'map'
-        ? `${posCode(i)}  ·  ${s.name}　 ${at(s, b)}${b.owner >= 0 ? '　 持有人  ' + game().players[b.owner].name : ''}${b.bonus ? '　 同街加租 +' + b.bonus + '%' : ''}${b.rent ? '　 租金  ¥' + num(b.rent) : ''}`
+        ? `${posCode(i)}  ·  ${s.name}　 ${at(s, b)}${b.owner >= 0 ? '　 持有人  ' + game().players[b.owner].name : ''}${b.bonus ? '　 同街加租 +' + b.bonus + '%' : ''}${b.parkBonus ? '　 公园加租 +' + b.parkBonus + '%' : ''}${s.price && (s.kind !== 'large' || b.owner >= 0) ? '　 ' + estateRate(b) : ''}`
         : document.querySelector('.selected[data-cell]')?.dataset.raw || ''
   $('#formula').innerHTML =
     `<button class="address" data-a="goto">${S.tab === 'map' ? 'B' + (i + 4) : esc(S.selected)}${icon('down', 12)}</button><span class="fx">ƒx</span><span class="value">${esc(v)}</span>`
@@ -74,7 +74,7 @@ export function status() {
   const r = S.room
   $('#status').innerHTML =
     `<div class="ready">${icon('check', 14)}${S.report ? '就绪' : indicator() || '就绪'}</div><span class="sep"></span><span>${S.report ? '本地工作表' : r ? `协作编号　${r.code}` : '示例数据 · 尚未开始'}</span>
-    <span id="wait-status"></span><span class="status-detail">${S.report ? '' : S.tab === 'map' ? '滚轮缩放　·　拖动平移　·　按 0 复位' : S.tab === 'ledger' ? '双击地块查看详情' : ''}</span>
-    <div class="zoom-controls">${ib('out', 'minus', '缩小', 14)}<input type="range" min="${S.tab === 'map' ? 55 : 70}" max="${S.tab === 'map' ? (innerWidth <= 930 ? 500 : 300) : 150}" step="5" value="${S.zoom}" aria-label="缩放">
+    <span id="wait-status"></span><span class="status-detail">${S.report ? '' : S.tab === 'map' ? '滚轮缩放 · 左键平移 · 右键旋转 · 0 复位' : S.tab === 'ledger' ? '双击地块查看详情' : ''}</span>
+    <div class="zoom-controls">${ib('out', 'minus', '缩小', 14)}<input type="range" min="${S.tab === 'map' ? 55 : 70}" max="${S.tab === 'map' ? (innerWidth <= 930 ? 1800 : 1400) : 150}" step="5" value="${S.zoom}" aria-label="缩放">
     ${ib('in', 'plus', '放大', 14)}<span class="scale">${S.zoom}%</span></div>`
 }

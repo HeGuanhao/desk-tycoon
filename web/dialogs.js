@@ -1,3 +1,4 @@
+import { holdings, properties, numbers, moneyItems, allocation } from './holdings.js'
 import {
   S,
   $,
@@ -24,9 +25,19 @@ import {
 } from './ui.js'
 import { portrait } from './people.js'
 import { miniature, displayLevel } from './symbols.js'
-import { numbers } from './panel.js'
-import { nextStop } from './plan-data.js'
-import { catalogue } from './catalogue.js'
+import {
+  storeWindow,
+  stockWindow,
+  lotteryWindow,
+  rideTip,
+  rideForecast,
+  itemSymbol,
+  itemSummary,
+  drawReceipt,
+} from './commerce.js'
+import { pathChoices, landChoices, aimChoices, stopText } from './targeting.js'
+import { mountCatalogue, releaseCatalogue } from './catalogue.js'
+import { visitWindow, eventWindow, estateRate, neighbors } from './visits.js'
 import { streetIcon } from './avenues.js'
 import { invitationBlock } from './invite.js'
 
@@ -55,7 +66,7 @@ const rules = () => {
           .filter((n) => n >= r.members.length)
           .map((v) => `<option value="${v}" ${v === r.limit ? 'selected' : ''}>${v} 人</option>`)
           .join('')}</select></label>
-    <label>经营周期<select id="new-rounds">${[20, 40, 60].map((v) => `<option value="${v}" ${v === r.rounds ? 'selected' : ''}>${v} 期</option>`).join('')}</select></label></div>`
+    <label>经营周期<select id="new-rounds">${[20, 30, 40, 45, 60].map((v) => `<option value="${v}" ${v === r.rounds ? 'selected' : ''}>${v} 期</option>`).join('')}</select></label></div>`
       : ''
   return [
     '房间设置',
@@ -80,7 +91,24 @@ function pref() {
         S.autoHide,
         true,
       ) +
-      switches('motion', '显示移动过程', '在地图上逐格走动，关闭后直接更新位置。', S.movement, true) +
+      title('地图与移动') +
+      switches('motion', '显示移动过程', '关闭后直接显示落点，系统减少动态效果设置优先。', S.movement, true) +
+      `<div class="kv"><span>移动速度</span><select aria-label="移动速度" id="motion-speed">${[
+        [0.75, '舒缓 · 0.75 倍'],
+        [1, '标准 · 1 倍'],
+        [1.5, '快速 · 1.5 倍'],
+      ]
+        .map(
+          ([v, label]) => `<option value="${v}" ${v === S.motionSpeed ? 'selected' : ''}>${label}</option>`,
+        )
+        .join('')}</select></div>` +
+      switches(
+        'follow-piece',
+        '放大后跟随我',
+        '轮到自己时定位角色，拖动或缩放即可中断跟随。',
+        S.followPiece,
+        true,
+      ) +
       note(
         '任意界面按 Esc 也可立即隐藏。报表模式下没有游戏提醒，回合会保留。按设置的快捷键，或双击表格图标恢复。',
       ) +
@@ -105,8 +133,7 @@ function roomMenu() {
   if (r.game && r.game.phase !== 'done') {
     if (!me().out)
       controls += action('auto:' + (p.auto ? 0 : 1), p.auto ? '收回托管' : '交给人机托管', 'cycle')
-    if (host())
-      controls += action('pause', r.paused ? '继续经营' : '暂停全房间', r.paused ? 'play' : 'pause')
+    if (host()) controls += action('pause', r.paused ? '继续经营' : '暂停全房间', r.paused ? 'play' : 'pause')
   }
   const saveInfo =
     r.game && r.game.phase !== 'done'
@@ -149,15 +176,25 @@ function person(i) {
     p = g.players[i],
     r = S.room
   if (!p) return ['暂无记录', '']
+  const totals = holdings(g, i, S.cat.sites)
   const list = g.plots.flatMap((b, j) => (b.owner === i && S.cat.sites[j].anchor === j ? [j] : []))
   return [
     esc(p.name) + ' · 资产',
-    `<div class="detail-hero">${portrait(i, 52)}<div><h3>${esc(locationName(p))}</h3><p>${p.out ? '已破产' : p.detour ? '反向行进 · 剩 ' + p.detour + ' 次' : '正向行进'} · 持有 ${p.cards || 0} 件工具</p></div></div>` +
-      row('可用资金', netFee(p.cash)) +
-      row('地产估值', netFee(p.realty)) +
-      (S.rules.stocks ? row('证券市值', netFee(p.worth - p.realty - p.cash)) : '') +
-      row('累计收租及油费', netFee(p.rentEarned)) +
-      row('净资产', netFee(p.worth)) +
+    `<div class="detail-hero">${portrait(i, 52)}<div><h3>${esc(locationName(p))}</h3><p>${p.out ? '已破产' : p.detour ? '反向行进 · 剩 ' + p.detour + ' 次' : '正向行进'} · 持有 ${p.cards || 0} 件道具</p></div></div>` +
+      row('现金', netFee(totals.cash)) +
+      row('房产估值', netFee(totals.realty)) +
+      row('股票市值', netFee(totals.stocks)) +
+      row('房产分布', properties(totals)) +
+      row('道具及点数', totals.items + ' 件　' + totals.points + ' 点') +
+      (S.rules.lottery
+        ? row(
+            '未开奖彩票 <small>· ' + totals.tickets.length + ' 注</small>',
+            '<div class="owned-balls">' + numbers(totals.tickets) + '</div>',
+          )
+        : '') +
+      (p.rideReady > g.round ? row('载具停用', '第 ' + p.rideReady + ' 期可用') : '') +
+      row('累计租金、房费和油费', netFee(p.rentEarned)) +
+      row('总资产', netFee(p.worth)) +
       (r?.game?.current === i && g.phase !== 'done' && !r.paused && !r.members[i].auto && !r.members[i].bot
         ? row('已等待', `<span class="elapsed">${waitLabel()}</span>`)
         : '') +
@@ -183,9 +220,7 @@ function property(i) {
     const title = (medical ? '中心医院' : '园区监狱') + (remaining < 5 ? ' · 回程支路' : '')
     return [
       title,
-      note(
-        '停留两期，期间不能收租。可以在自己的回合支付 ' + (medical ? '600 提前出院。' : '800 提前出狱。'),
-      ) +
+      note('暂停 3 天，期间不能收租。再次中招最多补至 3 天，系统自动跳过不能行动的回合。') +
         row('并入主路', medical ? '第 026 格' : '第 105 格') +
         row('从此处还需', remaining + ' 步') +
         note('先走四格单向支路，第五步并入主路。若本次还有步数，继续沿主路前进。') +
@@ -207,7 +242,12 @@ function property(i) {
     body +=
       row('持有人', owner) +
       row('购地价', netFee(b.asking) + (b.asking > s.price ? ' · 上浮 30%' : '')) +
-      row(b.owner < 0 ? '参考租金' : '停留租金', netFee(b.rent))
+      (s.kind === 'large' && b.owner < 0
+        ? row('参考房费', netFee(S.cat.hotelRates[1]) + ' / 天')
+        : row(b.owner < 0 ? '参考租金' : '落脚费用', estateRate(b)))
+    if (b.parkBonus) body += row('公园加租', '+' + b.parkBonus + '%')
+    if (s.kind === 'large' && (b.owner < 0 || b.building === 'park'))
+      body += row('公园影响街区', neighbors(a))
     if (b.owner >= 0) body += row('地产估值', netFee(b.value))
     if (s.street)
       body += row(
@@ -218,9 +258,20 @@ function property(i) {
       body += note(S.cat.buildings.find((v) => v.id === b.building)?.effect || '')
     body += note(s.note)
     if (s.kind === 'large' && b.owner < 0)
-      body += S.cat.buildings.map((k) => row(k.name, k.effect)).join('')
+      body += S.cat.buildings
+        .map((k) =>
+          row(
+            k.name,
+            (k.id === 'gas'
+              ? netFee(S.cat.fuelRates[1]) + ' / 点 · '
+              : k.id === 'hotel'
+                ? netFee(S.cat.hotelRates[1]) + ' / 天 · '
+                : '') + k.effect,
+          ),
+        )
+        .join('')
     if (b.due)
-      body += `<div class="callout warn">拆除令将在第 ${b.due} 期末生效。持有加固券可自动抵挡，或花费 ${netFee(s.price / 2)} 和一次主动工具机会申诉。</div>`
+      body += `<div class="callout warn">拆楼卡将在第 ${b.due} 期末生效。持有防拆盾可自动抵挡，或花费 ${netFee(s.price / 2)} 和一次主动道具机会申诉。</div>`
     if (isOwner) {
       if (b.due)
         body += end(
@@ -244,7 +295,8 @@ function property(i) {
   }
   if (!s.price || b.hazard || b.meeting) body += `<div class="callout">${instructions(i)}</div>`
   body += end(
-    btn('locatePos:' + i, '地图定位', true, 'outline') + btn('gallery', '建筑图鉴', true, 'outline'),
+    btn('locatePos:' + i, '地图定位', true, 'outline') +
+      btn(s.price ? 'gallery:' + a : 'gallery', s.price ? '查看模型与租金' : '建筑图鉴', true, 'outline'),
   )
   return [posCode(i) + ' · ' + s.name, body]
 }
@@ -256,7 +308,9 @@ function buildings() {
   )
   return [
     '项目建设',
-    note('每次掷骰前可远程升级一处，费用为基础地价的 50%。停在自己的地块还可以半价建设。') +
+    note(
+      '开局有 6 道具点，每期获得 1 点，正向经过财务中心再得 2 点。随身商店每期掷骰前可买一件，到店可再买一件并减 2 点。每次掷骰前可远程升级一处，费用为基础地价的 50%。停在自己的地块还可以半价建设。',
+    ) +
       (list.length
         ? list
             .map((i) => {
@@ -276,84 +330,105 @@ function buildings() {
   ]
 }
 function hand() {
-  const r = S.room,
-    g = game()
+  const ids = S.room.hand || [],
+    g = game(),
+    p = me()
+  const intro =
+    g.used && mine()
+      ? '本期已使用主动道具，自动道具仍可触发。'
+      : '掷骰前可用一件主动道具。自动生效的卡无需操作。'
+  const body = [...new Set(ids)]
+    .map((id) => {
+      const amount = ids.filter((k) => k === id).length
+      const item = S.cat.tools[id]
+      const rest = S.cat.rideRest[id] && rideTip(p, g.round)
+      const passive = item.target === 'passive'
+      const unavailable = !passive && !rest && rollable() && !g.used && item.target && !aimChoices(id).length
+      const status = passive
+        ? '自动生效'
+        : rest
+          ? '第 ' + p.rideReady + ' 期可用'
+          : !rollable()
+            ? '等待回合'
+            : g.used
+              ? '下期可用'
+              : id === 'wreck' && g.round === g.rounds
+                ? '已到末期'
+                : unavailable
+                  ? id === 'take' && landChoices(id).length
+                    ? '现金不足'
+                    : '暂无目标'
+                  : '可使用'
+      const badge = passive ? 'passive' : status === '可使用' ? 'ready' : ''
+      return button(
+        'tool:' + id,
+        itemSymbol(id) +
+          `<span><b>${item.name}${amount > 1 ? '<em>×' + amount + '</em>' : ''}</b>
+       <small>${itemSummary(id)}</small></span>
+       <strong class="${badge}">${status}</strong>${icon('right', 14)}`,
+        'item-line',
+      )
+    })
+    .join('')
   return [
-    '随身工具 · ' + (r.hand?.length || 0) + ' / ' + S.cat.handLimit,
-    note('每期掷骰前可使用一件主动工具。选择自行车或汽车并掷骰也会消耗这次机会。') +
-      ((r.hand || [])
-        .map((id, i) =>
-          button(
-            'tool:' + id,
-            `<span><b>${S.cat.tools[id].name}</b><small>${S.cat.tools[id].help}</small></span>${icon('right', 14)}`,
-            'item-line',
-          ),
-        )
-        .join('') || note('暂无工具。路面礼盒、商店和发薪点均可补充。')) +
-      (g.used ? note('本期已经用过主动工具。') : '') +
-      end(btn('roadInfo', '查看路面标记', true, 'outline')),
+    '道具背包 · ' + ids.length + ' / ' + S.cat.handLimit,
+    note(intro) +
+      '<div class="bag-list">' +
+      (body || note('暂无道具。路面礼盒、商店和发薪点均可补充。')) +
+      '</div>' +
+      end(btn('roadInfo', '路面图例', true, 'outline') + btn('store', '逛商店 · ' + p.points + ' 点')),
   ]
-}
-function eligible(type, i, b) {
-  const r = S.room,
-    s = S.cat.sites[i]
-  if (i !== s.anchor || b.owner < 0) return false
-  if (b.owner === r.you) {
-    if (type === 'own') return b.level && !b.meeting && !b.hazard
-    if (type === 'upgrade') return b.level < (s.kind === 'small' ? 5 : 3)
-    return false
-  }
-  if (type === 'other') return b.level === 1 && !b.due
-  if (type === 'empty') return s.kind === 'small' && !b.meeting && !b.hazard
-  if (type === 'occupied') return b.level > 0
-  if (type === 'demolish') return b.level > 0 && !b.due
-  return false
 }
 function tool(id) {
   const g = game(),
     t = S.cat.tools[id],
     p = me(),
-    can = rollable() && !g.used
+    cooldown = S.cat.rideRest[id] && rideTip(p, g.round),
+    can = rollable() && !g.used && !cooldown
   let body = `<div class="callout">${t.help}</div>`
+  if (cooldown) body += note(cooldown)
+  if (can && S.cat.rideRest[id]) body += note(rideForecast(id, g))
+  if (can && aimChoices(id).length)
+    body += button(
+      'aim:' + id,
+      icon('map', 16) + (id === 'plan' ? '在地图上选落点' : '在地图上选地块'),
+      'aim-launch outline',
+    )
   if (t.target === 'steps') {
-    let pos = p.pos
-    for (let d = 1; d <= 6; d++) {
-      pos = nextStop(pos, p.detour ? -1 : 1)
-      const b = g.plots[pos]
+    for (const { pos, arg } of pathChoices(p, S.room.you, g.plots)) {
       body += action(
-        'use:' + id + ':' + d,
-        d + ' 格　' + posName(pos) + (b?.owner >= 0 ? ' · 租金 ' + netFee(b.rent) : ''),
+        'use:' + id + ':' + arg,
+        `${arg} 格　${posName(pos)}<small>${esc(stopText(pos))}</small>`,
         'arrow',
         !can,
       )
-      if (b?.meeting && b.owner !== S.room.you) break
     }
   } else if (!t.target) body += end(btn('use:' + id + ':0', '使用并立即移动', can))
   else if (t.target !== 'passive') {
-    const targets = g.plots.flatMap((b, i) => (eligible(t.target, i, b) ? [i] : []))
+    const targets = landChoices(id)
     body += title('选择目标')
     if (id === 'wreck' && g.round === g.rounds) body += note('最后一期无法再发起拆除。')
     else
       body +=
         targets
-          .map((i) => {
-            const b = g.plots[i],
-              cost = id === 'take' ? S.cat.sites[i].price * 1.5 : 0
+          .map(({ pos: i, cost, disabled }) => {
+            const b = g.plots[i]
             return action(
               'target:' + id + ':' + i,
               `${posName(i)} · ${esc(g.players[b.owner].name)}<small>${displayLevel(b)} · ${b.level} 级 ${cost ? ' · ' + netFee(cost) : ''}</small>`,
               'right',
-              !can || cost > p.cash,
+              !can || disabled,
             )
           })
           .join('') || note('目前没有符合条件的地块。')
   }
-  if (!can && t.target !== 'passive') body += note('请在自己的掷骰阶段、尚未使用主动工具时操作。')
+  if (!can && !cooldown && t.target !== 'passive')
+    body += note('请在自己的掷骰阶段、尚未使用主动道具时操作。')
   return [
     t.name,
     body +
       end(
-        btn('hand', '返回工具栏', true, 'outline') +
+        btn('hand', '返回背包', true, 'outline') +
           btn('discardCheck:' + id, '丢弃', rollable(), 'outline danger'),
       ),
   ]
@@ -379,59 +454,22 @@ function target(id, i) {
   ]
 }
 
-function lottery() {
-  const g = game(),
-    p = me(),
-    next = Math.min(g.rounds, Math.ceil(g.round / 4) * 4)
-  return [
-    '彩票登记',
-    row('当前奖池', netFee(g.pot)) +
-      row('开奖时间', '第 ' + next + ' 期末') +
-      row('上期号码', g.lastDraw ? pad(g.lastDraw) : '尚未开奖') +
-      row('我的号码', p?.tickets?.map(pad).join('、') || '暂无') +
-      note(
-        '每注 200，每期最多主动购买一注。停在彩票站额外免费选一注。命中者按注平分奖池，无人命中则累积。',
-      ) +
-      (rollable() && !g.boughtTicket && p.cash >= 200
-        ? title('点选号码购买一注') + numbers('buyTicket')
-        : note(g.boughtTicket && mine() ? '本期已购买。' : '请在自己掷骰前购买，并预留 200 现金。')),
-  ]
-}
-function trade(i) {
-  const g = game(),
-    p = me(),
-    price = g.prices[i],
-    held = p?.shares[i] || 0
-  const can = rollable() && !g.traded
-  return [
-    '证券委托 · ' + S.cat.stocks[i],
-    row('当前价格', netFee(price)) +
-      row('可用资金', netFee(p?.cash || 0)) +
-      row('持有股数', held + ' 股') +
-      note('本期只能下一笔委托，成交后按当期股价计入资产。') +
-      [10, 20, 30, 40, 50]
-        .map(
-          (n) => `<div class="order-line"><span>${n} 股 · ${netFee(price * n)}</span>
-      ${btn('order:' + i + ':' + n, '买入', can && price * n <= p.cash)}
-      ${btn('order:' + i + ':-' + n, '卖出', can && held >= n, 'outline')}</div>`,
-        )
-        .join('') +
-      (!can ? note(g.traded && mine() ? '本期已委托。' : '请在自己掷骰前交易。') : '') +
-      end(btn('stocks', '查看证券行情', true, 'outline')),
-  ]
-}
 function results() {
   const g = game()
   return [
     '经营结算 · 第 ' + g.round + ' 期',
-    `<div class="callout">${esc(g.players[g.ranking[0]].name)} 排名第一，净资产 ${netFee(g.players[g.ranking[0]].worth)}</div>` +
+    `<div class="callout">${esc(g.players[g.ranking[0]].name)} 排名第一，总资产 ${netFee(g.players[g.ranking[0]].worth)}</div>` +
       g.ranking
         .map((j, i) => {
           const p = g.players[j]
-          return `<div class="rank-line"><b>${pad(i + 1)}</b>${portrait(j, 32)}<div><strong>${esc(p.name)}</strong><small>${p.count} 宗地 · 累计收租 ${num(p.rentEarned)}</small></div><b>${p.out ? '破产' : netFee(p.worth)}</b></div>`
+          const totals = holdings(g, j, S.cat.sites)
+          return `<div class="rank-account"><div class="rank-line"><b>${pad(i + 1)}</b>${portrait(j, 32)}<div><strong>${esc(p.name)}</strong><small>${properties(totals)}</small></div><b>${p.out ? '破产' : netFee(p.worth)}</b></div>${allocation(totals, g.players[g.ranking[0]].worth)}${moneyItems(totals)}</div>`
         })
         .join('') +
-      note('按净资产排名。资产相同则现金较多者优先，仍相同时按加入顺序。') +
+      (g.drawResult?.round === g.round ? note(drawReceipt(g, S.room.you)) : '') +
+      note(
+        '总资产为现金、房产估值和股票市值之和。破产者排在最后。总额相同时现金多者优先，仍相同按加入顺序。',
+      ) +
       end(
         host()
           ? btn('back', '返回准备区', true, 'outline') + btn('restart', '再来一局')
@@ -446,17 +484,22 @@ function guide() {
     <h4>同事联机，或者单人开始</h4>
     <p>一台电脑运行服务，房主创建房间，把邀请链接发给同一局域网的同事。总人数 2 至 4 人，未坐满的席位在开始时由人机补上。</p>
     <h4>推进与等待</h4>
-    <p>轮到自己时，先决定是否交易、买彩票、建设和使用工具，再掷骰。步行掷一颗，自行车两颗，汽车三颗，载具仅用一次。移动后按面板提示结算。每个人行动一次为一期。</p>
+    <p>轮到自己时，先决定是否交易、购买道具、建设和使用道具，再掷骰。步行掷一颗，自行车两颗，汽车三颗，载具仅用一次。自行车和汽车共享冷却，用完分别休息两期、三期。移动后按面板提示结算。每个人行动一次为一期。</p>
     <p>真人一直保留回合。面板显示已等待多久，时间不会耗尽。点击时长旁的复制图标可复制私聊提醒，需要自己发送。临时离开可在右上角「…」中托管，自己可以随时收回。关掉网页不会自动托管。主动退出会把席位永久交给人机。</p>
     <h4>地产与收益</h4>
-    <p>小地占一格，最高五级。同一街区每多持有一宗小地，各宗租金增加 20%。热点片区小地再加 30%，每三期轮换。转角大地占三格，只算一份产权，独立计租，最高三级。宾馆加租，公园定期收益，加油站收过路费。</p>
-    <p>每次掷骰前可远程升级一处，费用为基础地价的一半。落在自有地块还可以半价建设。拆成空地后保留产权，重建前不收租。拆除令到期前，可用一次主动工具机会加半价地款申诉。加固券自动抵挡一次拆除或降层。</p>
+    <p>小地占一格，最高五级。同一街区每多持有一宗小地，各宗租金增加 20%。热点片区小地再加 30%，每三期轮换。转角大地占三格，只算一份产权，独立计租，最高三级。落在对手宾馆转盘住 1–3 天，每天支付一次房费。公园免费，两边最近的住宅街每级加租 15%。加油站转盘抽 1–6 点，按点数付费并禁用同等天数载具，经过免费。</p>
+    <p>每次掷骰前可远程升级一处，费用为基础地价的一半。落在自有地块还可以半价建设。拆成空地后保留产权，重建前不收租。拆楼卡到期前，可用一次主动道具机会加半价地款申诉。防拆盾自动抵挡一次拆除或降层。</p>
     <h4>主路与支路</h4>
-    <p>主路 120 格。正向经过财务中心领 1,600 和随机工具，正好停下多领 600。改道会使下两次移动反向。出院、出狱后先走四个单向格，第五步汇入主路。住院和服刑期间不能收租。</p>
+    <p>主路 120 格。正向经过财务中心领 16 万、2 道具点和随机道具，正好停下多领 6 万。改道会使下两次移动反向。出院、出狱后先走四个单向格，第五步汇入主路。急诊入口和稽查岗各一格。住院或服刑暂停 3 天，期间不能收租，重复中招最多补满 3 天。指定事件可选对手，街区事件可同时影响站在同一街上的所有人。</p>
     <h4>资金与胜负</h4>
-    <p>起始资金 12,000。非最后一期结算后补充预算 800。按房间设置，每期掷骰前最多买卖一笔股票、购买一注彩票。付不起费用会依次自动卖出股票和七折出售较便宜的地块，仍不足则破产。到期按现金、地产估值、股票市值之和排名，仅剩一人则提前结束。</p>
+    <p>起始资金 120 万。非最后一期结算后补充预算 8 万。每期掷骰前最多买卖一笔股票，每期收盘涨跌不超过 3%，新买入后总仓位不能超过总资产的 15%。</p>
+    <p>只有停在彩票站才能购买 01–99 号独占彩票。一次最多 3 注，依次 1 万、2 万、3 万，下次到站重新计价。每 15 期末开奖，保底 10 万加全体票款。无人中奖则号码与票款顺延，保底再加 10 万。中奖后清空所有号码，保底重置。最后一次开奖后停止售票。</p>
+    <p>付不起费用会依次自动卖出股票和七折出售较便宜的地块，仍不足则破产。到期按现金、地产估值、股票市值之和排名，仅剩一人则提前结束。</p>
+    <h4>立体棋盘</h4>
+    <p>滚轮缩放，左键平移。右键或 Shift 加左键拖动，左右旋转，上下调俯角。继续往下拖可翻面。触屏可点「旋转」再拖动，或双指缩放、旋转。点小地图定位，按 0 复位。右上角可切换轻量视图。</p>
+    <p>点自己的小人或姓名牌，再点「特写」看细节。前排房屋会自动变淡。点「挥手」「欢呼」「鞠躬」，正在看立体地图的同事也能看到。点房子可查看收益和各级模型。</p>
     <h4>工作表与快速隐藏</h4>
-    <p>点击台账单元格查看内容，双击地块看详情。地图滚轮缩放，拖拽平移，点小地图定位，按 0 复位。空格掷骰。按 ${esc(S.shortcut)} 或 Esc 立即切到费用表，按 ${esc(S.shortcut)} 或双击左上表格图标恢复。个人设置中可启用切窗自动隐藏。</p>
+    <p>点击台账单元格查看内容，双击地块看详情。空格掷骰。按 ${esc(S.shortcut)} 或 Esc 立即切到费用表，按 ${esc(S.shortcut)} 或双击左上表格图标恢复。个人设置中可启用切窗自动隐藏。</p>
     </div>` + end(btn('roadInfo', '路面图例', true, 'outline') + btn('gallery', '建筑图鉴')),
   ]
 }
@@ -464,21 +507,19 @@ function roadInfo() {
   const lines = [
     ['pay', '正向路过发薪，停留有额外奖励'],
     ['chance', '随机消息、奖励或街区事件'],
-    ['shop', '消费 300 选购一件工具'],
-    ['gift', '拾取随机工具或进入后勤补给点'],
-    ['cash', '拾取红包，增加 800 资金'],
+    ['shop', '用道具点选购一件，到店比随身商店便宜 2 点'],
+    ['gift', '拾取随机道具或进入后勤补给点'],
+    ['cash', '拾取红包，增加 8 万资金'],
     ['turn', '后续两次反向，再次遇到恢复正常'],
-    ['meeting', '对手必须停在邀请会议的地块'],
+    ['meeting', '下一位经过的对手必须停在这里'],
   ]
-  if (S.rules.lottery) lines.push(['lottery', '免费登记彩票或获得随机赠票'])
-  if (S.rules.hospital) lines.push(['pit', '发生意外，前往中心医院'])
-  if (S.rules.jail) lines.push(['audit', '接受稽查，前往园区监狱'])
+  if (S.rules.lottery) lines.push(['lottery', '到站选 1–3 注，每 15 期末开奖'])
+  if (S.rules.hospital) lines.push(['hospital', '停在急诊入口，住院 3 天'], ['pit', '踩中地雷，前往中心医院'])
+  if (S.rules.jail) lines.push(['jail', '停在稽查岗，入狱 3 天'])
   return [
     '路面图例',
     lines
-      .map(
-        ([k, v]) => `<div class="road-help"><svg viewBox="-33 -33 66 66">${streetIcon(k)}</svg>${v}</div>`,
-      )
+      .map(([k, v]) => `<div class="road-help"><svg viewBox="-33 -33 66 66">${streetIcon(k)}</svg>${v}</div>`)
       .join('') +
       note('带底色的连续三个转角格属于同一块大地。小地右下角的数字代表建筑等级。') +
       end(btn('guide', '完整说明', true, 'outline')),
@@ -521,10 +562,29 @@ function content(a) {
       return tool(arg)
     case 'target':
       return target(arg, +arg2)
+    case 'step': {
+      const spot = aimChoices('plan').find((c) => c.arg === i)
+      if (!spot) return ['指定步数卡', note('当前不能选择这个落点。')]
+      return [
+        '确认落点',
+        row('移动', i + ' 格') +
+          row('到达', posName(spot.pos)) +
+          note(esc(stopText(spot.pos))) +
+          end(btn('aim:plan', '重新选择', true, 'outline') + btn('use:plan:' + i, '使用并出发')),
+      ]
+    }
+    case 'store':
+      return storeWindow(arg)
     case 'ticket':
-      return lottery()
+      return lotteryWindow(arg)
+    case 'spin':
+      return visitWindow()
+    case 'receipt':
+      return visitWindow(true)
+    case 'eventPick':
+      return eventWindow()
     case 'trade':
-      return trade(i)
+      return stockWindow(i, +arg2)
     case 'results':
       return results()
     case 'hot':
@@ -539,26 +599,17 @@ function content(a) {
     case 'confirmSell':
       return confirm(
         '出售地块',
-        '将以估值七折出售 ' +
-          posName(i) +
-          '，收回 ' +
-          netFee(Math.floor((g.plots[i].value * 7) / 10)) +
-          '。',
+        '将以估值七折出售 ' + posName(i) + '，收回 ' + netFee(Math.floor((g.plots[i].value * 7) / 10)) + '。',
         'sell:' + i,
         '确认出售',
       )
     case 'discardCheck':
       return confirm(
-        '丢弃工具',
+        '丢弃道具',
         '丢弃一件「' + S.cat.tools[arg].name + '」并腾出一个位置。',
         'discard:' + arg,
         '丢弃',
       )
-    case 'offer': {
-      const t = S.cat.tools[g.offered?.[i]]
-      if (!t) return ['已结束', '此项已处理。']
-      return confirm(t.name, t.help, 'accept:' + i, g.cost ? '购买 · ' + netFee(g.cost) : '免费领取')
-    }
     case 'kick':
       return confirm('移除成员', '移除房间中的 ' + esc(r.members[i]?.name) + '？', 'doKick:' + i, '移除')
     case 'leave':
@@ -582,22 +633,41 @@ function content(a) {
   }
 }
 export function dismiss() {
+  releaseCatalogue()
   $('#modal').hidden = true
   $('#modal').innerHTML = ''
   S.dialog = null
 }
 export function dialog(a) {
   if (S.report && a !== 'reportHelp') return
+  releaseCatalogue()
   const m = $('#modal')
+  const previous = S.dialog
+  const same = previous?.split(':')[0] === a.split(':')[0]
+  if (!same) S.ticketInspect = null
+  const active = same && document.activeElement?.dataset?.a
+  const y = m.querySelector('.dialog-content')?.scrollTop || 0
+  const scroll = m.querySelector('.shelves')?.scrollTop || 0
   S.dialog = a
-  if (a.split(':')[0] === 'gallery') m.innerHTML = catalogue(+a.split(':')[1] || 0)
-  else {
+  if (a.split(':')[0] === 'gallery') {
+    const index = +a.split(':')[1]
+    mountCatalogue(m, S.cat, S.cat.sites[index], game()?.plots[index])
+  } else {
     const [label, body] = content(a)
     m.innerHTML = `<div class="dialog" role="dialog" aria-modal="true" aria-label="${label}">
       <div class="dialog-title between"><h3>${label}</h3>${ib('dismiss', 'close', '关闭', 18)}</div>
       <div class="dialog-content">${body}</div></div>`
   }
   m.hidden = false
-  const first = m.querySelector('.invite-url button') || m.querySelector('button')
+  if (previous?.startsWith('store') && a.startsWith('store') && m.querySelector('.shelves'))
+    m.querySelector('.shelves').scrollTop = scroll
+  if (same && m.querySelector('.dialog-content')) m.querySelector('.dialog-content').scrollTop = y
+  const first =
+    (same &&
+      a.startsWith('ticket') &&
+      Array.from(m.querySelectorAll('button:not(:disabled)')).find((el) => el.dataset.a === active)) ||
+    m.querySelector('.invite-url button') ||
+    (previous?.split(':')[0] === a.split(':')[0] && m.querySelector('[data-a="' + a + '"]')) ||
+    m.querySelector('button')
   first?.focus({ preventScroll: true })
 }
