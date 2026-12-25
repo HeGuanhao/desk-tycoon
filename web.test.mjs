@@ -69,8 +69,244 @@ import {
   stopText,
 } from './web/targeting.js'
 import { elapsed, S, roadNote } from './web/ui.js'
+import { feed } from './web/panel.js'
 import { invitationURLs, invitationBlock, roomLinks } from './web/invite.js'
 import { boot, refreshInvites, openRoom, command } from './web/client.js'
+import { makeEventQueue, newReports, reversalTargets, storyMarkup, eventGallery } from './web/events.js'
+import { mergeSeats, validSeat, backupPage } from './web/backups.js'
+import { ownerOptions } from './web/book.js'
+import { matches, stockChart } from './web/sheets.js'
+
+test('走势图只将实际交易期的大幅消息行情标记为涨跌菱形', () => {
+  const old = { room: S.room, cat: S.cat }
+  try {
+    S.cat = { priceLimit: 3, history: [[950, 1000]] }
+    S.room = { game: { history: [[950, 1000, 1030, 1100, 1027]] } }
+    const svg = stockChart(0)
+    assert.equal((svg.match(/news-quote/g) || []).length, 2)
+    assert.match(svg, /第 2 期 · 1100 · 利好 \+6.80%/)
+    assert.match(svg, /第 3 期 · 1027 · 利空 -6.64%/)
+  } finally {
+    Object.assign(S, old)
+  }
+})
+
+test('插图快讯等到落地，连续事件每张展示三秒，结算和清屏不会重放', () => {
+  let now = 0,
+    seq = 0,
+    ready
+  const timers = new Map(),
+    frames = []
+  const clock = {
+    setTimeout(fn, ms) {
+      timers.set(++seq, { fn, at: now + ms })
+      return seq
+    },
+    clearTimeout(id) {
+      timers.delete(id)
+    },
+  }
+  function tick(ms) {
+    const end = now + ms
+    for (;;) {
+      const first = [...timers].sort((a, b) => a[1].at - b[1].at)[0]
+      if (!first || first[1].at > end) break
+      now = first[1].at
+      timers.delete(first[0])
+      first[1].fn()
+    }
+    now = end
+  }
+  const q = makeEventQueue(
+    ({ event }) => frames.push([now, event.result]),
+    () => frames.push([now, 'hide']),
+    clock,
+  )
+  const events = [1, 2, 4].map((serial) => ({ serial, result: '故事' + serial }))
+  const g = { serial: 4, events }
+  assert.deepEqual(newReports(g, null), [])
+  assert.deepEqual(newReports(g, g), [])
+  assert.deepEqual(newReports(g, { serial: 0, phase: 'done' }), [])
+  const batch = newReports(g, { serial: 1 })
+  assert.deepEqual(batch, events.slice(1))
+  const items = batch.map((event) => ({ event, ms: 3000 }))
+  q.enqueue(items, (fn) => {
+    ready = fn
+  })
+  q.after(() => frames.push([now, 'decision']))
+  tick(3150)
+  assert.deepEqual(frames, [
+    [0, '故事2'],
+    [3000, 'hide'],
+  ])
+  assert.ok(q.busy())
+  ready()
+  tick(600)
+  assert.ok(q.resolve({ serial: 4, result: '确定目标' }))
+  tick(2399)
+  assert.equal(frames.at(-1)[1], '确定目标')
+  tick(1)
+  assert.equal(q.busy(), false)
+  assert.deepEqual(frames.slice(2), [
+    [3150, '故事4'],
+    [3750, '确定目标'],
+    [6150, 'hide'],
+    [6150, 'decision'],
+  ])
+  q.enqueue(items, (fn) => {
+    ready = fn
+  })
+  q.after(() => assert.fail('hidden report must suppress dialogs'))
+  q.clear()
+  const count = frames.length
+  ready()
+  tick(10000)
+  assert.equal(frames.length, count)
+  assert.equal(timers.size, 0)
+})
+
+test('事件详情与反向卡正确转义玩家名，目标包括自己和在场的对手', () => {
+  const info = {
+    id: 'overhaul',
+    chapter: '街巷',
+    story: '屋顶被飞碟带走',
+    title: '外星人来拆楼',
+    good: false,
+  }
+  const event = { id: info.id, who: 0, round: 3, result: '<甲>的楼降低 1 级' }
+  const g = {
+    players: [{ name: '<甲>' }, { name: '乙', detour: 1 }, { name: '丙', out: true }],
+    events: [event],
+  }
+  const card = storyMarkup({ event, info, actor: '<甲>', ms: 3000 })
+  assert.match(card, /overhaul\.webp/)
+  assert.match(card, /&lt;甲&gt;的楼降低 1 级/)
+  assert.doesNotMatch(card, /<甲>/)
+  const html = reversalTargets(g, 0, true)
+  assert.match(html, /target:reverse:0/)
+  assert.match(html, /target:reverse:1/)
+  assert.match(html, /反向 → 正向/)
+  assert.doesNotMatch(html, /target:reverse:2|<甲>/)
+  const old = { room: S.room, cat: S.cat }
+  try {
+    S.room = { game: g }
+    S.cat = { events: [info] }
+    assert.match(eventGallery('recent')[1], /&lt;甲&gt;的楼降低 1 级/)
+  } finally {
+    Object.assign(S, old)
+  }
+})
+
+test('台账按席位筛选可与地块类型或片区叠加，三格大地只计一宗，公共道路不算待售', () => {
+  const old = { room: S.room, demo: S.demo, cat: S.cat, filter: S.filter, ownerFilter: S.ownerFilter }
+  try {
+    S.room = null
+    S.cat = {
+      sites: [0, 1, 1, 1, 4, 5, 6].map((anchor, i) => ({
+        anchor,
+        zone: i < 4 ? 0 : 1,
+        price: i ? 400 : 0,
+        kind: i === 0 ? 'road' : i < 4 ? 'large' : 'small',
+      })),
+    }
+    S.demo = {
+      players: [{ name: '<甲>' }, { name: '乙' }],
+      plots: [-1, 0, 0, 0, 0, 1, -1].map((owner) => ({ owner })),
+    }
+    S.filter = 'all'
+    S.ownerFilter = 0
+    const visible = () => S.cat.sites.map((_, i) => i).filter(matches)
+    assert.deepEqual(visible(), [1, 2, 3, 4])
+    assert.deepEqual(ownerOptions()[1].slice(0, 4), ['owner:0', '&lt;甲&gt;', '', '2 宗'])
+    S.filter = 'large'
+    assert.deepEqual(visible(), [1, 2, 3])
+    S.filter = 'zone1'
+    assert.deepEqual(visible(), [4])
+    S.filter = 'all'
+    S.ownerFilter = -1
+    assert.deepEqual(visible(), [6])
+    S.ownerFilter = 1
+    S.room = { game: S.demo, you: 1 }
+    assert.deepEqual(visible(), [5])
+    S.demo.plots[4].owner = 1
+    assert.deepEqual(visible(), [4, 5])
+    S.ownerFilter = null
+    assert.equal(visible().length, 7)
+  } finally {
+    Object.assign(S, old)
+  }
+})
+
+test('续局按房间和席位合并，优先使用浏览器原凭据，列表不显示密钥', () => {
+  const token = 'a'.repeat(48)
+  const recent = [
+    { name: '甲', code: '123456', token, round: 2, updated: 5 },
+    { name: '乙', code: '123456', token: 'b'.repeat(48), round: 3, updated: 4 },
+  ]
+  assert.ok(validSeat(recent[0]))
+  assert.equal(validSeat({ ...recent[0], code: '123x56' }), false)
+  const rows = mergeSeats(recent, [
+    { code: '123456', name: '甲', round: 4, updated: 8, online: true, rounds: 45 },
+    { code: '654321', name: '<丙>', round: 2, updated: 2, online: false, rounds: 45 },
+  ])
+  assert.equal(rows.length, 3)
+  assert.ok(rows[0].known && rows[0].local)
+  assert.equal(rows[0].round, 4)
+  assert.equal(rows[1].name, '乙')
+  assert.equal(rows[2].known, false)
+  assert.doesNotMatch(JSON.stringify(rows), /token|a{48}/)
+  const old = S.backups
+  try {
+    S.backups = { rows }
+    const body = backupPage()[1]
+    assert.match(body, /resumeSeat:0/)
+    assert.match(body, /confirmRestore:2/)
+    assert.doesNotMatch(body, /<丙>|a{48}|token/)
+  } finally {
+    S.backups = old
+  }
+})
+
+test('近期动态按席位筛选，先筛选再截取，批注和全部流水保持独立', () => {
+  const before = { room: S.room, sub: S.sub, feedPlayer: S.feedPlayer }
+  try {
+    const log = [
+      { who: 0, round: 1, text: '首笔入账', delta: 50 },
+      ...Array.from({ length: 21 }, (_, n) => ({ who: 1, round: n + 1, text: '其他玩家' + n })),
+      { who: -1, round: 22, text: '系统通知' },
+      { who: 0, round: 23, text: '再次入账' },
+    ]
+    const game = { players: [{ name: '<阿甲>' }, { name: '阿乙' }, { name: '尚未行动' }], log }
+    S.room = { game, you: 0, comments: [{ name: '甲', body: '房间批注' }] }
+    S.sub = 'events'
+    S.feedPlayer = -1
+    const all = feed(game)
+    assert.equal((all.match(/class="entry"/g) || []).length, 18)
+    assert.match(all, /系统通知/)
+    assert.doesNotMatch(all, /首笔入账/)
+    S.feedPlayer = 0
+    const mine = feed(game)
+    assert.match(mine, /value="0" selected/)
+    assert.match(mine, /&lt;阿甲&gt;（我）/)
+    assert.match(mine, /首笔入账/)
+    assert.ok(mine.indexOf('再次入账') < mine.indexOf('首笔入账'))
+    assert.doesNotMatch(mine, /其他玩家|系统通知|<阿甲>/)
+    S.sub = 'comments'
+    assert.doesNotMatch(feed(game), /feed-player|首笔入账/)
+    assert.match(feed(game), /房间批注/)
+    S.sub = 'events'
+    assert.match(feed(game), /首笔入账/)
+    S.feedPlayer = 2
+    assert.match(feed(game), /这位玩家暂无动态/)
+    log.push({ who: 2, round: 24, text: '刚刚行动' })
+    assert.match(feed(game), /刚刚行动/)
+    S.feedPlayer = 42
+    assert.match(feed(game), /系统通知/)
+    assert.equal(log[0].text, '首笔入账')
+  } finally {
+    Object.assign(S, before)
+  }
+})
 
 test('120 unique, connected stops and eight contiguous corner parcels', () => {
   assert.equal(road.length, 120)

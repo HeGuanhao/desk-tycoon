@@ -24,15 +24,16 @@ type savedSeat struct {
 	Auto bool   `json:"auto,omitempty"`
 }
 type savedRoom struct {
-	BotSpeed int             `json:"botSpeed,omitempty"`
-	Format   int             `json:"format"`
-	Code     string          `json:"code"`
-	Revision uint64          `json:"revision"`
-	Waiting  time.Time       `json:"waiting"`
-	PausedAt time.Time       `json:"pausedAt"`
-	Host     int             `json:"host"`
-	Seats    []savedSeat     `json:"seats"`
-	Match    game.Checkpoint `json:"match"`
+	LocalOwner *int            `json:"localOwner,omitempty"` // nil on pre-recovery saves, -1 for remote creators.
+	BotSpeed   int             `json:"botSpeed,omitempty"`
+	Format     int             `json:"format"`
+	Code       string          `json:"code"`
+	Revision   uint64          `json:"revision"`
+	Waiting    time.Time       `json:"waiting"`
+	PausedAt   time.Time       `json:"pausedAt"`
+	Host       int             `json:"host"`
+	Seats      []savedSeat     `json:"seats"`
+	Match      game.Checkpoint `json:"match"`
 }
 
 const fileExt = ".gwroom"
@@ -68,7 +69,12 @@ func (r *room) save() error {
 	}
 	data := savedRoom{Format: 1, BotSpeed: r.speed(), Code: r.code, Revision: r.version, Host: r.host, Waiting: r.waiting,
 		PausedAt: r.pausedAt, Match: r.g.Checkpoint()}
-	for _, m := range r.members {
+	owner := -1
+	data.LocalOwner = &owner
+	for i, m := range r.members {
+		if m.localOwner && !m.Bot {
+			owner = i
+		}
 		data.Seats = append(data.Seats, savedSeat{ID: m.key(), Auto: m.Auto})
 	}
 	f, err := os.CreateTemp(filepath.Dir(r.file), ".saving-*")
@@ -186,6 +192,14 @@ func readRoom(file, code string, now time.Time) (*room, error) {
 			}
 		}
 		r.members = append(r.members, m)
+	}
+	if data.LocalOwner == nil {
+		// Only an old single-player match has an unambiguous human seat.
+		if r.humans() == 1 {
+			r.members[r.host].localOwner = true
+		}
+	} else if i := *data.LocalOwner; i >= 0 && i < len(r.members) && !r.members[i].Bot {
+		r.members[i].localOwner = true
 	}
 	if r.members[r.host].Bot {
 		return nil, invalid

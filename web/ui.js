@@ -14,7 +14,7 @@ export const nameMark = (s) => esc(Array.from(s || '访')[0])
 export const colors = ['#138369', '#4879bd', '#cb7834', '#8c66b1']
 export const kindName = {
   road: '道路',
-  detour: '改道',
+  detour: '反向',
   large: '大地',
   small: '小地',
   pay: '发薪',
@@ -32,7 +32,7 @@ export const roadNotes = {
   pit: '踩到地雷，住院 3 天',
   audit: '遇到稽查，入狱 3 天',
   ticket: '随机获得一注彩票',
-  detour: '接下来两次移动反向，再次踩中恢复正常',
+  detour: '切换行进方向，保持至下次反向',
 }
 export const tabs = [
   ['ledger', '资产台账', 'grid'],
@@ -95,10 +95,12 @@ export const S = {
   code: '',
   comment: '',
   sub: 'events',
+  feedPlayer: -1,
   selected: 'B4',
   pos: 4,
   zoom: 100,
   filter: 'all',
+  ownerFilter: null,
   focusedStock: 0,
   grid: true,
   connected: true,
@@ -192,7 +194,7 @@ export const host = () => S.room?.you === S.room?.host
 export const settingsLabels = [
   ['hospital', '医院', '急诊格、地雷和事件可住院 3 天'],
   ['jail', '监狱', '稽查岗和事件可入狱 3 天'],
-  ['stocks', '股票市场', '每期涨跌限 3%，总仓位限 15%'],
+  ['stocks', '股票市场', '常规 ±3%，消息最高 ±8%，总仓位限 15%'],
   ['lottery', '彩票', '到站购买，每 15 期开奖，关闭时改为补给点'],
   ['damage', '建筑攻防', '允许拆楼、降层、申诉与加固'],
   ['streetEvents', '街区事件', '临时涨价，开启攻防时也会集体降级'],

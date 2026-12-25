@@ -494,7 +494,7 @@ function figures(g, who = -1) {
           : p.stay
             ? '住店 ' + p.stay.left
             : p.detour
-              ? '反向 ' + p.detour
+              ? '反向'
               : ''
         const badge = status
           ? `<g transform="translate(${width / 2 + 41} 0)"><rect x="-38" y="-16" width="76" height="33" rx="9" fill="${p.wait ? '#805b50' : '#935920'}" stroke="white" stroke-width="2.5"/>
@@ -807,9 +807,11 @@ export function drawMap(onPick) {
   if (!map?.isConnected) start()
   const g = game()
   const delta = updatePlan(g, S.cat)
-  $('#map-action').innerHTML = mine()
-    ? button('side', icon('panels', 16) + (rollable() ? '轮到你 · 选择出行' : '轮到你 · 查看操作'), 'primary')
-    : ''
+  $('#map-action').innerHTML = !S.room
+    ? button('backups', icon('cycle', 15) + '示例棋盘 · 恢复对局', 'outline map-backup')
+    : mine()
+      ? button('side', icon('panels', 16) + (rollable() ? '轮到你 · 去掷骰' : '轮到你 · 查看操作'), 'primary')
+      : ''
   const m = g.last,
     moved = m && m.serial !== lastSerial
   const animate = S.movement && !document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches

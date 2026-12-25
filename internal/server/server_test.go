@@ -265,7 +265,11 @@ func TestBotAndPresentationRates(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := r.g.Last.Pace
-	if m.BotSpeed != 200 || r.readyAt.Sub(now) != time.Duration(m.ThrowMS+m.TravelMS+480)*time.Millisecond/2 {
+	expected := time.Duration(m.ThrowMS+m.TravelMS+480) * time.Millisecond / 2
+	if game.Sites[r.g.Last.To].Kind == "event" {
+		expected += game.EventMS * time.Millisecond
+	}
+	if m.BotSpeed != 200 || r.readyAt.Sub(now) != expected {
 		t.Fatal("motion out of sync", m)
 	}
 }

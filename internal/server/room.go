@@ -26,6 +26,7 @@ const (
 )
 
 type request struct {
+	local   bool        // Set by the server for a direct loopback creator.
 	Pulse   *uint64     `json:"pulse,omitempty"`
 	Code    string      `json:"code"`
 	Token   string      `json:"token"`
@@ -40,14 +41,15 @@ type request struct {
 }
 
 type member struct {
-	Name     string `json:"name"`
-	Bot      bool   `json:"bot"`
-	Auto     bool   `json:"auto"`
-	Online   bool   `json:"online"`
-	token    string
-	savedKey string
-	seen     time.Time
-	lastPost time.Time
+	Name       string `json:"name"`
+	Bot        bool   `json:"bot"`
+	Auto       bool   `json:"auto"`
+	Online     bool   `json:"online"`
+	token      string
+	savedKey   string
+	localOwner bool
+	seen       time.Time
+	lastPost   time.Time
 }
 
 type comment struct {
@@ -459,6 +461,11 @@ func (r *room) applyGame(id int, a game.Action, now time.Time) error {
 		// Keep a short landing beat. Humans never wait for a client to
 		// acknowledge animation completion, even on a suspended tab.
 		r.readyAt = now.Add(time.Duration(pace.ThrowMS+pace.TravelMS+480) * time.Millisecond * 100 / time.Duration(rate))
+		// Reserve reading time for everyone, even at 2× bot speed. Human
+		// actions and the room subscription never wait for acknowledgements.
+		if events := r.g.Events; len(events) > 0 && events[len(events)-1].Serial == m.Serial {
+			r.readyAt = r.readyAt.Add(game.EventMS * time.Millisecond)
+		}
 	}
 	if before != r.g.Current || r.g.Phase != phase || r.g.Round != round {
 		r.waiting = now

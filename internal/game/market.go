@@ -1,6 +1,9 @@
 package game
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 const (
 	StartPoints   = 6
@@ -67,6 +70,7 @@ func (p *Player) adjustShares(stock, qty, price int) {
 const (
 	ShareLimit = 15
 	PriceLimit = 3
+	ShockLimit = 8
 )
 
 // Limit the portfolio across all tickers, not each order in isolation.
@@ -81,28 +85,71 @@ func (g *Game) buyingPower(who int) int {
 	return min(p.Cash, max(0, int(int64(total)*ShareLimit/100)-stocks))
 }
 
-// A full period moves each quote once. Work in basis points, then cap
-// in whole currency units so rounding can never exceed a limit.
+// News moves exactly one quote before trading can resume. There is only
+// one such move per period and a ticker cannot be hit twice in a row.
+func (g *Game) newsCandidates() []int {
+	var available []int
+	for i, round := range g.ShockRound {
+		if round == g.Round {
+			return nil
+		}
+		if round == 0 || round < g.Round-1 {
+			available = append(available, i)
+		}
+	}
+	return available
+}
+
+func (g *Game) changeQuote(i, delta int) {
+	g.Prices[i] += delta
+	g.History[i] = append(g.History[i], g.Prices[i])
+}
+
+func (g *Game) marketNews(positive bool) string {
+	i := g.pickEventTarget(g.newsCandidates())
+	old := g.Prices[i]
+	change := min(old*ShockLimit/100, (old*(600+g.rng.Intn(201))+9999)/10000)
+	if !positive {
+		change = -change
+	}
+	g.changeQuote(i, change)
+	g.ShockRound[i] = g.Round
+	return fmt.Sprintf("%s %d → %d（%+.2f%%），本期已结价，下期恢复常规波动", Stocks[i], old, g.Prices[i], float64(change)*100/float64(old))
+}
+
+// The 14 non-uniform sign patterns have equal probability. Activity
+// affects volatility only. A news move counts as this period's close.
 func (g *Game) reprice() {
+	const all = (1 << len(Stocks)) - 1
+	up := 1 + g.rng.Intn(all-1)
+	for i, round := range g.ShockRound {
+		if round == g.Round {
+			h := g.History[i]
+			if (up&(1<<i) != 0) != (h[len(h)-1] > h[len(h)-2]) {
+				up ^= all
+			}
+			break
+		}
+	}
 	for i, old := range g.Prices {
-		base := History[i][len(History[i])-1]
-		rate := g.rng.Intn(501) - 250 + max(-165, min(165, g.development[i]*35)) - (old-base)*550/base
+		if g.ShockRound[i] == g.Round {
+			continue
+		}
+		// Rates are in basis points. Cap after rounding to whole units.
+		extra := min(110, absRate(g.development[i])*28)
 		if i == g.Hot {
-			rate += 25
+			extra += 30
 		}
-		if rate == 0 && g.rng.Intn(2) == 0 {
-			rate = -1
-		}
-		cap := old * PriceLimit / 100
-		change := min(cap, max(1, (old*absRate(rate)+5000)/10000))
-		if rate < 0 {
+		rate := 30 + g.rng.Intn(241+extra)
+		change := min(old*PriceLimit/100, max(1, (old*rate+5000)/10000))
+		if up&(1<<i) == 0 {
 			change = -change
 		}
-		g.Prices[i] = old + change
-		g.History[i] = append(g.History[i], g.Prices[i])
+		g.changeQuote(i, change)
 	}
 	g.development = [4]int{}
 }
+
 func absRate(rate int) int {
 	if rate < 0 {
 		return -rate

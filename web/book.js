@@ -1,4 +1,4 @@
-import { S, $, $$, esc, ib, icon, button, toast, visibleTabs, put } from './ui.js'
+import { S, $, $$, esc, ib, icon, button, toast, visibleTabs, put, game } from './ui.js'
 import { selectCell, navigateCell, cellId, rowsForCSV } from './sheets.js'
 import { formula, chrome, status } from './chrome.js'
 import { zoomMap } from './map.js'
@@ -38,8 +38,27 @@ export function menu(node, items) {
   p.style.top = Math.max(6, Math.min(innerHeight - p.offsetHeight - 9, b.bottom + 5)) + 'px'
 }
 const tableTabs = () => visibleTabs().map(([k, n, ic]) => ['tab:' + k, n, ic, '', S.tab === k])
-const filterOptions = () =>
-  [
+export function ownerOptions() {
+  const g = game()
+  const count = (seat) =>
+    S.cat.sites.filter((s, i) => s.price && s.anchor === i && g.plots[i].owner === seat).length + ' 宗'
+  return [
+    ['owner:all', '全部持有人', '', '', S.ownerFilter == null],
+    ...g.players.map((p, i) => [
+      'owner:' + i,
+      esc(p.name) + (S.room?.you === i ? '（我）' : ''),
+      '',
+      count(i),
+      S.ownerFilter === i,
+    ]),
+    ['-'],
+    ['owner:-1', '待售地块', '', count(-1), S.ownerFilter === -1],
+  ]
+}
+const filterOptions = () => [
+  ['owner', '按持有人筛选', 'filter', '›', S.ownerFilter != null],
+  ['-'],
+  ...[
     ['all', '全部地块'],
     ['vacant', '待售地块'],
     ['mine', '我的地产'],
@@ -48,7 +67,14 @@ const filterOptions = () =>
     ['special', '公共设施与道路'],
     ['road', '临时路况'],
     ...S.cat.districts.map((n, i) => ['zone' + i, n]),
-  ].map(([k, label]) => ['filter:' + k, label, '', '', S.filter === k])
+  ].map(([k, label]) => [
+    'filter:' + k,
+    label,
+    '',
+    '',
+    S.filter === k && (k !== 'all' || S.ownerFilter == null),
+  ]),
+]
 const undoRedo = () => [
   ['undo', '撤销格式', 'undo', 'Ctrl+Z'],
   ['redo', '恢复格式', 'redo', 'Ctrl+Y'],
@@ -81,6 +107,7 @@ const menus = () => [
     ? [['reportHelp', '使用说明', 'help']]
     : [
         ['guide', '使用指南', 'help'],
+        ['eventBook', '随机事件图鉴', 'star'],
         ['roadInfo', '路面图例', 'map'],
         ['gallery', '建筑等级对照', 'build'],
         ['prefs', '个人设置', 'settings'],
@@ -349,16 +376,24 @@ export function bookAction(a, node) {
       S.grid = !S.grid
       redraw()
       break
+    case 'owner':
     case 'filter':
       if (S.report) {
         search()
         break
       }
       if (!v) {
-        menu(node, filterOptions())
+        const anchor = node?.isConnected ? node : $('[data-a="filter"]')
+        menu(anchor, k === 'owner' ? ownerOptions() : filterOptions())
         break
       }
-      S.filter = v
+      if (k === 'owner') {
+        S.ownerFilter = v === 'all' ? null : Number(v)
+        if (['mine', 'vacant', 'special'].includes(S.filter)) S.filter = 'all'
+      } else {
+        S.filter = v
+        if (['all', 'mine', 'vacant', 'special'].includes(v)) S.ownerFilter = null
+      }
       if (S.tab !== 'ledger') go('ledger')
       else {
         chrome()

@@ -36,13 +36,30 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 	validPlayer := func(i int) bool { return i >= 0 && i < len(g.Players) }
 	validPos := func(i int) bool { return i >= 0 && i < Jail+5 }
 	for i, h := range g.History {
-		if len(h) < 2 || g.Prices[i] < 1 || len(h) > len(History[i])+g.Rounds {
+		if g.ShockRound[i] < 0 || g.ShockRound[i] > g.Round || len(h) < 2 || g.Prices[i] < 1 || len(h) > len(History[i])+g.Rounds {
+			return nil, invalid
+		}
+	}
+	if len(g.Events) > eventHistory {
+		return nil, invalid
+	}
+	for i, e := range g.Events {
+		_, exists := eventByID[e.ID]
+		if !exists || !validPlayer(e.Who) || e.Round < 1 || e.Round > g.Round || e.Serial < 1 || e.Serial > g.Serial || e.Result == "" || (i > 0 && e.Serial <= g.Events[i-1].Serial) ||
+			(e.Pending && (e.Serial != g.Serial || g.Phase != "target" || e.Who != g.Current)) {
 			return nil, invalid
 		}
 	}
 	g.Ranking = nil
 	for i := range g.Players {
 		p := &g.Players[i]
+		// Old saves had a countdown of 1 or 2. Preserve the direction.
+		if p.Detour < 0 || p.Detour > 2 {
+			return nil, invalid
+		}
+		if p.Detour > 0 {
+			p.Detour = 1
+		}
 		if g.MarketVersion == 0 {
 			p.Points = StartPoints
 			for j, n := range p.Shares {

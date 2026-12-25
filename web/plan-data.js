@@ -108,7 +108,7 @@ export const symbolName = {
   shop: '商店',
   gift: '礼盒',
   supply: '补给',
-  turn: '改道',
+  turn: '反向',
   pit: '地雷',
   audit: '稽查',
   cash: '红包',

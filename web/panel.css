@@ -203,6 +203,27 @@ h3 {
   color: var(--green);
   border-bottom: 2px solid var(--green);
 }
+.feed-title:has(#feed-player) {
+  gap: 10px;
+}
+.feed-title #feed-player {
+  flex: 0 1 112px;
+  min-width: 74px;
+  margin-left: auto;
+  height: 28px;
+  padding: 0 5px;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  background: white;
+  color: var(--ink);
+}
+.feed-title #feed-player:not(:has(option[value="-1"]:checked)) {
+  color: var(--green);
+  border-color: var(--green);
+}
+.feed-title #feed-player + .icon-button {
+  margin-left: 0;
+}
 .feed-title .icon-button {
   margin-left: auto;
   color: var(--muted);

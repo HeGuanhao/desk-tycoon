@@ -98,11 +98,7 @@ func (g *Game) decideProperty(a Action) error {
 		g.development[s.Zone]++
 		g.change(g.Current, -cost, "购入%s，建成%s", s.Name, label)
 	case "upgrade":
-		if b.Level == 0 {
-			b.Entry = g.value(s.Anchor) + g.Cost
-		}
-		b.Level++
-		g.development[s.Zone]++
+		g.addFloor(s.Anchor)
 		g.change(g.Current, -cost, "%s 升至 %d 级", s.Name, b.Level)
 	case "take":
 		g.change(g.Current, -cost, "并购%s", s.Name)
@@ -111,6 +107,17 @@ func (g *Game) decideProperty(a Action) error {
 	}
 	g.endTurn()
 	return nil
+}
+
+// The landing decision and a free, server-chosen construction event use
+// identical book values. An event never opens a remote building action.
+func (g *Game) addFloor(i int) {
+	b := &g.Plots[i]
+	if b.Level == 0 {
+		b.Entry = g.value(i) + improvementCost(i)
+	}
+	b.Level++
+	g.development[Sites[i].Zone]++
 }
 
 // Declining a takeover resumes the ordinary visit exactly once. Do not

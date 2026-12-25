@@ -52,12 +52,19 @@ go vet ./...
 go test -race -p 1 -count=1 -ldflags '-s -w -linkmode=external -extldflags=-lsynchronization' ./internal/game ./internal/server
 ```
 
-可选的平衡性测试会让四名人机分别按固定顺序和随机先手完整对战，共 1,200 局。日志按座位列出胜场、平均净资产、步数和载具使用次数。第二条命令再跑 800 局，比较租金、彩票和股票的影响。
+可选的平衡性测试会让四名人机分别按固定顺序和随机先手完整对战，共 1,200 局。日志按座位列出胜场、平均净资产、步数和载具使用次数。第二条命令再跑 800 局，比较租金、彩票和股票的影响。第三条跑 400 局，统计涨跌分布、消息波动和持有到期的盈亏。
 
 ```sh
 go test -tags=balance -count=1 -v -run TestSeatBalance ./internal/game
 go test -tags=balance -count=1 -v -run TestSideIncome ./internal/game
+go test -tags=balance -count=1 -v -run TestMarketBalance ./internal/game
 ```
+
+### 事件图鉴与恢复接口
+
+- [事件目录](../internal/game/event_book.go) 同时提供抽取、页面和文档的数据。新增事件时，在 `web/events/` 放入以事件 ID 命名的 WebP 插图，补齐抽取条件与实际效果。在根目录运行 `go run ./cmd/event-guide` 更新 [配图表格](events.md)。测试会核对表格、图片、好运比例和效果。
+- 服务器只保存每个登录凭据的摘要。本机创建的对局会额外记住创建者席位。`POST /api/backups` 和 `POST /api/recover` 仅对直接回环连接开放。领取离线席位前检查房间版本，存档写入成功后原凭据失效。房主转移不会转移本机恢复权限。
+- 浏览器保存最近 16 个席位的重连信息。联机同事走常规的身份校验。请勿分享浏览器存储、原始网络请求或存档目录。
 
 前端测试使用 Node.js 内置测试框架，建议使用 Node.js 22.7 或更新版本。
 
@@ -80,7 +87,7 @@ node --test web.test.mjs
 正式版的构建命令会嵌入网页、版本和多尺寸托盘图标，目标是 Windows x64。使用 Go 的 `-H=windowsgui` 隐藏终端。可从支持 Go 的平台在项目根目录运行以下命令。
 
 ```sh
-go run ./cmd/package-windows -version v1.1.0
+go run ./cmd/package-windows -version v1.2.0
 ```
 
 版本号可换成要发布的标签，留空为 `dev`。输出目录 `dist/` 包含可执行文件、带快速说明和 Three.js 许可的 ZIP，以及两个文件的 SHA-256 校验值。网页资源从 `web/` 嵌入，更新前端后需要重新构建。
@@ -94,7 +101,7 @@ windres.exe -I resources -i resources/icon.rc -O coff -o icon_windows_amd64.syso
 在 Windows 的 PowerShell 7 中运行以下命令可验证校验值、图形界面子系统、解压后的版本、回环端口启动和离线资源。验证使用临时端口、禁用存档，不会修改正在玩的对局。
 
 ```powershell
-./scripts/check-package.ps1 -Version v1.1.0
+./scripts/check-package.ps1 -Version v1.2.0
 ```
 
 ### 托盘与存档测试

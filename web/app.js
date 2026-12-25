@@ -1,4 +1,5 @@
 import { stopDice, showDice, warmDice, afterDice } from './toss.js'
+import { stories, receiveStories } from './events.js'
 import { focusSeat } from './holdings.js'
 import {
   S,
@@ -24,7 +25,7 @@ import {
   isSmallScreen,
 } from './ui.js'
 import { initUpdates, updateAction } from './updates.js'
-import { boot, stored, remember, openRoom, command, refreshInvites } from './client.js'
+import { boot, stored, remember, openRoom, command, refreshInvites, listBackups, restoreMatch } from './client.js'
 import { chrome, formula, status } from './chrome.js'
 import { panel } from './panel.js'
 import { roomLinks, selectLink } from './invite.js'
@@ -109,6 +110,9 @@ function renderSide() {
     const notes = $('.feed-items')
     if (notes) notes.scrollTop = notes.scrollHeight
   }
+  if (focused?.id === 'feed-player' && S.dialog == null) {
+    $('#feed-player')?.focus({ preventScroll: true })
+  }
   if (input && S.dialog == null) {
     const el = document.getElementById(focused.id)
     if (el) {
@@ -153,6 +157,7 @@ function draw() {
   updateClock()
 }
 function saveTab() {
+  stories.arrive()
   stopDice(S.report)
   lastSelection[S.tab] = S.selected
   scrollPositions[S.tab] = [grid.scrollLeft, grid.scrollTop]
@@ -197,6 +202,7 @@ function cover(hide) {
   dismiss()
   document.activeElement?.blur()
   if (hide) {
+    stories.clear()
     saveTab()
     restore = {
       tab: S.tab,
@@ -208,6 +214,7 @@ function cover(hide) {
       font: S.font,
       size: S.size,
       filter: S.filter,
+      ownerFilter: S.ownerFilter,
       grid: S.grid,
     }
     S.report = true
@@ -216,6 +223,7 @@ function cover(hide) {
     S.tab = 'report'
     S.sheetZoom = 100
     S.filter = 'all'
+    S.ownerFilter = null
     S.grid = true
     S.undo = []
     S.redo = []
@@ -242,6 +250,7 @@ function cover(hide) {
         font: r.font,
         size: r.size,
         filter: r.filter,
+        ownerFilter: r.ownerFilter,
         grid: r.grid,
       })
       restore = null
@@ -299,9 +308,12 @@ function render(what, old) {
     S.modeTravel = 'walk'
   if (S.aim && (newTurn || !aimChoices().length)) stopAim(false)
   if (newRun || (!g && prev)) {
+    stories.clear()
     S.spinReceipt = null
     S.sub = 'events'
+    S.feedPlayer = -1
     S.filter = 'all'
+    S.ownerFilter = null
     S.pos = me()?.pos || 0
     S.selected = 'B4'
     S.comment = ''
@@ -348,6 +360,8 @@ function render(what, old) {
   if (moved && prev && !newRun && S.tab !== 'map' && !S.dialog && g.last.dice?.length)
     showDice(g, g.last, true)
   else if (!g || newRun) stopDice()
+  if (g && prev && !newRun)
+    receiveStories(g, prev, S.tab === 'map' ? onArrival : afterDice)
   if (
     S.followPiece &&
     newTurn &&
@@ -390,7 +404,8 @@ function render(what, old) {
     const showRanking = () => {
       if (S.room?.code === r.code && game()?.phase === 'done' && !S.report && !S.dialog) dialog('results')
     }
-    if (S.tab === 'map') onArrival(showRanking)
+    if (stories.busy()) stories.after(showRanking)
+    else if (S.tab === 'map') onArrival(showRanking)
     else afterDice(showRanking)
   } else if (newTurn && mine() && g.phase !== 'roll') {
     const { serial, phase } = g
@@ -411,14 +426,20 @@ function render(what, old) {
       ]
       if (popup) dialog(popup)
     }
-    if (S.tab === 'map' && moved) onArrival(open)
+    if (stories.busy()) stories.after(open)
+    else if (S.tab === 'map' && moved) onArrival(open)
     else afterDice(open)
   }
 }
 function reset(reason) {
+  stories.clear()
   stopDice(true)
   stopAim(false)
   S.modeTravel = 'walk'
+  if (restore) {
+    restore.filter = 'all'
+    restore.ownerFilter = null
+  }
   S.pos = 4
   S.selected = 'B4'
   S.comment = ''
@@ -441,6 +462,7 @@ async function send(type, fields = {}) {
   return command(type, fields)
 }
 async function roll() {
+  if (stories.busy()) return
   if (S.aim) return toast('正在地图上选择目标，可点取消后掷骰。')
   if (!rollable() || S.report || S.dialog || S.actionBusy) return
   const vehicle = S.modeTravel
@@ -577,12 +599,24 @@ async function action(a, node) {
       S.rounds = i
       renderSide()
       break
+    case 'backups':
+      await listBackups(dialog)
+      break
+    case 'resumeSeat':
+    case 'restoreLocal':
+      if (await restoreMatch(i, key === 'restoreLocal', dialog)) {
+        toggleSide(true)
+        if (!S.report && S.dialog?.startsWith('backups')) dismiss()
+        if (!S.report && S.room?.paused) toast('已恢复进度，当前对局处于暂停中。')
+      }
+      break
     case 'create':
     case 'quick':
     case 'join':
     case 'recover':
       dismiss()
       await openRoom(key)
+      if (key === 'recover' && S.room) toggleSide(true)
       break
     case 'remind':
       if (!canRemind(i)) {
@@ -829,6 +863,12 @@ document.addEventListener('dblclick', (e) => {
   const row = e.target.closest('[data-pos]')
   if (row && !S.report) dialog('property:' + row.dataset.pos)
 })
+document.addEventListener('change', (e) => {
+  if (e.target.id !== 'feed-player') return
+  const seat = Number(e.target.value)
+  S.feedPlayer = Number.isInteger(seat) && S.room?.game?.players[seat] ? seat : -1
+  renderSide()
+})
 document.addEventListener('input', (e) => {
   const el = e.target
   if (el.id === 'nickname') S.name = el.value
@@ -866,6 +906,10 @@ document.addEventListener('keydown', (e) => {
         closeMenus()
       } else cover(!S.report)
     }
+    return
+  }
+  if (!$('#event-flash').hidden) {
+    if (!e.ctrlKey && !e.metaKey && !e.altKey) e.preventDefault()
     return
   }
   if (S.dialog) {

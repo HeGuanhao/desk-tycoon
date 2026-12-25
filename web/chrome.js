@@ -47,7 +47,7 @@ export function chrome() {
     ${button('align', icon('bars', 17) + icon('down', 11), 'tool-select', 'title="对齐方式"')}
     ${ib('wrap', 'wrap', '自动换行')}<i></i>
     ${button('currency', '¥', 'letter', 'title="货币格式"')}${button('number', '123' + icon('down', 12), 'tool-select', 'title="数字格式"')}
-    <i></i>${ib('filter', 'filter', show ? '筛选地块' : '查找费用', 17, S.filter === 'all' ? '' : 'chosen')}
+    <i></i>${ib('filter', 'filter', show ? '筛选地块' : '查找费用', 17, S.filter === 'all' && S.ownerFilter == null ? '' : 'chosen')}
     ${ib('search', 'search', '查找 Ctrl+F', 18)}
     </div><div class="tool-end">${show ? button('side', icon('panels', 16) + '<span>协作面板</span><span id="indicate"></span>', 'toggle-side ' + ((isSmallScreen() ? S.mobileSide : S.side) ? 'chosen' : ''), 'aria-label="切换协作面板"') : ''}</div>`
   const nav = visibleTabs()

@@ -33,7 +33,6 @@ func (g *Game) move(steps int, dice []int) {
 	p := &g.Players[g.Current]
 	if p.Detour > 0 {
 		steps = -steps
-		p.Detour--
 	}
 	dir, n := 1, steps
 	if n < 0 {
@@ -285,14 +284,19 @@ func (g *Game) refreshHazards() {
 }
 
 func (g *Game) gift(card string) {
-	p := &g.Players[g.Current]
+	g.awardCard(g.Current, card)
+}
+
+func (g *Game) awardCard(who int, card string) string {
+	p := &g.Players[who]
 	if len(p.Hand) >= HandLimit {
 		p.Points += 2
-		g.notice(g.Current, 0, "背包已满，改领 2 道具点")
-		return
+		g.notice(who, 0, "背包已满，改领 2 道具点")
+		return "满包改领 2 道具点"
 	}
 	p.Hand = append(p.Hand, card)
-	g.notice(g.Current, 0, "获得%s", Tools[card].Name)
+	g.notice(who, 0, "获得%s", Tools[card].Name)
+	return Tools[card].Name
 }
 func (p *Player) has(card string) bool {
 	for _, c := range p.Hand {
@@ -312,14 +316,17 @@ func (p *Player) remove(card string) bool {
 	return false
 }
 func (g *Game) detour() {
-	p := &g.Players[g.Current]
+	g.notice(g.Current, 0, "遇到反向路牌，%s行进，保持至下次反向", g.flipDirection(g.Current))
+}
+
+func (g *Game) flipDirection(who int) string {
+	p := &g.Players[who]
 	if p.Detour > 0 {
 		p.Detour = 0
-		g.notice(g.Current, 0, "再次改道，恢复正向行进")
-		return
+		return "恢复正向"
 	}
-	p.Detour = 2
-	g.notice(g.Current, 0, "临时改道，接下来两次移动反向行进")
+	p.Detour = 1
+	return "改为反向"
 }
 func (g *Game) useTool(card string, arg int) error {
 	p := &g.Players[g.Current]
@@ -332,7 +339,7 @@ func (g *Game) useTool(card string, arg int) error {
 	if arg < 0 || arg >= Loop {
 		return fmt.Errorf("目标无效")
 	}
-	if Tools[card].Target != "steps" && !canonical(arg) {
+	if Tools[card].Target != "steps" && Tools[card].Target != "player" && !canonical(arg) {
 		return fmt.Errorf("请选择产权的主地块")
 	}
 	b, s := &g.Plots[arg], Sites[arg]
@@ -346,6 +353,9 @@ func (g *Game) useTool(card string, arg int) error {
 			return fmt.Errorf("载具冷却中，第 %d 期可再次骑车或开车", p.RideReady)
 		}
 	case "reverse":
+		if arg >= len(g.Players) || g.Players[arg].Out {
+			return fmt.Errorf("请选择仍在经营的玩家")
+		}
 	case "meet":
 		if b.Owner != g.Current || b.Meeting || b.Hazard != "" || b.Level == 0 {
 			return fmt.Errorf("需要没有路障和路况的自有建筑")
@@ -380,7 +390,11 @@ func (g *Game) useTool(card string, arg int) error {
 	case "bike":
 		g.dice(2, 1)
 	case "reverse":
-		g.dice(1, -1)
+		target := g.Players[arg].Name
+		if arg == g.Current {
+			target = "自己"
+		}
+		g.bulletin("%s 使用反向卡，%s%s行进，保持至下次反向", p.Name, target, g.flipDirection(arg))
 	case "meet":
 		b.Meeting = true
 		g.notice(g.Current, 0, "在%s放置路障", s.Name)

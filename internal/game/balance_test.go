@@ -26,7 +26,7 @@ func TestSeatBalance(t *testing.T) {
 					a := g.BotAction()
 					if a.Type == "card" {
 						if rest := RideRest[a.Card]; rest > 0 {
-							if ready[who] > g.Round {
+							if ready[who] > g.Round || g.Players[who].RideReady > g.Round {
 								t.Fatalf("seed %d ride before %d", seed, ready[who])
 							}
 							ready[who] = g.Round + rest + 1
@@ -42,8 +42,12 @@ func TestSeatBalance(t *testing.T) {
 					}
 					if serial != g.Serial {
 						distance[who] += len(g.Last.Path)
-						if g.LastEvent != "" {
-							events[g.LastEvent] = true
+						if n := len(g.Events); n > 0 && g.Events[n-1].Serial == g.Serial {
+							e := g.Events[n-1]
+							events[e.ID] = true
+							if e.ID == "express" && ready[who] > e.Round+1 {
+								ready[who]--
+							}
 						}
 					}
 					p := g.Players[who]

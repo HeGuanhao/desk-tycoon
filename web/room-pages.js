@@ -111,7 +111,7 @@ function readiness(id, p) {
   if (t.target === 'landing') return landingCardReady(id) ? '可使用' : timing(id)
   if (!rollable()) return '等待掷骰阶段'
   if (id === 'wreck' && g.round === g.rounds) return '已到末期'
-  if (t.target && !aimChoices(id).length) return '暂无目标'
+  if (t.target && t.target !== 'player' && !aimChoices(id).length) return '暂无目标'
   return '可使用'
 }
 

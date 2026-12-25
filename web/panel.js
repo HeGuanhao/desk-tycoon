@@ -49,6 +49,7 @@ function lobby() {
   if (!r)
     return `<div class="panel-body">
     <section class="start-section">
+      ${button('backups', icon('cycle', 18) + '<span><b>从备份恢复对局</b><small>当前为示例 · 继续人机或联机进度</small></span>' + icon('right', 15), 'open-backups')}
       <div class="segments mode">${button('mode:new', '新建协作', create ? 'on' : '')}${button('mode:join', '加入协作', create ? '' : 'on')}</div>
       <label for="nickname">我的署名</label><div class="edit-line"><input id="nickname" value="${esc(S.name)}" placeholder="输入署名" maxlength="12" autocomplete="off">
         ${ib('shuffle', 'cycle', '随机署名', 15)}</div>
@@ -104,8 +105,9 @@ export function panel() {
             tag =
               waitLabelFor(a).replaceAll(' ', '') ||
               (m.bot ? '人机' : !m.online ? '离线' : m.auto ? '托管' : i === r.you ? '我' : '')
-          return `<button data-view-seat="${i}" class="people ${i === g.current && g.phase !== 'done' ? 'active' : ''} ${a.out ? 'out' : ''}" data-a="person:${i}" title="${esc(a.name + ' · ' + locationName(a) + ' · ' + tag)}">
-         <span>${portrait(i, 28)}<span class="person-name">${esc(a.name)}</span>${tag ? '<small>' + tag + '</small>' : ''}</span>
+          const direction = a.detour ? '反向' : '正向'
+          return `<button data-view-seat="${i}" class="people ${i === g.current && g.phase !== 'done' ? 'active' : ''} ${a.out ? 'out' : ''}" data-a="person:${i}" title="${esc(a.name + ' · ' + locationName(a) + ' · ' + direction + ' · ' + tag)}">
+         <span>${portrait(i, 28)}<span class="person-name">${esc(a.name)}</span>${a.detour && !a.out ? '<small class="reverse-label">反向</small>' : ''}${tag ? '<small>' + tag + '</small>' : ''}</span>
          <span>${a.out ? '已破产' : num(a.cash)}</span><span>${num(a.worth)}</span></button>`
         })
         .join('')}
@@ -272,21 +274,30 @@ function decisions(g, p) {
       : ''
   return `<div class="between"><h3 class="turn-title ${active ? 'turn-on' : ''}">${title}</h3>${elapsed}</div>
     <div class="location">${icon('pin', 15)} ${posCode(p.pos)}　${locationName(p)}
-    ${s ? '<span>·</span>' + kindName[s.kind] : ''}${p.detour ? ' · 反向 ' + p.detour + ' 次' : ''}</div>
+    ${s ? '<span>·</span>' + kindName[s.kind] : ''} · ${p.detour ? '反向' : '正向'}</div>
     ${urgent}${control}
     <div class="point-line"><span>我的道具点 <b>${g.players[r.you].points}</b></span><span>${mine() && g.shopped ? '本期已购' : '每期 +1 · 过起点 +2'}</span></div>
     <div class="utilities" style="grid-template-columns:repeat(${tools.length},1fr)">${tools.map(([a, k, t]) => button(a, icon(k, 18) + t)).join('')}</div>
-    ${g.advisory && g.eventRound >= g.round - 1 ? '<div class="turn-news">' + esc(g.advisory) + '</div>' : ''}
+    ${g.advisory && g.eventRound >= g.round - 1 ? button('hot', esc(g.advisory) + icon('right', 14), 'turn-news', 'title="查看本期动态和事件回顾"') : ''}
     ${S.rules.lottery && g.drawResult?.round === g.round - 1 ? button('ticket', icon('ticket', 14) + drawReceipt(g, r.you), 'draw-news') : ''}
     ${g.visit && g.visit.round >= g.round - 1 ? button('receipt', icon(g.visit.kind === 'gas' ? 'car' : 'landmark', 14) + visitSummary(g, g.visit), 'draw-news') : ''}
     ${last}`
 }
-function feed(g) {
+export function feed(g) {
   const r = S.room,
     comments = S.sub === 'comments' || !g,
     all = r.comments || []
-  const events = g
-    ? g.log
+  const seat = g?.players[S.feedPlayer] ? S.feedPlayer : -1
+  const picker = comments
+    ? ''
+    : `<select id="feed-player" aria-label="按玩家筛选近期动态" title="${seat < 0 ? '全部玩家' : '只看 ' + esc(g.players[seat].name)}">
+       <option value="-1"${seat < 0 ? ' selected' : ''}>全部玩家</option>
+       ${g.players.map((p, i) => `<option value="${i}"${i === seat ? ' selected' : ''}>${esc(p.name)}${i === r.you ? '（我）' : ''}</option>`).join('')}
+      </select>`
+  // Filter the retained journal before limiting the feed to 18 entries.
+  const events = comments
+    ? ''
+    : (seat < 0 ? g.log : g.log.filter((e) => e.who === seat))
         .slice(-18)
         .reverse()
         .map(
@@ -295,15 +306,14 @@ function feed(g) {
           ) => `<div class="entry"><span class="when">${pad(l.round)} 期</span><div>${l.who >= 0 ? '<b>' + esc(g.players[l.who].name) + '</b>　' : ''}${esc(l.text)}
     ${l.delta ? ` <span class="delta ${l.delta > 0 ? 'plus' : ''}">${signed(l.delta)}</span>` : ''}</div></div>`,
         )
-        .join('')
-    : ''
+        .join('') || `<p class="caption">${seat < 0 ? '暂无动态' : '这位玩家暂无动态'}</p>`
   const notes =
     all.map((x) => `<div class="entry"><div><b>${esc(x.name)}</b>　${esc(x.body)}</div></div>`).join('') ||
     '<p class="caption">仅本房间成员可见</p>'
   return `<section class="feed"><div class="feed-title">
       ${g ? button('events', '近期动态', comments ? '' : 'selected-feed') : ''}
       ${button('comments', '批注' + (all.length ? ' ' + all.length : ''), comments ? 'selected-feed' : '')}
-      ${g ? ib('tab:logs', 'list', '全部流水', 16) : ''}</div>
+      ${picker}${g ? ib('tab:logs', 'list', '全部流水', 16) : ''}</div>
     <div class="feed-items">${comments ? notes : events}</div>
     ${comments ? `<div class="comment-box"><input maxlength="60" id="comment" placeholder="添加房间批注…" value="${esc(S.comment)}">${ib('post', 'plane', '发送批注')}</div>` : ''}
   </section>`

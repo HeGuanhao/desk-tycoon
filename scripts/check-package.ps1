@@ -65,7 +65,15 @@ try {
     if (-not $url) { throw 'Server startup timed out.' }
     $config = $client.GetStringAsync("$url/api/config").GetAwaiter().GetResult() | ConvertFrom-Json
     if ($config.catalog.sites.Count -ne 120 -or $config.catalog.numbers -ne 99) { throw 'Invalid game data.' }
-    foreach ($path in @('/', '/app.js', '/vendor/three.module.min.js', '/table-renderer.js', '/lottery-crew.webp', '/updates.js', '/updates.css')) {
+    if ($config.catalog.events.Count -lt 108 -or $config.catalog.eventMS -ne 3000) { throw 'Incomplete event catalogue.' }
+    foreach ($event in $config.catalog.events) {
+        if ($event.id -notmatch '^[a-zA-Z0-9]+$') { throw 'Invalid event image name.' }
+        $img = $client.GetByteArrayAsync("$url/events/$($event.id).webp").GetAwaiter().GetResult()
+        if ($img.Length -lt 1000 -or [Text.Encoding]::ASCII.GetString($img, 8, 4) -ne 'WEBP') {
+            throw "Missing event illustration: $($event.id)"
+        }
+    }
+    foreach ($path in @('/', '/app.js', '/vendor/three.module.min.js', '/table-renderer.js', '/lottery-crew.webp', '/updates.js', '/updates.css', '/events.js', '/events.css', '/backups.js', '/backups.css')) {
         $bytes = $client.GetByteArrayAsync($url + $path).GetAwaiter().GetResult()
         if ($bytes.Length -lt 100) { throw "Packaged resource is missing: $path" }
     }

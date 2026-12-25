@@ -89,6 +89,7 @@ func (s *Server) create(a request, now time.Time) (*room, error) {
 	if _, err := r.enter(a.Name, now); err != nil {
 		return nil, err
 	}
+	r.members[0].localOwner = a.local
 	if a.Quick {
 		r.start(now)
 	}
@@ -203,7 +204,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			send(w, req, 200, encode(links))
 		} else {
 			h.Set("X-Desk-Tycoon", "1")
-			send(w, req, 200, encode(map[string]any{"catalog": game.Catalog(), "links": links, "gestures": true, "version": s.Version, "localUpdates": s.Updates != nil && update.Local(req)}))
+			send(w, req, 200, encode(map[string]any{"catalog": game.Catalog(), "links": links, "gestures": true, "version": s.Version, "localRecovery": update.Local(req), "localUpdates": s.Updates != nil && update.Local(req)}))
 		}
 		return
 	}
@@ -235,7 +236,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	now := time.Now()
+	if route == "/api/backups" || route == "/api/recover" {
+		if !update.Local(req) {
+			fail(w, req, http.StatusForbidden, "仅可在开服电脑的本机页面查看备份")
+			return
+		}
+		if route == "/api/backups" {
+			send(w, req, 200, encode(s.backups()))
+			return
+		}
+	}
 	if route == "/api/create" {
+		a.local = update.Local(req)
 		r, err := s.create(a, now)
 		if err != nil {
 			fail(w, req, 400, err.Error())
@@ -247,7 +259,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		send(w, req, 200, b)
 		return
 	}
-	if route != "/api/join" && route != "/api/watch" && route != "/api/action" && route != "/api/gesture" {
+	if route != "/api/join" && route != "/api/watch" && route != "/api/action" && route != "/api/gesture" && route != "/api/recover" {
 		fail(w, req, 404, "未找到接口")
 		return
 	}
@@ -268,6 +280,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return false
 	}
 	if !lockRoom() {
+		return
+	}
+	if route == "/api/recover" {
+		id, err := r.recoverLocal(a.Version, now)
+		if err != nil {
+			r.mu.Unlock()
+			fail(w, req, http.StatusConflict, err.Error())
+			return
+		}
+		b := encode(r.view(id, now, true))
+		r.mu.Unlock()
+		send(w, req, http.StatusOK, b)
 		return
 	}
 	if route == "/api/join" {

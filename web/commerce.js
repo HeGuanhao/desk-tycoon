@@ -7,7 +7,7 @@ const cards = {
   bike: ['两颗骰子 · 2–12 格', 'drive'],
   car: ['三颗骰子 · 3–18 格', 'drive'],
   plan: ['自己选走 1–6 格', 'drive'],
-  reverse: ['反向掷一颗骰子', 'drive'],
+  reverse: ['切换自己或对手的方向', 'drive'],
   meet: ['截停路过的对手', 'hit'],
   pit: ['踩中者住院 3 天', 'hit'],
   lower: ['对手的楼降一级', 'hit'],
@@ -137,7 +137,7 @@ function curve(history) {
       </g></g>`
     })
     .join('')
-  return `<svg viewBox="0 0 244 54" aria-label="近 ${a.length} 期价格走势">
+  return `<svg viewBox="0 0 244 54" aria-label="最近 ${a.length} 次报价的走势">
   <path fill="currentColor" opacity=".08" d="M0 54 L${pts} L240 54Z"/>
   <polyline fill="none" stroke="currentColor" stroke-width="2" points="${pts}"/>
   <circle cx="240" cy="${y(a.at(-1))}" r="3" fill="currentColor"/>${ticks}</svg>`
@@ -161,6 +161,7 @@ export function stockWindow(id, qty) {
   const block = !rollable() ? '在自己的回合掷骰前可交易一笔' : g.traded ? '本期已交易，下期可继续买卖' : ''
   const { market, cap, budget } = buyingRoom(p, g.prices, cat.shareLimit)
   const maxShares = Math.min(50, Math.floor(budget / (price * cat.lot)) * cat.lot)
+  const settled = g.shockRound?.[i] > 0 && g.shockRound[i] === g.round
   const capMove = Math.floor((price * cat.priceLimit) / 100)
   const reason = cost > cash ? '现金不足' : cost > budget ? '已超仓位上限' : ''
   const buy =
@@ -190,14 +191,16 @@ export function stockWindow(id, qty) {
     <div class="trade-quote">
       <div><b>${cat.stocks[i]}</b> · ${cat.districts[i]}${i === g.hot ? ' · 热点' : ''}
       <strong class="${trend(diff)}">${netFee(price)} <small>${diff > 0 ? '+' : ''}${((diff / previous) * 100).toFixed(1)}%</small></strong></div>
-      <div class="${trend(diff)}">${curve(g.history[i])}<div class="curve-label"><small>近 ${Math.min(20, g.history[i].length)} 期</small><small>低 ${num(Math.min(...g.history[i].slice(-20)))} · 高 ${num(Math.max(...g.history[i].slice(-20)))}</small></div></div></div>
-     <div class="stock-limits"><span>每期涨跌限 ${cat.priceLimit}%</span><span>跌停 <b>${num(price - capMove)}</b></span><span>涨停 <b>${num(price + capMove)}</b></span></div>
+      <div class="${trend(diff)}">${curve(g.history[i])}<div class="curve-label"><small>最近 ${Math.min(20, g.history[i].length)} 个报价</small><small>低 ${num(Math.min(...g.history[i].slice(-20)))} · 高 ${num(Math.max(...g.history[i].slice(-20)))}</small></div></div></div>
+     <div class="stock-limits">${settled
+        ? '<span>突发消息已计价</span><span>本期价格锁定</span><span>下期恢复常规</span>'
+        : `<span>常规 ±${cat.priceLimit}% · 消息最高 ±${cat.shockLimit}%</span><span>跌停 <b>${num(price - capMove)}</b></span><span>涨停 <b>${num(price + capMove)}</b></span>`}</div>
     <div class="market-strip">${balance('持有', shares + ' 股')}${balance('每股成本', average)}${balance('持仓盈亏', shares ? '<span class="' + trend(profit) + '">' + signed(profit) + '</span>' : '—')}${balance('可用现金', netFee(cash))}</div>
     <section class="stock-room">
  <div class="between"><b>持仓 ${netFee(market)} <small>/ ${netFee(cap)}</small></b><small>总资产的 ${cat.shareLimit}% 为买入上限</small></div>
  <div class="position-meter"><i style="width:${Math.min(100, (market * 100) / Math.max(1, cap))}%"></i></div>
  </section>
- <div class="between"><b>交易数量</b><small>每期 1 笔 · 期末更新 · 本笔可买 ${block ? 0 : maxShares} 股</small></div>
+ <div class="between"><b>交易数量</b><small>每期 1 笔 · 本笔可买 ${block ? 0 : maxShares} 股</small></div>
     <div class="trade-lots">${lots.map((n) => button('trade:' + i + ':' + n, n + ' 股', '', `aria-pressed="${q === n}"`)).join('')}</div>
     <p class="trade-sum">${q} 股 × ${netFee(price)}<strong>${netFee(cost)}</strong></p>
     <div class="trade-actions">${cta('order:' + i + ':' + q, reason ? '买入 · ' + reason : '买入 · 付 ' + netFee(cost), block || reason)}

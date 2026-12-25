@@ -288,7 +288,7 @@ func TestDetourAndVehicles(t *testing.T) {
 		p.Hand = []string{tc.card}
 		g.Plots[1].Hazard = "detour"
 		g.move(1, []int{1})
-		if p.Detour != 2 {
+		if p.Detour != 1 {
 			t.Fatal("missed detour")
 		}
 		check(t, g, Action{Type: "skip"})
@@ -311,14 +311,14 @@ func TestDetourAndVehicles(t *testing.T) {
 		g.Current = 0
 		g.begin()
 		check(t, g, Action{Type: "roll"})
-		if len(g.Last.Dice) != 1 || g.Last.Steps >= 0 || p.Detour != 0 {
+		if len(g.Last.Dice) != 1 || g.Last.Steps >= 0 || p.Detour != 1 {
 			t.Fatal("vehicle or direction persisted incorrectly")
 		}
 		g.Current = 0
 		g.begin()
 		g.move(1, []int{1})
-		if g.Last.Steps != 1 {
-			t.Fatal("never recovered")
+		if g.Last.Steps != -1 {
+			t.Fatal("direction expired without another reversal")
 		}
 	}
 }

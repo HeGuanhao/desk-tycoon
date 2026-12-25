@@ -75,7 +75,7 @@ func (g *Game) liquidate(who, pos int) {
 
 // Forced payments settle with cash, whole lots, then the cheapest properties.
 // Only the amount actually paid is credited to the counterparty.
-func (g *Game) pay(who, to, amount int, reason string) {
+func (g *Game) pay(who, to, amount int, reason string) int {
 	p := &g.Players[who]
 	for j, price := range g.Prices {
 		for p.Cash < amount && p.Shares[j] >= Lot {
@@ -109,6 +109,7 @@ func (g *Game) pay(who, to, amount int, reason string) {
 	if p.Out {
 		g.notice(who, 0, "资金耗尽，破产退出经营")
 	}
+	return amount
 }
 
 func (g *Game) trade(stock, qty int) error {

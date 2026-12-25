@@ -143,7 +143,7 @@ func (g *Game) BotAction() Action {
 					if s.Zone == g.Hot {
 						score += 20000
 					}
-				case s.Kind == "pay":
+				case s.Kind == "pay" && direction > 0:
 					score += 60000
 				case s.Kind == "supply":
 					score += 38000
@@ -175,8 +175,14 @@ func (g *Game) BotAction() Action {
 				}
 				return Action{Type: "card", Card: card}
 			case "reverse":
-				if p.Pos > 5 && p.Pos < 22 {
-					return Action{Type: "card", Card: card}
+				if p.Detour > 0 {
+					return Action{Type: "card", Card: card, Arg: id}
+				}
+				// Turn a rival away from an imminent payday.
+				for i, q := range g.Players {
+					if i != id && !q.Out && q.Detour == 0 && q.Pos >= Loop-6 && q.Pos < Loop {
+						return Action{Type: "card", Card: card, Arg: i}
+					}
 				}
 			case "meet", "pit", "lower", "wreck":
 				if j := g.botTarget(card); j >= 0 {

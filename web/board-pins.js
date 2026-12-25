@@ -137,7 +137,7 @@ export function pins(root) {
         : p.stay
           ? '住店' + p.stay.left
           : p.detour
-            ? '反向' + p.detour
+            ? '反向'
             : ''
       const label = name + (S.room?.game && mine ? ' · 我' : '') + (state ? ' ' + state : '')
       const width = [...label].length * 11 + 18,

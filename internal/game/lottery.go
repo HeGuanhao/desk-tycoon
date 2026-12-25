@@ -79,18 +79,23 @@ func (g *Game) buyTickets(a Action) error {
 }
 
 func (g *Game) giftTicket() {
+	g.awardTicket(g.Current)
+}
+
+func (g *Game) awardTicket(who int) string {
 	if !g.hasDraw() {
-		return
+		return ""
 	}
 	available := g.availableTickets()
 	if len(available) == 0 {
-		g.change(g.Current, TicketPrice, "彩票已售罄，赠票折现")
-		return
+		g.change(who, TicketPrice, "彩票已售罄，赠票折现")
+		return "售罄折现 1 万"
 	}
 	n := available[g.rng.Intn(len(available))]
-	p := &g.Players[g.Current]
+	p := &g.Players[who]
 	p.Tickets = append(p.Tickets, n)
-	g.notice(g.Current, 0, "获赠彩票 %02d 号", n)
+	g.notice(who, 0, "获赠彩票 %02d 号", n)
+	return fmt.Sprintf("彩票 %02d 号", n)
 }
 
 func (g *Game) draw() {

@@ -77,7 +77,7 @@ func makeBoard() (a [Loop]Site) {
 	add("lottery", "彩票站", "到站可选 1–3 注，每 15 期末开奖，未中保留号码与购票款", 18, 53, 68, 85, 115)
 	add("hospital", "急诊入口", "停在此格送往医院，最多休息 3 天，出院后走 5 格返回主路", 6)
 	add("jail", "稽查岗", "停在此格送入监狱，最多服刑 3 天，出狱后走 5 格返回主路", 89)
-	add("detour", "临时改道", "接下来两次反向行进，再次改道会恢复正向", 32, 70, 119)
+	add("detour", "反向路牌", "切换主路行进方向，一直保持到下次反向", 32, 70, 119)
 	for _, s := range Streets {
 		for j := 0; j < s.Size; j++ {
 			i := s.Start + j
@@ -126,9 +126,9 @@ func canonical(i int) bool { return i >= 0 && i < Loop && Sites[i].Anchor == i }
 var Districts = [4]string{"文创园", "商务区", "生活街", "科技港"}
 var Stocks = [4]string{"拾光传媒", "汇金商业", "四季生活", "云创科技"}
 var History = [4][]int{
-	{960, 977, 969, 990, 984, 994, 1003, 1021, 1014, 991, 987, 1000},
+	{1018, 1034, 1011, 990, 984, 994, 1003, 1021, 1014, 991, 987, 1000},
 	{1236, 1224, 1195, 1188, 1194, 1210, 1220, 1202, 1182, 1201, 1215, 1200},
-	{843, 852, 840, 850, 867, 862, 871, 883, 876, 897, 889, 900},
+	{874, 884, 869, 889, 912, 899, 905, 883, 876, 897, 889, 900},
 	{1092, 1077, 1093, 1079, 1057, 1070, 1062, 1083, 1102, 1111, 1106, 1100},
 }
 
@@ -146,7 +146,7 @@ var Tools = map[string]Tool{
 	"build":   {"免费升级卡", "停在自己的地上时，免费升一级或重建。仅本次落点可用，占用本期主动道具次数。", "landing"},
 	"take":    {"强制收购卡", "停在对手未被标记拆除的一级建筑时，可按基础地价的 150% 收购，代替本次缴费或入住。占用本期主动道具次数。", "landing"},
 	"pass":    {"免租卡", "自动抵扣一次住宅租金或一天房费，不能抵扣加油费。", "passive"},
-	"reverse": {"掉头卡", "按当前方向的反方向移动 1 至 6 格。逆向经过财务中心不发薪。", ""},
+	"reverse": {"反向卡", "切换自己或一名对手的行进方向，持续到下次反向。用卡后仍可掷骰，回程支路始终单向。", "player"},
 	"proof":   {"免处罚卡", "坐牢或住院时自动使用，免去本次停留。", "passive"},
 	"pit":     {"地雷", "在没有路况和路障的对手小地放置地雷。下一位停留者会住院，你也不例外。", "empty"},
 	"wreck":   {"拆楼卡", "指定对手一栋建筑，下一期结束时拆为空地。对手可事先解围，产权保留。", "demolish"},
@@ -195,13 +195,14 @@ var Buildings = []Building{
 	{"park", "公园", "免费通行，两侧相邻街区所有住宅租金每级增加 15%"},
 	{"gas", "加油站", "转盘抽 1–6 点，付相应倍数油费并禁用载具同等天数，不停留"},
 }
-var Hazards = map[string]string{"cash": "红包", "bag": "道具包", "pit": "地雷", "audit": "稽查", "ticket": "赠票", "detour": "改道"}
+var Hazards = map[string]string{"cash": "红包", "bag": "道具包", "pit": "地雷", "audit": "稽查", "ticket": "赠票", "detour": "反向"}
 
 func Catalog() any {
 	return map[string]any{
+		"events": EventBook, "eventMS": EventMS,
 		"pointPrices": PointPrices, "storeDiscount": StoreDiscount, "rideRest": RideRest, "startPoints": StartPoints, "cards": allCards, "sites": Sites, "streets": Streets, "districts": Districts, "tools": Tools, "history": History, "stocks": Stocks,
 		"buildings": Buildings, "rentRates": rentRates, "hazards": Hazards, "ticketPrice": TicketPrice, "numbers": Numbers, "rules": DefaultRules(),
-		"ticketLimit": TicketLimit, "jackpotBase": JackpotBase, "drawInterval": DrawInterval, "shareLimit": ShareLimit, "priceLimit": PriceLimit,
+		"ticketLimit": TicketLimit, "jackpotBase": JackpotBase, "drawInterval": DrawInterval, "shareLimit": ShareLimit, "priceLimit": PriceLimit, "shockLimit": ShockLimit,
 		"hotelRates": hotelRates, "fuelRates": fuelRates, "parkRate": ParkRate, "waitLimit": WaitLimit, "neighbors": parkNeighbors,
 		"startCash": StartCash, "handLimit": HandLimit, "lot": Lot,
 	}

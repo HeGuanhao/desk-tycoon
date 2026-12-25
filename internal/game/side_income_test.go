@@ -36,7 +36,11 @@ func TestSideIncome(t *testing.T) {
 				}
 				for j, q := range g.Prices {
 					h := g.History[j]
-					if q != h[len(h)-1] || q == h[len(h)-2] || absRate(q-h[len(h)-2])*100 > h[len(h)-2]*PriceLimit {
+					limit := PriceLimit
+					if g.ShockRound[j] > 0 && g.ShockRound[j] == len(h)-len(History[j]) {
+						limit = ShockLimit
+					}
+					if q != h[len(h)-1] || q == h[len(h)-2] || absRate(q-h[len(h)-2])*100 > h[len(h)-2]*limit {
 						t.Fatal("bad quote")
 					}
 				}

@@ -1,0 +1,317 @@
+package game
+
+import (
+	"fmt"
+	"strings"
+)
+
+const EventMS = 3000
+const eventHistory = 16
+
+// The same report travels to every seat. Keep it separate from the latest
+// move and advisory, both of which can change before a long poll returns.
+type EventReport struct {
+	ID      string `json:"id"`
+	Serial  int    `json:"serial"`
+	Round   int    `json:"round"`
+	Who     int    `json:"who"`
+	Result  string `json:"result"`
+	Pending bool   `json:"pending,omitempty"`
+}
+
+func (g *Game) resolveEvent(id string, t *eventTargets) {
+	g.LastEvent = id
+	result := g.applyEvent(id, t)
+	if result == "" {
+		// Park conversions and street effects already publish their outcome.
+		result = g.Advisory
+	} else {
+		g.bulletin("%s · %s", eventByID[id].Title, result)
+	}
+	if len(g.Events) >= eventHistory {
+		g.Events = g.Events[len(g.Events)-eventHistory+1:]
+	}
+	g.Events = append(g.Events, EventReport{ID: id, Serial: g.Serial, Round: g.Round, Who: g.Current, Result: result, Pending: g.Phase == "target"})
+}
+
+func (g *Game) completeEvent() {
+	if len(g.Events) == 0 {
+		return
+	} // Pre-event-book checkpoint.
+	e := &g.Events[len(g.Events)-1]
+	if !e.Pending || e.Serial != g.Serial {
+		return
+	}
+	e.Result, e.Pending = g.Advisory, false
+	if g.Last != nil && g.Last.Serial == e.Serial {
+		g.Last.Outcome = e.Result
+	}
+}
+
+func eventMoney(n int) string {
+	if n%10000 == 0 {
+		return fmt.Sprintf("%d 万", n/10000)
+	}
+	return fmt.Sprintf("%d 元", n)
+}
+
+func (g *Game) applyEvent(id string, t *eventTargets) string {
+	who := g.Current
+	p := &g.Players[who]
+	pick := g.pickEventTarget
+	title := eventByID[id].Title
+	switch id {
+	case "swap":
+		a := g.rng.Intn(len(t.owners))
+		b := (a + 1 + g.rng.Intn(len(t.owners)-1)) % len(t.owners)
+		x, y := pick(t.titles[t.owners[a]]), pick(t.titles[t.owners[b]])
+		first, second := &g.Plots[x], &g.Plots[y]
+		first.Owner, second.Owner = second.Owner, first.Owner
+		first.Meeting, second.Meeting = false, false
+		return fmt.Sprintf("%s 的%s与 %s 的%s互换，等级保留", g.Players[second.Owner].Name, Sites[x].Name, g.Players[first.Owner].Name, Sites[y].Name)
+	case "fire", "wind", "quake":
+		plots := t.plots
+		if id == "quake" {
+			plots = t.tallest
+		}
+		i := pick(plots)
+		before := g.Plots[i]
+		g.damage(i, id == "fire", title)
+		name := g.Players[before.Owner].Name + " 的" + Sites[i].Name
+		switch level := g.Plots[i].Level; level {
+		case before.Level:
+			return name + " · 防拆盾生效，建筑完好"
+		case 0:
+			return fmt.Sprintf("%s · %d 级建筑变为空地，产权保留", name, before.Level)
+		default:
+			return fmt.Sprintf("%s · 从 %d 级降至 %d 级", name, before.Level, level)
+		}
+	case "overhaul":
+		g.overhaul()
+		return ""
+	case "price":
+		g.Expensive = Streets[pick(t.unsold)].Name
+		g.Until = min(g.Rounds, g.Round+2)
+		return fmt.Sprintf("%s未售小地涨价 30%%，持续至第 %d 期末", g.Expensive, g.Until)
+	case "green":
+		g.convertPark(pick(g.parkOptions(false)))
+		return ""
+	case "raiseHome", "panda", "raiseLarge", "rebuild":
+		plots := t.homes
+		switch id {
+		case "panda":
+			lowest := Sites[plots[0]].Limit()
+			for _, i := range plots {
+				lowest = min(lowest, g.Plots[i].Level)
+			}
+			plots = nil
+			for _, i := range t.homes {
+				if g.Plots[i].Level == lowest {
+					plots = append(plots, i)
+				}
+			}
+		case "raiseLarge":
+			plots = t.large
+		case "rebuild":
+			plots = t.vacant
+		}
+		i := pick(plots)
+		g.addFloor(i)
+		b := g.Plots[i]
+		label := map[string]string{"house": "住宅", "hotel": "宾馆", "gas": "加油站", "park": "公园"}[b.Building]
+		if id == "rebuild" {
+			return fmt.Sprintf("%s 的%s免费重建为 1 级%s", p.Name, Sites[i].Name, label)
+		}
+		return fmt.Sprintf("%s 的%s%s免费升级 · %d 级 → %d 级", p.Name, Sites[i].Name, label, b.Level-1, b.Level)
+	case "choosePark", "chooseJail", "chooseHospital":
+		g.Phase = "target"
+		g.Choice = map[string]string{"choosePark": "park", "chooseJail": "jail", "chooseHospital": "hospital"}[id]
+		return p.Name + " 将" + map[string]string{"park": "指定对手的一座宾馆或加油站改为同级公园", "jail": "指定一名对手入狱 3 天", "hospital": "指定一名对手住院 3 天"}[g.Choice]
+	case "flu", "raid":
+		status := "hospital"
+		if id == "raid" {
+			status = "jail"
+		}
+		g.streetDetain(Streets[pick(t.streets)], status)
+		return ""
+	case "checkup", "audit", "ill", "jail", "nearestHospital", "nearestJail":
+		status, label := "hospital", "住院"
+		if id == "audit" || id == "jail" || id == "nearestJail" {
+			status, label = "jail", "入狱"
+		}
+		target, prefix := who, ""
+		switch id {
+		case "checkup", "audit":
+			target = pick(t.people)
+		case "nearestHospital", "nearestJail":
+			other, d := g.closest(t.opponents, true)
+			target, prefix = other, fmt.Sprintf("最近对手（相距 %d 格）· ", d)
+		}
+		q := &g.Players[target]
+		if !g.detainAt(target, status, title) {
+			return prefix + q.Name + " 使用免处罚卡，免于" + label
+		}
+		return fmt.Sprintf("%s%s %s %d 天，暂停收租", prefix, q.Name, label, q.Wait)
+	case "tea", "repair", "tax", "fine":
+		fee := 50000
+		switch id {
+		case "repair":
+			fee = 70000
+		case "tax":
+			fee = 30000 + min(8, p.Count)*10000
+		case "fine":
+			fee = 20000 + min(8, g.eventSteps())*5000
+		}
+		paid := g.pay(who, -1, fee, title)
+		if p.Out {
+			return fmt.Sprintf("%s 应付 %s，实付 %s，破产退出", p.Name, eventMoney(fee), eventMoney(paid))
+		}
+		return p.Name + " 支付 " + eventMoney(paid)
+	case "relief":
+		poorest := t.people[0]
+		for _, i := range t.people {
+			if g.Players[i].Cash < g.Players[poorest].Cash {
+				poorest = i
+			}
+		}
+		g.change(poorest, 90000, title)
+		return g.Players[poorest].Name + " 现金最少，领取 9 万周转金"
+	case "detour":
+		return p.Name + " " + g.flipDirection(who) + "行进，保持至下次反向"
+	case "news", "downturn":
+		return g.marketNews(id == "news")
+	case "express":
+		p.RideReady--
+		return fmt.Sprintf("%s 的载具冷却缩短 1 期，第 %d 期可用", p.Name, p.RideReady)
+	case "backOnTrack":
+		p.Points++
+		return p.Name + " " + g.flipDirection(who) + "行进，获得 1 道具点"
+	case "repeal":
+		i := pick(t.due)
+		g.Plots[i].Due = 0
+		return p.Name + " 的" + Sites[i].Name + " 撤销拆楼令，免费保住建筑"
+	case "defuse":
+		i := pick(t.mines)
+		g.Plots[i].Hazard, g.Plots[i].Placed = "", false
+		p.Points += 2
+		return fmt.Sprintf("%s的地雷已清除 · %s 获得 2 道具点", Sites[i].Name, p.Name)
+	case "cleanup":
+		i, _ := g.closest(t.blocks, false)
+		g.Plots[i].Meeting = false
+		g.change(who, 20000, title)
+		return fmt.Sprintf("%s路障已清除 · %s 获得 2 万", Sites[i].Name, p.Name)
+	case "sanctuary", "lawyer":
+		ids, place, fee := t.patients, "住院", 30000
+		if id == "lawyer" {
+			ids, place, fee = t.inmates, "服刑", 40000
+		}
+		q := &g.Players[pick(ids)]
+		q.Wait--
+		if q.Wait == 0 {
+			q.Status = ""
+		}
+		g.change(who, fee, title)
+		return fmt.Sprintf("%s %s少 1 天，剩 %d 天 · %s 获得 %s", q.Name, place, q.Wait, p.Name, eventMoney(fee))
+	case "bellhop":
+		q := &g.Players[pick(t.guests)]
+		q.Stay = nil
+		p.Points += 2
+		return q.Name + " 提前退房，免余下房费 · " + p.Name + " 获得 2 道具点"
+	case "dues", "dividend", "giveaway", "cake", "lantern", "train", "carnival", "balloons", "rain", "concert", "garden", "wish":
+		return g.groupReward(id, t)
+	default:
+		return g.personalReward(id, t)
+	}
+}
+
+func (g *Game) eventSteps() int {
+	if g.Last != nil {
+		return len(g.Last.Path)
+	}
+	return 0
+}
+
+func (g *Game) eventCard() string {
+	cards := g.cards()
+	if g.Round == g.Rounds && cards[len(cards)-1] == "wreck" {
+		cards = cards[:len(cards)-1]
+	}
+	return cards[g.rng.Intn(len(cards))]
+}
+
+func (g *Game) groupReward(id string, t *eventTargets) string {
+	title := eventByID[id].Title
+	if id == "carnival" || id == "wish" {
+		other, _ := g.closest(t.opponents, true)
+		give := g.awardTicket
+		if id == "wish" {
+			give = func(i int) string { return g.awardCard(i, "pass") }
+		}
+		return g.Players[g.Current].Name + " 获得" + give(g.Current) + " · " + g.Players[other].Name + " 获得" + give(other)
+	}
+	least := g.Players[t.people[0]].Points
+	for _, i := range t.people {
+		least = min(least, g.Players[i].Points)
+	}
+	var results []string
+	for _, i := range t.people {
+		p := &g.Players[i]
+		cash, points := 0, 0
+		switch id {
+		case "dues":
+			cash = -min(30000, p.Cash)
+		case "dividend":
+			cash = 60000
+		case "giveaway":
+			points = 2
+		case "cake":
+			cash, points = 20000, 1
+		case "lantern":
+			points = 1
+			if i == g.Current {
+				points = 4
+			}
+		case "train":
+			results = append(results, p.Name+" "+g.awardCard(i, g.eventCard()))
+			continue
+		case "balloons":
+			cash = 10000 + min(p.Count, 6)*5000
+		case "rain":
+			cash = (1 + g.rng.Intn(4)) * 10000
+		case "concert":
+			cash = 10000
+			if i == g.Current {
+				cash = 50000
+			}
+		case "garden":
+			points = 1
+			if p.Points == least {
+				points = 3
+			}
+		}
+		p.Points += points
+		note := title
+		if points > 0 {
+			note += fmt.Sprintf("，获得 %d 道具点", points)
+		}
+		g.change(i, cash, "%s", note)
+		if points > 0 {
+			results = append(results, fmt.Sprintf("%s %d 点", p.Name, points))
+		} else {
+			results = append(results, p.Name+" "+eventMoney(cash))
+		}
+	}
+	switch id {
+	case "dividend":
+		return "全员各领 6 万现金"
+	case "giveaway":
+		return "全员各领 2 道具点"
+	case "cake":
+		return "全员各得 2 万和 1 道具点"
+	case "lantern":
+		return g.Players[g.Current].Name + " 得 4 道具点，其他人各得 1 点"
+	case "concert":
+		return g.Players[g.Current].Name + " 得 5 万，其他人各得 1 万"
+	}
+	return map[string]string{"dues": "维修分摊", "train": "全员收货", "balloons": "房东补贴", "rain": "接到现金", "garden": "道具点"}[id] + " · " + strings.Join(results, "，")
+}

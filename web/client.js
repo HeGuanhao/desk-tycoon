@@ -1,6 +1,7 @@
 // JSON long polling: one request per idle tab, woken by a room revision.
 // Session tokens live in request bodies and are never included in invitations.
 import { S, put, get, setRules, toast } from './ui.js'
+import { validSeat, recentSeats, recordSeat, forgetSeat, mergeSeats } from './backups.js'
 import { changedVersion } from './updates.js'
 import { example } from './plan-data.js'
 import { localHost } from './invite.js'
@@ -29,7 +30,7 @@ export function remember(key, value) {
 function parseLogin(txt) {
   try {
     const data = JSON.parse(txt)
-    if (/^\d{6}$/.test(data?.code) && /^[0-9a-f]{48}$/.test(data.token)) return data
+    if (validSeat(data)) return { code: data.code, token: data.token }
   } catch {}
   return null
 }
@@ -62,6 +63,7 @@ function setOnline(online) {
 }
 function reset(reason = '') {
   const prior = credentials
+  if (!reason) forgetSeat(prior)
   credentials = null
   connection++
   controller?.abort()
@@ -73,6 +75,9 @@ function reset(reason = '') {
   S.code = ''
   S.mode = 'new'
   S.sub = 'events'
+  S.feedPlayer = -1
+  S.filter = 'all'
+  S.ownerFilter = null
   setRules(S.setup)
   onLost(reason)
 }
@@ -83,6 +88,7 @@ function receive(s, force = false) {
   S.room = s
   S.waitFrom = Date.now() - (s.elapsed || 0)
   S.name = s.members[s.you].name
+  recordSeat(credentials, s)
   S.rules = s.rules
   if (!old || JSON.stringify(old.rules) !== JSON.stringify(s.rules)) setRules(s.rules)
   // A rendering problem in one worksheet must not break room subscriptions.
@@ -173,22 +179,24 @@ function login(s, seat) {
   if (location.hash) history.replaceState(null, '', location.pathname)
   S.connected = true
   S.recover = null
+  S.backups = null
   receive(s, true)
   if (!s.game) void refreshInvites()
   void watch(seq)
 }
 async function resume(seat) {
   if (!seat) return
-  const snap = await rpc('watch', { ...seat, version: 0 })
+  const snap = await rpc('watch', { code: seat.code, token: seat.token, version: 0 })
   login(snap, seat)
 }
 export async function boot(render, onLeave, onGesture = () => {}) {
   animatePeer = onGesture
   refresh = render
   onLost = onLeave
-  const { catalog, links, gestures, version, localUpdates } = await rpc('config')
+  const { catalog, links, gestures, version, localUpdates, localRecovery } = await rpc('config')
   S.version = version || 'dev'
   S.localUpdates = !!localUpdates
+  S.localRecovery = !!localRecovery
   gesturesEnabled = !!gestures
   S.cat = catalog
   // The live preview uses a separate LAN listener. Its optional origin list
@@ -213,6 +221,7 @@ export async function boot(render, onLeave, onGesture = () => {}) {
       return
     } catch (e) {
       if (e.status === 401 || e.status === 404) {
+        if (e.status === 401) forgetSeat(seat)
         remember(storageKey, null)
         if (S.recover?.token === seat.token) {
           put('lastSeat', '')
@@ -222,6 +231,67 @@ export async function boot(render, onLeave, onGesture = () => {}) {
     }
   }
   refresh('boot')
+}
+
+function browserSeats() {
+  const rows = recentSeats()
+  if (S.recover && !rows.some((s) => s.token === S.recover.token)) rows.unshift(S.recover)
+  return rows
+}
+
+// Selection is by index into a redacted view. Never serialize credentials
+// into an action attribute, or send cached progress back to the game.
+export async function listBackups(dialog, error = '') {
+  if (credentials || S.pending) return
+  const view = (S.backups = { loading: true, error, rows: [] })
+  dialog('backups')
+  let local = []
+  if (S.localRecovery) {
+    try {
+      local = await rpc('backups', {})
+    } catch (e) {
+      view.error = '未能读取本机存档。' + e.message
+    }
+  }
+  if (S.backups !== view || credentials) return
+  view.rows = mergeSeats(browserSeats(), local)
+  view.loading = false
+  if (S.dialog === 'backups') dialog('backups')
+}
+
+export async function restoreMatch(index, reissue, dialog) {
+  const row = S.backups?.rows?.[index]
+  if (!row || credentials || S.pending || row.known === reissue) return false
+  if (reissue && (!row.local || row.online || !S.localRecovery)) return false
+  const recent = browserSeats()
+  const seat =
+    recent.find((s) => s.code === row.code && s.name === row.name) ||
+    recent.find((s) => s.code === row.code && !s.name)
+  S.pending = true
+  let error
+  try {
+    if (reissue) login(await rpc('recover', { code: row.code, version: row.version }))
+    else {
+      if (!seat) throw new Error('本浏览器的席位记录有变动，请刷新后重试。')
+      await resume(seat)
+    }
+    return true
+  } catch (e) {
+    error = e.message
+    if (!reissue && (e.status === 401 || e.status === 404)) {
+      forgetSeat(seat)
+      if (seat.token === S.recover?.token) {
+        S.recover = null
+        if (seat.token === parseLogin(get('lastSeat'))?.token) put('lastSeat', '')
+        refresh('boot')
+      }
+      if (row.local) error = '原凭据已失效。关闭原页面后，可在这里恢复本机席位。'
+    }
+  } finally {
+    S.pending = false
+  }
+  if (!S.report) await listBackups(dialog, error)
+  return false
 }
 
 export async function openRoom(kind) {
@@ -248,8 +318,9 @@ export async function openRoom(kind) {
     login(s)
   } catch (e) {
     if (kind === 'recover' && (e.status === 401 || e.status === 404)) {
+      if (S.recover?.token === parseLogin(get('lastSeat'))?.token) put('lastSeat', '')
+      forgetSeat(S.recover)
       S.recover = null
-      put('lastSeat', '')
       refresh('boot')
     }
     toast(e.message)

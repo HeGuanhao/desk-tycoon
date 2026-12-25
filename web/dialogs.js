@@ -1,4 +1,6 @@
 import { updatesPage } from './updates.js'
+import { backupPage } from './backups.js'
+import { eventGallery, reversalTargets } from './events.js'
 import { holdings, salePrice, properties, numbers, moneyItems, allocation } from './holdings.js'
 import {
   S,
@@ -165,7 +167,7 @@ function person(i) {
   const list = g.plots.flatMap((b, j) => (b.owner === i && S.cat.sites[j].anchor === j ? [j] : []))
   return [
     esc(p.name) + ' · 资产',
-    `<div class="detail-hero">${portrait(i, 52)}<div><h3>${esc(locationName(p))}</h3><p>${p.out ? '已破产' : p.detour ? '反向行进 · 剩 ' + p.detour + ' 次' : '正向行进'} · 持有 ${p.cards || 0} 件道具</p></div></div>` +
+    `<div class="detail-hero">${portrait(i, 52)}<div><h3>${esc(locationName(p))}</h3><p>${p.out ? '已破产' : p.detour ? '反向行进 · 直到下次反向' : '正向行进'} · 持有 ${p.cards || 0} 件道具</p></div></div>` +
       row('现金', netFee(totals.cash)) +
       row('房产估值', netFee(totals.realty)) +
       row('股票市值', netFee(totals.stocks)) +
@@ -346,6 +348,8 @@ function tool(id) {
         ),
       )
     } else body += note('到达符合条件的地块后，协作面板会出现用卡选项。该卡不能在地图上指定其他地块。')
+  } else if (t.target === 'player') {
+    body += title('选择反向对象') + reversalTargets(g, S.room.you, can)
   } else if (t.target === 'steps') {
     for (const { pos, arg } of pathChoices(p, S.room.you, g.plots)) {
       body += action(
@@ -391,6 +395,20 @@ function target(id, i) {
     s = S.cat.sites[i],
     item = S.cat.tools[id]
   if (item.target === 'landing') return tool(id)
+  if (item.target === 'player') {
+    const q = g.players[i]
+    if (!q || q.out) return tool(id)
+    return [
+      '使用反向卡',
+      itemInfo(id) +
+        row('目标玩家', esc(q.name) + (i === S.room.you ? '（我）' : '')) +
+        row('行进方向', q.detour ? '反向 → 正向' : '正向 → 反向') +
+        end(
+          btn('tool:reverse', '重新选择', true, 'outline') +
+            btn('use:reverse:' + i, '确认反向', rollable() && !g.used),
+        ),
+    ]
+  }
   let body = note(item.help) + row('目标地块', s.name) + row('当前持有人', esc(g.players[b.owner]?.name))
   if (['lower', 'wreck'].includes(id)) {
     const level = id === 'wreck' ? 0 : Math.max(0, b.level - 1)
@@ -443,9 +461,9 @@ function guide() {
     <p>小地占一格，最高五级。同一街区每多持有一宗小地，各宗租金增加 20%。热点片区小地再加 30%，每三期轮换。转角大地占三格，只算一份产权，独立计租，最高三级。落在对手宾馆转盘住 1–3 天，每天支付一次房费。公园免费，两边最近的住宅街每级加租 15%。加油站转盘抽 1–6 点，按点数付费并禁用同等天数载具，经过免费。</p>
     <p>停在待售地才能买地，停在自有地才能升级或重建，一次一级，收取基础地价的 25%。路过不触发。免费升级卡和强制收购卡仅在本次落点可用，和掷骰前使用的主动道具共用一次机会。拆成空地后保留产权，重建前不收租。拆楼卡到期前，可用一次主动道具机会加半价地款申诉。防拆盾自动抵挡一次拆除或降层。</p>
     <h4>主路与支路</h4>
-    <p>主路 120 格。礼盒每 5 期换一批，避开人物、路障和上一批未领取的位置。正向经过财务中心领 16 万、2 道具点和随机道具，正好停下多领 6 万。改道会使下两次移动反向。出院、出狱后先走四个单向格，第五步汇入主路。急诊入口和稽查岗各一格。住院或服刑暂停 3 天，期间不能收租，重复中招最多补满 3 天。指定事件可选对手，街区事件可同时影响站在同一街上的所有人。</p>
+    <p>主路 120 格。礼盒每 5 期换一批，避开人物、路障和上一批未领取的位置。正向经过财务中心领 16 万、2 道具点和随机道具，正好停下多领 6 万。反向路牌和反向卡都会切换行进方向，直到下次反向。反向卡可指定自己或对手，用完仍能掷骰。出院、出狱后先走四个单向格，第五步汇入主路。急诊入口和稽查岗各一格。住院或服刑暂停 3 天，期间不能收租，重复中招最多补满 3 天。指定事件可选对手，街区事件可同时影响站在同一街上的所有人。</p>
     <h4>资金与胜负</h4>
-    <p>起始资金 120 万。非最后一期结算后补充预算 8 万。每期掷骰前最多买卖一笔股票，每期收盘涨跌不超过 3%，新买入后总仓位不能超过总资产的 15%。</p>
+    <p>起始资金 120 万。非最后一期结算后补充预算 8 万。每期掷骰前最多买卖一笔股票，新买入后总仓位不能超过总资产的 15%。每期有涨有跌，常规涨跌不超过 3%。突发消息会让一只股票立即涨或跌 6%–8%，本期不再重复结价，下期恢复常规波动。</p>
     <p>只有停在彩票站才能购买 01–99 号独占彩票。一次最多 3 注，依次 1 万、2 万、3 万，下次到站重新计价。每 15 期末开奖，保底 10 万加全体票款。无人中奖则号码与票款顺延，保底再加 10 万。中奖后清空所有号码，保底重置。最后一次开奖后停止售票。</p>
     <p>付不起费用会依次自动卖出股票和七折出售较便宜的地块，仍不足则破产。到期按现金、地产估值、股票市值之和排名，仅剩一人则提前结束。</p>
     <h4>立体棋盘</h4>
@@ -453,7 +471,12 @@ function guide() {
     <p>点自己的小人或姓名牌，再点「特写」看细节。前排房屋会自动变淡。点「挥手」「欢呼」「鞠躬」，正在看立体地图的同事也能看到。点房子可查看街道、收益和各级模型。</p>
     <h4>工作表与快速隐藏</h4>
     <p>点击台账单元格查看内容，双击地块看详情。空格掷骰。按 ${esc(S.shortcut)} 或 Esc 立即切到费用表，按 ${esc(S.shortcut)}、点「返回台账」或双击左上表格图标恢复。个人设置中可启用切窗自动隐藏。</p>
-    </div>` + end(btn('roadInfo', '路面图例', true, 'outline') + btn('gallery', '建筑图鉴')),
+    </div>` +
+      end(
+        btn('roadInfo', '路面图例', true, 'outline') +
+          btn('eventBook', '事件图鉴', true, 'outline') +
+          btn('gallery', '建筑图鉴'),
+      ),
   ]
 }
 function roadInfo() {
@@ -464,7 +487,7 @@ function roadInfo() {
     ['gift', '礼盒 · 随机获得一件道具，每 5 期换一批位置'],
     ['supply', '固定补给点 · 三件道具中免费选一件'],
     ['cash', '拾取红包，增加 8 万资金'],
-    ['turn', '后续两次反向，再次遇到恢复正常'],
+    ['turn', '切换行进方向，直到再遇反向效果'],
     ['meeting', '下一位经过的对手必须停在这里'],
   ]
   if (S.rules.lottery) lines.push(['lottery', '到站选 1–3 注，每 15 期末开奖'])
@@ -491,6 +514,18 @@ function content(a) {
     r = S.room,
     g = game()
   switch (id) {
+    case 'backups':
+      return backupPage()
+    case 'confirmRestore': {
+      const row = S.backups?.rows?.[i]
+      if (!row?.local || row.known || row.online) return backupPage()
+      return confirm(
+        '恢复本机席位',
+        `继续 ${esc(row.name)} 在房间 ${esc(row.code)} 的第 ${Number(row.round)} 期进度？原页面的登录凭据将失效，其他玩家和当前进度不受影响。`,
+        'restoreLocal:' + i,
+        '确认恢复',
+      )
+    }
     case 'rules':
       return rules()
     case 'updates':
@@ -541,6 +576,8 @@ function content(a) {
       return visitWindow(true)
     case 'eventPick':
       return eventWindow()
+    case 'eventBook':
+      return eventGallery(arg)
     case 'trade':
       return stockWindow(i, +arg2)
     case 'results':
@@ -552,7 +589,10 @@ function content(a) {
           note('本片区内的小地租金上浮 30%，每三期轮换。转角大地不参加。') +
           (g.expensive ? row('购地成本上浮 30%', esc(g.expensive) + ' · 至第 ' + g.until + ' 期末') : '') +
           (g.advisory ? `<div class="callout">第 ${g.eventRound} 期 · ${esc(g.advisory)}</div>` : '') +
-          end(btn('tab:logs', '经营流水', true, 'outline')),
+          end(
+            btn('eventBook:recent', '事件回顾', true, 'outline') +
+              btn('tab:logs', '经营流水', true, 'outline'),
+          ),
       ]
     case 'confirmSell':
       return confirm(
@@ -623,7 +663,7 @@ export function dialog(a) {
   m.querySelectorAll('details').forEach((d, i) => {
     if (details[i]) d.open = true
   })
-  if (same && m.querySelector('.dialog-content') && (!a.startsWith('hand') || previous === a))
+  if (same && m.querySelector('.dialog-content') && (!/^(hand|eventBook)/.test(a) || previous === a))
     m.querySelector('.dialog-content').scrollTop = y
   const first =
     (same &&

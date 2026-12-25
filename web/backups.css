@@ -1,0 +1,145 @@
+.start-section .open-backups {
+  color: var(--green);
+  border: 1px solid #cde4dc;
+  background: #f3faf7;
+  border-radius: 7px;
+  padding: 11px;
+  gap: 9px;
+  margin: 0 0 15px;
+  width: 100%;
+  text-align: left;
+}
+.start-section .open-backups span {
+  flex: 1;
+}
+.start-section .open-backups small {
+  display: block;
+  margin-top: 4px;
+  color: #637e76;
+  font-size: 12px;
+}
+.start-section .open-backups:hover {
+  background: #e4f4ee;
+}
+.backup-list {
+  display: grid;
+  gap: 10px;
+}
+.backup-intro {
+  color: #2c6f5b;
+  padding: 11px 13px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border-radius: 6px;
+  background: #edf7f3;
+  line-height: 1.6;
+}
+.backup-intro svg {
+  flex: none;
+}
+.save-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 10px;
+  border: 1px solid #dfe8e7;
+  padding: 13px;
+  border-radius: 8px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.save-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+.save-heading span {
+  color: #20745d;
+  padding: 2px 6px;
+  background: #e5f5ef;
+  font-size: 12px;
+  border-radius: 4px;
+}
+.save-row small {
+  color: #738783;
+  font-size: 12px;
+}
+.save-row button {
+  grid-column: 2;
+  grid-row: 1 / 4;
+  padding: 9px 12px;
+}
+.save-info {
+  font-size: 13px;
+  color: #354a46;
+}
+.save-empty {
+  padding: 21px 6px;
+  color: #526967;
+  text-align: center;
+  line-height: 1.95;
+}
+.save-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 9px;
+}
+.save-actions button {
+  min-height: 32px;
+  padding: 5px 12px;
+}
+.backup-list .caption {
+  margin: 4px 0;
+  color: #657974;
+  line-height: 1.7;
+}
+.backup-error {
+  color: #a94c28;
+  line-height: 1.6;
+  margin: 4px 0;
+}
+#map-action:has(.map-backup) {
+  display: block;
+  position: absolute;
+  bottom: 14px;
+  left: auto;
+  right: 14px;
+}
+#map-action .map-backup {
+  padding: 8px 12px;
+  gap: 6px;
+  color: var(--green);
+  background: #ffffffed;
+  box-shadow: 0 2px 8px #143a3210;
+}
+@media (min-width: 641px) {
+  #workspace.folded #map-action:has(.primary) {
+    display: block;
+    position: absolute;
+    right: 14px;
+    bottom: 14px;
+  }
+  #workspace.folded #map-action .primary {
+    padding: 10px 14px;
+    gap: 6px;
+  }
+}
+@media (max-width: 640px) {
+  #map-action:has(.map-backup) {
+    bottom: 10px;
+    left: 8px;
+    right: auto;
+  }
+}
+@media (max-width: 420px) {
+  .save-row {
+    grid-template-columns: 1fr;
+  }
+  .save-row button {
+    grid-column: auto;
+    grid-row: auto;
+  }
+}

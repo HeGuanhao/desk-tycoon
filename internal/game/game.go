@@ -29,7 +29,7 @@ type Player struct {
 	Tickets    []int      `json:"tickets"`
 	Status     string     `json:"status"`
 	ReturnLeft int        `json:"returnLeft"`
-	Detour     int        `json:"detour"`
+	Detour     int        `json:"detour"` // 0 forward, 1 reversed until the next toggle
 	Wait       int        `json:"wait"`
 	Out        bool       `json:"out"`
 	Worth      int        `json:"worth"`
@@ -100,6 +100,7 @@ type Game struct {
 	MarketVersion  int              `json:"marketVersion"`
 	Shopped        bool             `json:"shopped"`
 	LastEvent      string           `json:"lastEvent"`
+	Events         []EventReport    `json:"events,omitempty"`
 	Rules          Rules            `json:"rules"`
 	Expensive      string           `json:"expensive"`
 	Until          int              `json:"until"`
@@ -114,6 +115,7 @@ type Game struct {
 	Players        []Player         `json:"players"`
 	Plots          [len(Sites)]Plot `json:"plots"`
 	History        [4][]int         `json:"history"`
+	ShockRound     [4]int           `json:"shockRound"`
 	Prices         [4]int           `json:"prices"`
 	Pot            int              `json:"pot"`
 	LastDraw       int              `json:"lastDraw"`

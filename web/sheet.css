@@ -356,6 +356,23 @@
   line-height: 1.18;
   color: #24353b;
 }
+.sheet .owner-filter {
+  width: 100%;
+  min-height: 32px;
+  justify-content: center;
+  gap: 6px;
+  font: inherit;
+  color: inherit;
+}
+.sheet .owner-filter svg,
+.sheet .owner-filter.active,
+.sheet .owner-filter:hover {
+  color: var(--green);
+}
+.sheet .owner-filter.active,
+.sheet .owner-filter:hover {
+  background: #d3ede1;
+}
 .sheet-caption {
   min-height: 43px;
   display: flex;

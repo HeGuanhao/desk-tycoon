@@ -26,21 +26,30 @@ func (g *Game) streetDetain(s Street, status string) {
 	if status == "jail" {
 		label = "专项稽查"
 	}
-	var names []string
+	var names, exempt []string
 	for id, p := range g.Players {
-		if !p.Out && p.Pos >= s.Start && p.Pos < s.Start+s.Size && g.detainAt(id, status, s.Name+label) {
+		if p.Out || p.Pos < s.Start || p.Pos >= s.Start+s.Size {
+			continue
+		}
+		if g.detainAt(id, status, s.Name+label) {
 			names = append(names, p.Name)
+		} else {
+			exempt = append(exempt, p.Name)
 		}
 	}
 	if len(names) == 0 {
-		g.bulletin("%s%s · 免处罚卡生效，全部放行", s.Name, label)
+		g.bulletin("%s%s · %s 使用免处罚卡，全部放行", s.Name, label, strings.Join(exempt, "、"))
 		return
 	}
 	where := "住院"
 	if status == "jail" {
 		where = "入狱"
 	}
-	g.bulletin("%s%s · %s%s 3 天", s.Name, label, strings.Join(names, "、"), where)
+	note := ""
+	if len(exempt) > 0 {
+		note = " · " + strings.Join(exempt, "、") + " 用免处罚卡放行"
+	}
+	g.bulletin("%s%s · %s%s 3 天%s", s.Name, label, strings.Join(names, "、"), where, note)
 }
 
 func (g *Game) parkOptions(opponentsOnly bool) []int {
@@ -91,5 +100,6 @@ func (g *Game) resolveTarget(i int) error {
 			g.bulletin("%s 使用免处罚卡，免去停留", g.Players[i].Name)
 		}
 	}
+	g.completeEvent()
 	return nil
 }
