@@ -1,6 +1,6 @@
 import { updatesPage } from './updates.js'
 import { backupPage } from './backups.js'
-import { issueArchive } from './newspaper.js'
+import { issueArchive, districtBrief } from './newspaper.js'
 import { eventGallery, reversalTargets } from './events.js'
 import { holdings, salePrice, properties, numbers, moneyItems, allocation } from './holdings.js'
 import {
@@ -30,6 +30,7 @@ import {
 import { portrait } from './people.js'
 import { miniature, displayLevel } from './symbols.js'
 import { roundChoices, victoryLabel, achieved } from './ui.js'
+import { facilityOutput, fuelRange } from './tariffs.js'
 import { storeWindow, stockWindow, lotteryWindow, rideTip, rideForecast, drawReceipt } from './commerce.js'
 import { recapWindow } from './activity.js'
 import { soundWindow, syncSound } from './sound.js'
@@ -266,13 +267,19 @@ function property(i) {
         : row(b.owner < 0 ? '参考租金' : '落脚费用', estateRate(b)))
     if (b.level < (s.kind === 'large' ? 3 : 5)) body += row('升级费用', netFee(b.upgradeCost))
     if (b.invested && b.owner >= 0) body += row('购地及升级实付', netFee(b.invested))
-    if (b.cityRent)
-      body += row('巷口灯会 · 至第 ' + g.city.at(-1).until + ' 期', '+' + num(b.cityRent) + ' · 已计入')
+
     if (b.parkBonus) {
       body += row('临街公园加租', '+' + b.parkBonus + '% · 已计入')
       if (b.parkFee) body += row('公园分成', netFee(b.parkFee)) + row('房东实收', netFee(b.rent - b.parkFee))
     }
     if (b.building === 'park') body += row('持续加租', '+' + S.cat.parkRate * b.level + '% · 建成即生效')
+    if (b.building === 'gas' || b.building === 'lab')
+      body += row('每 10 期末产出', facilityOutput(b.building, b.level))
+    if (b.building === 'house')
+      body += row(
+        '本级租金上限',
+        netFee(S.cat.rentCaps[b.level]) + (b.rent === S.cat.rentCaps[b.level] ? ' · 已封顶' : ''),
+      )
     if (s.kind === 'large') body += row(b.building === 'park' ? '公园影响街道' : '相邻街道', neighbors(a))
     if (b.owner >= 0) body += row('地产估值', netFee(b.value))
     if (s.street)
@@ -289,7 +296,7 @@ function property(i) {
           row(
             k.name,
             (k.id === 'gas'
-              ? netFee(S.cat.fuelRates[1]) + ' / 点 · '
+              ? fuelRange(S.cat, S.cat.fuelRates[1]) + ' · '
               : k.id === 'hotel'
                 ? netFee(S.cat.hotelRates[1]) + ' / 天 · '
                 : '') + k.effect,
@@ -412,9 +419,7 @@ function tool(id) {
     if (id === 'build' && mine() && g.phase === 'upgrade')
       body += end(btn('showLanding', '当前落点直接升级 · 不消耗卡片', true, 'outline'))
     body += title(id === 'build' ? '选择自有地产 · 现金 ' + netFee(p.cash) : '选择目标')
-    if (id === 'wreck' && g.round === g.rounds) body += note('最后一期无法再发起拆除。')
-    else
-      body +=
+    body +=
         targets
           .map(({ pos: i }) => {
             const b = g.plots[i]
@@ -533,20 +538,20 @@ function guide() {
     <p>点「房间明细」查看席位、玩家资产及道具。房主可调整人机和托管的行动速度。个人动画可在棋盘或个人设置中调速，不会催促其他玩家。</p>
     <p>真人一直保留回合。面板显示已等待多久，时间不会耗尽。点击时长旁的复制图标可复制私聊提醒，需要自己发送。临时离开可在右上角「…」中托管，自己可以随时收回。关掉网页不会自动托管。主动退出会把席位永久交给人机。</p>
     <h4>地产与收益</h4>
-    <p>小地占一格，最高五级。同一街区每多持有一宗小地，各宗租金增加 20%。热点片区小地再加 30%，每三期轮换。转角大地占三格，只算一份产权，独立计租，最高三级。落在对手宾馆转盘住 1–3 天，每天支付一次房费。公园建成即为两侧最近的住宅街加租 15% / 30% / 45%，从加租部分分得 10%，每笔合计不超过 2,000。踩到公园无效果。加油站转盘抽 1–6 点，按点数付费并禁用同等天数载具，经过免费。</p>
-    <p>停在待售地才能买地。停在自有地可升一级，小地付基础地价的 25%，新局大地付 40%。指定升级卡每回合可独立使用一次，任选自己的地产，照常付费。强制收购卡仅可用于本次落点，须留有主动道具次数。</p>
-    <p>降级后仍有楼层就保留产权。降到零级、火灾或拆楼卡拆除时，退回购地和付费升级款，地块无主待售，不能用升级卡复建。拆楼卡在下一期末执行。可提前花半价地款和一次主动道具机会申诉。防拆盾自动抵挡一次拆除或降层。</p>
+    <p>小地占一格，最高五级。同一街区每多持有一宗小地，各宗租金增加 20%。转角大地占三格，只算一份产权，独立计租，最高三级。落在对手宾馆转盘住 1–3 天，每天支付一次房费。公园建成即为两侧最近的住宅街加租 15% / 30% / 45%，从加租部分分得 10%，每笔合计不超过 2,000。踩到公园无效果。加油站收基础油费加转盘每点 2,000，经过免费，不限行。每 10 期末，一级站送自行车，二级送汽车，三级各送一张。背包满时最多暂存两张，满后不折点。研究中心免费通行，每 10 期末按等级产 1、2、3 道具点。</p>
+    <p>停在待售地才能买地。停在自有地可升一级，小地付基础地价的 25%，新局大地付 40%。指定升级卡每回合可独立使用一次，任选自己的地产，照常付费。强制收购卡可买下本次停到的对手住宅、宾馆、加油站或研究中心，任意等级均可。支付基础地价的 150% 加已有升级费，保留等级。须有主动道具次数，待拆地不能收购。</p>
+    <p>降级后仍有楼层就保留产权。降到零级、火灾或拆楼卡拆除时，退回购地和付费升级款，地块无主待售，不能用升级卡复建。点背包里的拆楼卡，用扳手点中对手建筑立即拆除，右键或点「取消」可退出选楼。防拆盾自动抵挡一次拆除或降层。</p>
     <h4>道具与商店</h4>
-    <p>开局 6 道具点。停在商店先领 3 点，可买一件或保留点数。每满 10 期市长给每人 3 点，随机事件也能送点。路障、地雷可放在前后 1–6 格的空闲路面，不限产权。路障拦停对手，地雷只在停下时触发，也会伤到自己。</p>
+    <p>开局 6 道具点。停在商店先领 3 点，每次可选 1–3 件或保留点数。第 2 件加 1 点，第 3 件加 2 点，下次到店恢复原价。每满 10 期市长给每人 3 点，随机事件也能送点。点背包里的路障或地雷，再点地图上前后 1–6 格的空闲路面即可放置，不限产权。绿色向前，蓝色向后，右键取消不耗卡。路障拦停第一个经过的对手，地雷在有人停下时引爆，也会伤到自己。触发一次后立即消失。</p>
     <h4>主路与支路</h4>
-    <p>主路 120 格。礼盒每 5 期换一批，避开人物、路障和上一批未领取的位置。正向经过财务中心领 16 万、2 道具点和随机道具，正好停下多领 6 万。反向路牌和反向卡都会切换行进方向，直到下次反向。反向卡可指定自己或对手，用完仍能掷骰。出院、出狱后先走四个单向格，第五步汇入主路。急诊入口和稽查岗各一格。住院或服刑暂停 3 天，期间不能收租，重复中招最多补满 3 天。指定事件可选对手，街区事件可同时影响站在同一街上的所有人。</p>
+    <p>主路 120 格。礼盒每 5 期换一批，避开人物、路障和上一批未领取的位置。正向经过财务中心领 16 万、2 道具点和随机道具，正好停下多领 6 万。固定反向格只有 033、071、104 三处。反向格和反向卡都会切换行进方向，直到下次反向。反向卡可指定自己或对手，用完仍能掷骰。出院、出狱后先走四个单向格，第五步汇入主路。急诊入口和稽查岗各一格。住院或服刑暂停 3 天，期间不能收租，重复中招最多补满 3 天。指定事件可选对手，街区事件可同时影响站在同一街上的所有人。</p>
     <h4>资金与胜负</h4>
-    <p>起始资金 120 万。非最后一期结算后补充预算 8 万。每满 5 期，发放预算后现金与股票合计不足 70 万的玩家可再获差额补贴，最多 25 万。每期掷骰前最多买卖一笔股票，新买入后总仓位不能超过总资产的 15%。每期有涨有跌，常规涨跌不超过 3%。问号格的个股消息让股价当场涨跌 6%–8%，园区新闻让收盘价涨跌 4%–5%。同一期不叠加，下期恢复常规波动。</p>
+    <p>起始资金 120 万。前 30 期末发预算 8 万，之后每期末发 4.5 万，每宗小地另加 1,000，最多另加 1.5 万。最后一期不发下期预算或周转补贴。每满 5 期，发放预算后现金与股票合计不足 70 万的玩家可再获差额补贴，最多 25 万。每期掷骰前最多买卖一笔股票，新买入后总仓位不能超过总资产的 15%。每期有涨有跌，常规涨跌不超过 3%。问号格的个股消息让股价当场涨跌 6%–8%，园区新闻让收盘价涨跌 4%–5%。同一期不叠加，下期恢复常规波动。</p>
     <p>只有停在彩票站才能购买 01–99 号独占彩票。一次最多 3 注，依次 1 万、2 万、3 万，下次到站重新计价。每 15 期末开奖，保底 10 万加全体票款。无人中奖则号码与票款顺延，保底再加 10 万。中奖后清空所有号码，保底重置。最后一次开奖后停止售票。</p>
     <p>付不起费用会依次自动卖出股票和七折出售较便宜的地块，仍不足则破产。到期按现金、地产估值、股票市值之和排名，仅剩一人则提前结束。</p>
     <h4>园区新闻与月报</h4>
     <p>默认 120 期。开局前可改选总资产先达标，结清必付费用后判定。期满没人达标就按总资产排名。</p>
-    <p>新闻无须踩格，每隔 12–18 期播报一次，最后 5 期停播。新闻和问号独立抽取，各自每组 5 条中有 4 条利好。每满 30 期全员收到月报，单列总资产、净赚、收租和购楼数，排名不发奖励。可在侧栏回看。</p>
+    <p>新闻无须踩格，每隔 12–18 期播报一次，最后 5 期停播。新闻和问号独立抽取，各自每组 5 条中有 4 条利好。点「园区动态」查看往期新闻、持续效果，以及福利、开奖和盘点还有几期。每满 30 期全员收到月报，单列总资产、净赚、收租和购楼数。排名后，仍在经营的末位获得 5 万鼓励金，并列均分，全部并列不发。回看不会重复发钱。</p>
     <h4>立体棋盘</h4>
     <p>滚轮缩放，左键平移。右键或 Shift 加左键拖动，左右旋转，上下调俯角。从棋盘上半部向下拖，或从下半部向上拖，可翻面。触屏可点「旋转」再拖动，或双指缩放、旋转。按住右键不动可翻看背面，松开复原。点小地图定位，按 0 复位。可切换昼夜和轻量视图。</p>
     <p>点自己的小人或姓名牌，再点「特写」看细节。前排房屋会自动变淡。点「挥手」「欢呼」「鞠躬」，正在看立体地图的同事也能看到。点房子可查看街道、收益和各级模型。</p>
@@ -564,7 +569,7 @@ function roadInfo() {
   const lines = [
     ['pay', '正向路过发薪，停留有额外奖励'],
     ['chance', '随机消息、奖励或街区事件'],
-    ['shop', '停在此处先领 3 道具点，再选购一件或攒点离开'],
+    ['shop', '停在此处先领 3 道具点，可买 1–3 件或攒点离开'],
     ['gift', '礼盒 · 随机获得一件道具，每 5 期换一批位置'],
     ['supply', '固定补给点 · 三件道具中免费选一件'],
     ['cash', '拾取红包，增加 8 万资金'],
@@ -652,7 +657,7 @@ function content(a) {
       ]
     }
     case 'store':
-      return storeWindow(arg)
+      return storeWindow(arg, arg2)
     case 'ticket':
       return lotteryWindow(arg)
     case 'spin':
@@ -669,18 +674,8 @@ function content(a) {
       return stockWindow(i, +arg2)
     case 'results':
       return results()
-    case 'hot':
-      return [
-        '本期动态',
-        row('热点片区', S.cat.districts[g.hot]) +
-          note('本片区内的小地租金上浮 30%，每三期轮换。转角大地不参加。') +
-          (g.expensive ? row('购地成本上浮 30%', esc(g.expensive) + ' · 至第 ' + g.until + ' 期末') : '') +
-          (g.advisory ? `<div class="callout">第 ${g.eventRound} 期 · ${esc(g.advisory)}</div>` : '') +
-          end(
-            btn('eventBook:recent', '事件回顾', true, 'outline') +
-              btn('tab:logs', '经营流水', true, 'outline'),
-          ),
-      ]
+    case 'briefing':
+      return districtBrief(g, S.cat)
     case 'confirmSell':
       return confirm(
         '出售地块',

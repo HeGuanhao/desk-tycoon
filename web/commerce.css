@@ -782,3 +782,105 @@
     padding: 6px;
   }
 }
+
+.basket {
+  display: grid;
+  grid-template-columns: auto repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  margin-top: 12px;
+}
+.basket > div {
+  padding: 0 5px;
+}
+.basket :is(.empty-slot, .remove-slot) {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px 3px;
+  border: 1px dashed #c8d8d2;
+  color: #627c72;
+  border-radius: 7px;
+  min-height: 42px;
+  font-size: 12px;
+}
+.basket .remove-slot {
+  background: #e7f5ee;
+  border: 1px solid #acd8c7;
+  color: #116b52;
+}
+.basket .remove-slot:hover {
+  background: #ffede8;
+  color: #9c3e1a;
+  border-color: #f7c9bb;
+}
+.basket small {
+  display: block;
+  color: inherit;
+  font-size: 11px;
+}
+.item-focus .basket-add {
+  width: 100%;
+  margin-top: 8px;
+  min-height: 34px;
+  font-size: 13px;
+  color: #087657;
+}
+@media (max-width: 550px) {
+  .basket {
+    gap: 4px;
+    margin-top: 7px;
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .basket > div {
+    display: none;
+  }
+  .basket :is(.empty-slot, .remove-slot) {
+    font-size: 11px;
+    min-height: 40px;
+    gap: 1px 3px;
+    line-height: 1.15;
+  }
+  .basket b {
+    flex: 1 0 100%;
+    text-align: center;
+  }
+  .item-focus .basket-add {
+    min-height: 28px;
+    margin-top: 4px;
+    grid-column: 1/-1;
+  }
+  .store-front:has(.basket) .checkout button {
+    font-size: 12px;
+    padding: 0 6px;
+  }
+}
+
+.store-front:has(.basket) .shelves {
+  max-height: clamp(155px, calc(92dvh - 332px), 445px);
+}
+.store-front:has(.basket) .checkout {
+  position: sticky;
+  bottom: 0;
+  background: white;
+  z-index: 1;
+  box-shadow: 0 12px 0 6px white;
+}
+@media (max-width: 560px) {
+  .store-front:has(.basket) .shelves {
+    max-height: clamp(112px, calc(92dvh - 519px), 300px);
+  }
+  .dialog-content:has(.store-front .basket) {
+    padding: 11px;
+  }
+  .store-front:has(.basket) .checkout {
+    gap: 5px;
+    padding-top: 10px;
+  }
+  .store-front:has(.basket) .item-card {
+    min-height: 48px;
+  }
+}

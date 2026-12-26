@@ -1,3 +1,4 @@
+import { fuelRange } from './tariffs.js'
 import {
   S,
   $,
@@ -116,16 +117,17 @@ function drawLedger(grid) {
       const active = r?.game && g.phase !== 'done' && occupied.includes(g.current)
       const title = esc(instructions(i))
       const rate =
-        p.level && p.building === 'park'
-          ? '<span class="park-free">邻街 +${S.cat.parkRate * p.level}%</span>'
-          : s.kind === 'large' && p.owner < 0
-            ? dash
-            : s.price
-              ? num(p.rent) +
-                (p.level && s.kind === 'large'
-                  ? '<small>／' + (p.building === 'gas' ? '点' : '天') + '</small>'
-                  : '')
-              : dash
+        p.level && p.building === 'lab'
+          ? `<span class="park-free">每 10 期 +${p.level} 点</span>`
+          : p.level && p.building === 'gas'
+            ? fuelRange(S.cat, p.rent)
+            : p.level && p.building === 'park'
+              ? `<span class="park-free">邻街 +${S.cat.parkRate * p.level}%</span>`
+              : s.kind === 'large' && p.owner < 0
+                ? dash
+                : s.price
+                  ? num(p.rent) + (p.level && s.kind === 'large' ? '<small>／天</small>' : '')
+                  : dash
       const build = p.owner >= 0 ? at(s, p) : s.price ? '待开发' : ''
       const kind = s.kind === 'large' ? '大地 ' + (i - s.anchor + 2) + '/3' : kindName[s.kind]
       return `<tr data-pos="${i}" class="parcel ${active ? 'current' : ''}" title="${title}">
@@ -153,7 +155,7 @@ function drawLedger(grid) {
       ? ''
       : button('filter:all', '清除筛选 ' + icon('close', 13), 'clear-filter')
   const info = `<div class="sheet-caption"><div class="flex"><b>${title}</b><span>${summary}</span>${filters}</div>
-      <div class="flex">${r?.game ? `<span>第 ${pad(g.round)} 期</span><i></i>热点片区　${S.cat.districts[g.hot]}　租金 +30%` : '双击任意地块查看详情'}${button('tab:map', icon('map', 15) + '查看平面图', 'go-plan')}</div></div>`
+      <div class="flex">${r?.game ? `<span>第 ${pad(g.round)} 期</span><i></i>${button('briefing', icon('time', 14) + ' 园区动态', 'link-text')}` : '双击任意地块查看详情'}${button('tab:map', icon('map', 15) + '查看平面图', 'go-plan')}</div></div>`
   const lines = [
     `<tr class="quotes">${index(1)}${c(
       'A1',
@@ -218,7 +220,8 @@ function drawLedger(grid) {
 
 function logs() {
   const g = game()
-  const log = !S.room?.game && !S.rules.stocks ? g.log.filter((l) => !l.text.includes('买入')) : g.log
+  const log =
+    !S.room?.game && !S.rules.stocks ? (g.log || []).filter((l) => !l.text.includes('买入')) : g.log || []
   const rows = log
     .slice()
     .reverse()
@@ -280,7 +283,7 @@ function stocks() {
         { price, color, pct, delta } = quote(i),
         { shares: held, profit, average } = position(p, i, price)
       return `<tr class="stock-row ${id === i ? 'active' : ''}" data-stock="${i}">${index(n)}
-      ${c('A' + n, name, button('stock:' + i, esc(name) + (g.shockRound?.[i] === g.round && g.round ? ' · 已计价' : g.hot === i ? ' · 热' : ''), 'link-text'))}${c('B' + n, price, num(price), 'figure')}
+      ${c('A' + n, name, button('stock:' + i, esc(name) + (g.shockRound?.[i] === g.round && g.round ? ' · 已计价' : ''), 'link-text'))}${c('B' + n, price, num(price), 'figure')}
       ${c('C' + n, delta, '<span style="color:' + color + '">' + pct + '</span>', 'figure')}
       ${c('D' + n, held, undefined, 'figure')}${c('E' + n, average, undefined, 'figure')}
       ${c('F' + n, held ? profit : '—', held ? '<b class="pnl ' + trend(profit) + '">' + signed(profit) + '</b>' : '—', 'figure')}
@@ -437,13 +440,15 @@ export function rowsForCSV() {
           p.rent,
           p.building === 'hotel'
             ? '天'
-            : p.building === 'gas'
-              ? '点'
-              : p.building === 'park'
-                ? '临街加租'
-                : s.price
-                  ? '次'
-                  : '',
+            : p.building === 'lab'
+              ? '免费，每 10 期 +' + p.level + ' 道具点'
+              : p.building === 'gas'
+                ? '基础费，另加每点 ' + S.cat.fuelStep
+                : p.building === 'park'
+                  ? '临街加租'
+                  : s.price
+                    ? '次'
+                    : '',
           game().players[p.owner]?.name || '',
         ]
       }),

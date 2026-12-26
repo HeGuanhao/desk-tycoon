@@ -29,6 +29,27 @@ const artwork = `<svg viewBox="0 0 120 110" aria-hidden="true" fill="none" strok
   </g>
 </svg>`
 
+const demolition = `<svg viewBox="0 0 120 110" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <g class="sledge">
+    <path d="M95 25 58 47" stroke="#624531" stroke-width="9"/>
+    <path d="M95 25 58 47" stroke="#eda746" stroke-width="6"/>
+    <path d="M96 24 86 30" stroke="#754637" stroke-width="8"/>
+    <path d="m39 33 19-11 20 35-20 11Z" fill="#506778" stroke="#263c4c" stroke-width="2"/>
+    <path d="m43 35 13-8 5 9-13 8Z" fill="#a7c4d4"/>
+    <path d="m54 61 20-12 5 9-20 12Z" fill="#859ea8" stroke="#2c4858" stroke-width="2"/>
+    <path d="m53 52 2-10 8 5 2-10" stroke="#ffcb72" stroke-width="3"/>
+  </g>
+  <g class="scatter" stroke="#d38f41" stroke-width="3">
+    <path d="m41 57-20-15m9 23-15-4m54-4 18-12m-2 23 19-6m-44-23 4-13"/>
+    <path d="m20 48 7-7 6 5-7 8zM86 41l12 5-3 7-12-5zM38 28l7-3 3 8-7 3z" fill="#db8255" stroke="#fff7dc" stroke-width="1.6"/>
+  </g>
+  <g class="collapse-dust" fill="#f9efda" stroke="#d6c7aa" stroke-width="1.5">
+    <path d="M22 89a12 12 0 0 1-1-24 15 15 0 0 1 22-13 22 22 0 0 1 37-2 18 18 0 0 1 21 17 11 11 0 0 1-1 22c-22 4-53 5-78 0Z"/>
+    <path d="M29 76q7-13 19-4 8-16 23-4 11-5 14 6" stroke="#fffef6" stroke-width="5"/>
+    <circle cx="17" cy="52" r="5"/><circle cx="95" cy="43" r="6"/><circle cx="55" cy="28" r="4"/>
+  </g>
+</svg>`
+
 function remove(id) {
   const site = active.get(id)
   if (!site) return
@@ -44,14 +65,14 @@ export function clearConstruction() {
 export function startConstruction(host, changes) {
   for (const { id, effect } of changes) {
     remove(id)
-    if (effect !== 'built') continue
+    if (effect !== 'built' && effect !== 'demolished') continue
     const lot = road[id].plot
     const node = document.createElement('div')
-    node.className = 'worksite'
+    node.className = 'worksite ' + effect
     node.dataset.site = id
     node.setAttribute('aria-hidden', 'true')
     node.style.setProperty('--build-time', constructionTime() + 'ms')
-    node.innerHTML = artwork
+    node.innerHTML = effect === 'demolished' ? demolition : artwork
     host.append(node)
     const end = setTimeout(() => remove(id), constructionTime() + 100)
     active.set(id, { node, end, point: xy(lot.x, lot.y), big: lot.big })

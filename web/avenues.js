@@ -1,3 +1,4 @@
+import { blossomWalk, pavilion, flowerBeds, pocketTrees, stools, studs } from './gardens.js'
 import { lampSites, curbLights } from './lamps.js'
 import {
   material,
@@ -253,7 +254,32 @@ function scenery() {
     rect(13.77, 12.96, 2.94, 1.18, 'none', 0, 'stroke="white" stroke-width=".023"')
   surface +=
     '<path d="M15.24 12.96V14.14M13.77 13.23H16.71M13.77 13.87H16.71" stroke="white" stroke-width=".024"/>'
+  surface += rect(12.95, 14.604, 10.744, 0.357, '#f6e8d0', 0.06)
+  surface += `<polyline points="${blossomWalk.map((p) => p.join(',')).join(' ')}" fill="none" stroke="#fff6e2" stroke-width=".269" stroke-linejoin="round"/>`
+  for (const [x, y, width, a] of flowerBeds) {
+    surface += `<g transform="translate(${x} ${y}) rotate(${(-a * 180) / Math.PI})">${rect(-width / 2, -0.103, width, 0.206, '#79af7e', 0.07)}${Array.from({ length: 7 }, (_, i) => `<circle cx="${((i - 3) * width) / 7.4}" cy="0" r=".068" fill="${i % 2 ? '#fff7dc' : '#ffb594'}"/>`).join('')}</g>`
+  }
+  surface +=
+    '<circle cx="2.31" cy="11.84" r=".62" fill="#efe6c7" stroke="#abc894" stroke-width=".14"/><circle cx="2.31" cy="11.84" r=".258" fill="#829b93" stroke="#dacbaa" stroke-width=".056"/>'
+  for (const [x, y, size] of stools)
+    surface += `<circle cx="${x}" cy="${y}" r="${0.655 * size}" fill="#eedebf"/>`
+  for (const [x, y] of studs)
+    surface += `<circle cx="${x}" cy="${y}" r=".073" fill="#fff8bf" stroke="#958355" stroke-width=".025"/>`
   out += plane(surface)
+  out += trees(pocketTrees)
+  for (const [x, y, s] of stools) {
+    out += box(x - 0.03, y - 0.03, 0.06, 0.06, 38, '#8a7552')
+    const [u, v] = xy(x, y, 39)
+    for (let i = 0; i < 10; i++) {
+      const edge = (j) =>
+        [u + Math.cos((j * Math.PI) / 5) * 30 * s, v + Math.sin((j * Math.PI) / 5) * 20 * s].join(',')
+      out += `<polygon points="${u},${v - 6} ${edge(i)} ${edge(i + 1)}" fill="${i % 2 ? '#fff9eb' : x > 11.5 ? '#ef8e63' : '#55b9aa'}"/>`
+    }
+  }
+  for (const side of [-1, 1])
+    out += box(pavilion[0] + 0.39 * side, pavilion[1] - 0.24, 0.059, 0.49, 39, '#ba8558')
+  for (let j = -3; j <= 3; j++)
+    out += box(pavilion[0] + j * 0.16, pavilion[1] - 0.32, 0.112, 0.64, 5, j % 2 ? '#9cc074' : '#d39b74', 40)
   for (const [x, c] of [
     [19.89, '#e2e7e8'],
     [20.47, '#90aebe'],

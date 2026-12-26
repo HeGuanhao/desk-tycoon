@@ -10,10 +10,21 @@ const (
 	ParkRate  = 15
 )
 
-// Daily hotel prices slightly exceed the highest unmodified house rent
-// at the same level. Even six fuel units cost less than one hotel day.
-var hotelRates = [4]int{0, 68_000, 124_000, 182_000}
-var fuelRates = [4]int{0, 5_000, 7_000, 9_000}
+// A hotel stay averages two nights, fuel averages 3.5 units. Use small,
+// fixed increments: a three-cell title already gets three chances per lap.
+var hotelRates = [4]int{0, 78_000, 86_000, 94_000}
+var fuelRates = [4]int{0, 50_000, 54_000, 58_000}
+
+const FuelStep = 2_000
+
+// Rates are fixed at check-in. Honour existing bookings after a tariff change.
+func validNightlyRate(rate int) bool {
+	switch rate {
+	case hotelRates[1], hotelRates[2], hotelRates[3], 68_000, 124_000, 182_000:
+		return true
+	}
+	return false
+}
 
 // Walk in both directions. Each corner benefits the nearest named street
 // on each side even if a shop or another large lot lies in between.
@@ -72,6 +83,7 @@ type ServiceReceipt struct {
 	Rate   int    `json:"rate"`
 	Paid   int    `json:"paid"`
 	Waived bool   `json:"waived"`
+	Step   int    `json:"step,omitempty"`
 }
 
 func (g *Game) canSpin() bool {
@@ -97,8 +109,8 @@ func (g *Game) resolveVisit() error {
 	earned := g.Players[b.Owner].RentEarned
 	if b.Building == "gas" {
 		r.Roll = 1 + g.rng.Intn(6)
-		p.RideReady = max(p.RideReady, g.Round+r.Roll+1)
-		g.pay(id, b.Owner, r.Rate*r.Roll, fmt.Sprintf("%s加油费 · %d 点，禁用载具 %d 天", Sites[i].Name, r.Roll, r.Roll))
+		r.Step = FuelStep
+		g.pay(id, b.Owner, r.Rate+r.Step*r.Roll, fmt.Sprintf("%s加油费 · 基础费 %d + %d 点 × %d", Sites[i].Name, r.Rate, r.Roll, r.Step))
 	} else {
 		r.Roll = 1 + g.rng.Intn(3)
 		p.Stay = &HotelStay{Anchor: i, Rate: r.Rate, Days: r.Roll, Left: r.Roll}
@@ -178,7 +190,7 @@ func (g *Game) restDay() bool {
 			label = "服刑"
 		}
 		if p.Wait == 0 {
-			p.Status = ""
+			p.Status, p.WaitSource = "", nil
 			g.notice(id, 0, "%s结束，下次行动从支路出发，走 5 格回到主路", label)
 		} else {
 			g.notice(id, 0, "%s休息一天，剩余 %d 天", label, p.Wait)

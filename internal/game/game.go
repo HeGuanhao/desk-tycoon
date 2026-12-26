@@ -16,30 +16,32 @@ type Action struct {
 }
 
 type Player struct {
-	Stay       *HotelStay `json:"stay,omitempty"`
-	Points     int        `json:"points"`
-	RideReady  int        `json:"rideReady"`
-	Basis      [4]int     `json:"basis"`
-	Name       string     `json:"name"`
-	Pos        int        `json:"pos"`
-	Cash       int        `json:"cash"`
-	Hand       []string   `json:"-"`
-	Cards      int        `json:"cards"`
-	Shares     [4]int     `json:"shares"`
-	Tickets    []int      `json:"tickets"`
-	Status     string     `json:"status"`
-	ReturnLeft int        `json:"returnLeft"`
-	Detour     int        `json:"detour"` // 0 forward, 1 reversed until the next toggle
-	Wait       int        `json:"wait"`
-	Out        bool       `json:"out"`
-	Worth      int        `json:"worth"`
-	Realty     int        `json:"realty"`
-	Count      int        `json:"count"`
-	RentEarned int        `json:"rentEarned"`
+	WaitSource    *EventSource `json:"waitSource,omitempty"`
+	ReverseSource *EventSource `json:"reverseSource,omitempty"`
+	Stay          *HotelStay   `json:"stay,omitempty"`
+	Points        int          `json:"points"`
+	Garage        []string     `json:"garage,omitempty"`
+	RideReady     int          `json:"rideReady"`
+	Basis         [4]int       `json:"basis"`
+	Name          string       `json:"name"`
+	Pos           int          `json:"pos"`
+	Cash          int          `json:"cash"`
+	Hand          []string     `json:"-"`
+	Cards         int          `json:"cards"`
+	Shares        [4]int       `json:"shares"`
+	Tickets       []int        `json:"tickets"`
+	Status        string       `json:"status"`
+	ReturnLeft    int          `json:"returnLeft"`
+	Detour        int          `json:"detour"` // 0 forward, 1 reversed until the next toggle
+	Wait          int          `json:"wait"`
+	Out           bool         `json:"out"`
+	Worth         int          `json:"worth"`
+	Realty        int          `json:"realty"`
+	Count         int          `json:"count"`
+	RentEarned    int          `json:"rentEarned"`
 }
 
 type Plot struct {
-	CityRent  int    `json:"cityRent,omitempty"`
 	ParkFee   int    `json:"parkFee,omitempty"`
 	ParkBonus int    `json:"parkBonus"`
 	Owner     int    `json:"owner"` // -1 means unowned
@@ -57,6 +59,7 @@ type Plot struct {
 	Meeting     bool   `json:"meeting"`
 	MeetingBy   *int   `json:"meetingBy,omitempty"`
 	Hazard      string `json:"hazard"`
+	PitBy       *int   `json:"pitBy,omitempty"`
 	Placed      bool   `json:"placed"`
 }
 
@@ -80,6 +83,7 @@ type Move struct {
 	Card       string    `json:"card,omitempty"`
 	Pace       *MovePace `json:"pace,omitempty"`
 	Outcome    string    `json:"outcome,omitempty"`
+	Trap       *TrapHit  `json:"trap,omitempty"`
 	Blocked    bool      `json:"blocked,omitempty"`
 	Who        int       `json:"who"`
 	From       int       `json:"from"`
@@ -90,16 +94,23 @@ type Move struct {
 	Dice       []int     `json:"dice"`
 }
 
-// DrawResult records only settled wins. It never exposes a future draw.
+// DrawSeat freezes eligibility and the ticket numbers before the pool resets.
+type DrawSeat struct {
+	Tickets []int `json:"tickets,omitempty"`
+	Out     bool  `json:"out,omitempty"`
+}
+
+// DrawResult records only settled draws. Older receipts have no seat snapshots.
 type DrawResult struct {
-	Serial    int    `json:"serial"`
-	Number    int    `json:"number"`
-	Guarantee int    `json:"guarantee"`
-	Stakes    int    `json:"stakes"`
-	Round     int    `json:"round"`
-	Pool      int    `json:"pool"`
-	Winners   int    `json:"winners"`
-	Hits      [4]int `json:"hits"`
+	Serial    int        `json:"serial"`
+	Number    int        `json:"number"`
+	Guarantee int        `json:"guarantee"`
+	Stakes    int        `json:"stakes"`
+	Round     int        `json:"round"`
+	Pool      int        `json:"pool"`
+	Winners   int        `json:"winners"`
+	Hits      [4]int     `json:"hits"`
+	Seats     []DrawSeat `json:"seats,omitempty"`
 }
 type Game struct {
 	City   []CityStory     `json:"city,omitempty"`
@@ -108,49 +119,49 @@ type Game struct {
 
 	Activity       []TurnResult `json:"activity,omitempty"`
 	tracking       *actionTrace
-	FinanceVersion int              `json:"financeVersion"`
-	Stakes         int              `json:"stakes"`
-	Guarantee      int              `json:"guarantee"`
-	Visit          *ServiceReceipt  `json:"visit,omitempty"`
-	Choice         string           `json:"choice,omitempty"`
-	Draws          []DrawResult     `json:"draws,omitempty"`
-	DrawResult     *DrawResult      `json:"drawResult,omitempty"`
-	First          int              `json:"first"`
-	MarketVersion  int              `json:"marketVersion"`
-	LandVersion    int              `json:"landVersion"`
-	UpgradeUsed    bool             `json:"upgradeUsed,omitempty"`
-	ShopAwarded    bool             `json:"shopAwarded,omitempty"`
-	Effects        []CardEffect     `json:"effects,omitempty"`
-	LastEvent      string           `json:"lastEvent"`
-	Events         []EventReport    `json:"events,omitempty"`
-	Rules          Rules            `json:"rules"`
-	Expensive      string           `json:"expensive"`
-	Until          int              `json:"until"`
-	Advisory       string           `json:"advisory"`
-	EventRound     int              `json:"eventRound"`
-	Serial         int              `json:"serial"`
-	Round          int              `json:"round"`
-	Rounds         int              `json:"rounds"`
-	Current        int              `json:"current"`
-	Phase          string           `json:"phase"` // roll, buy, upgrade, take, supply, shop, lottery, spin, target, done
-	Hot            int              `json:"hot"`
-	Players        []Player         `json:"players"`
-	Plots          [len(Sites)]Plot `json:"plots"`
-	ReturnRoad     map[int]*Plot    `json:"returnRoad,omitempty"`
-	History        [4][]int         `json:"history"`
-	ShockRound     [4]int           `json:"shockRound"`
-	Prices         [4]int           `json:"prices"`
-	Pot            int              `json:"pot"`
-	LastDraw       int              `json:"lastDraw"`
-	Offered        []string         `json:"offered"`
-	Cost           int              `json:"cost"`
-	Used           bool             `json:"used"`
-	Traded         bool             `json:"traded"`
-	Last           *Move            `json:"last"`
-	Log            []Record         `json:"log"`
-	Ranking        []int            `json:"ranking"`
-	rng            *rand.Rand
-	development    [4]int
+	FinanceVersion int             `json:"financeVersion"`
+	Stakes         int             `json:"stakes"`
+	Guarantee      int             `json:"guarantee"`
+	Visit          *ServiceReceipt `json:"visit,omitempty"`
+	Choice         string          `json:"choice,omitempty"`
+	Draws          []DrawResult    `json:"draws,omitempty"`
+	DrawResult     *DrawResult     `json:"drawResult,omitempty"`
+	First          int             `json:"first"`
+	MarketVersion  int             `json:"marketVersion"`
+	LandVersion    int             `json:"landVersion"`
+	UpgradeUsed    bool            `json:"upgradeUsed,omitempty"`
+	ShopAwarded    bool            `json:"shopAwarded,omitempty"`
+	Effects        []CardEffect    `json:"effects,omitempty"`
+	LastEvent      string          `json:"lastEvent"`
+	Events         []EventReport   `json:"events,omitempty"`
+	Rules          Rules           `json:"rules"`
+	Expensive      string          `json:"expensive"`
+	Until          int             `json:"until"`
+	Advisory       string          `json:"advisory"`
+	EventRound     int             `json:"eventRound"`
+	Serial         int             `json:"serial"`
+	Round          int             `json:"round"`
+	Rounds         int             `json:"rounds"`
+	Current        int             `json:"current"`
+	Phase          string          `json:"phase"` // roll, buy, upgrade, take, supply, shop, lottery, spin, target, done
+
+	Players     []Player         `json:"players"`
+	Plots       [len(Sites)]Plot `json:"plots"`
+	ReturnRoad  map[int]*Plot    `json:"returnRoad,omitempty"`
+	History     [4][]int         `json:"history"`
+	ShockRound  [4]int           `json:"shockRound"`
+	Prices      [4]int           `json:"prices"`
+	Pot         int              `json:"pot"`
+	LastDraw    int              `json:"lastDraw"`
+	Offered     []string         `json:"offered"`
+	Cost        int              `json:"cost"`
+	Used        bool             `json:"used"`
+	Traded      bool             `json:"traded"`
+	Last        *Move            `json:"last"`
+	Log         []Record         `json:"log"`
+	Ranking     []int            `json:"ranking"`
+	rng         *rand.Rand
+	development [4]int
 }
 
 func New(names []string, rounds int, seed int64) *Game {
@@ -158,7 +169,6 @@ func New(names []string, rounds int, seed int64) *Game {
 }
 func NewWithRules(names []string, rounds int, seed int64, rules Rules) *Game {
 	g := &Game{LandVersion: 1, MarketVersion: 1, Rules: rules, Rounds: rounds, Round: 1, FinanceVersion: 1, Pot: JackpotBase, Guarantee: JackpotBase, rng: rand.New(rand.NewSource(seed))}
-	g.Hot = g.rng.Intn(4)
 	for i, h := range History {
 		g.History[i] = append([]int(nil), h...)
 		g.Prices[i] = h[len(h)-1]
@@ -170,8 +180,8 @@ func NewWithRules(names []string, rounds int, seed int64, rules Rules) *Game {
 		g.Players = append(g.Players, Player{Name: n, Points: StartPoints, Cash: StartCash, Hand: []string{"plan", "bike", "car", g.randomCard()}})
 		g.Ranking = append(g.Ranking, i)
 	}
+	g.notice(-1, 0, "对局开始 · 每位玩家启动资金 %d，初始道具点 %d", StartCash, StartPoints)
 	g.refreshHazards()
-	g.notice(-1, 0, "本期热点：%s，小地租金上浮 30%%", Districts[g.Hot])
 	g.begin()
 	g.revalue()
 	g.openMonth(1)
@@ -205,6 +215,7 @@ func (g *Game) Apply(who int, a Action) error {
 		if err := g.upgradeWithCard(a.Arg); err != nil {
 			return err
 		}
+		g.collectGarage()
 		g.revalue()
 		return nil
 	}
@@ -213,6 +224,7 @@ func (g *Game) Apply(who int, a Action) error {
 			return errors.New("背包里没有这件道具")
 		}
 		g.notice(who, 0, "丢弃了%s", Tools[a.Card].Name)
+		g.collectGarage()
 		g.finishAction()
 		g.revalue()
 		return nil
@@ -245,6 +257,7 @@ func (g *Game) Apply(who int, a Action) error {
 	if err != nil {
 		return err
 	}
+	g.collectGarage()
 	// A salary received en route is provisional while the landing still
 	// requires a payment, takeover decision, spin, or event target.
 	if !g.tracking.settled && g.Phase != "take" && g.Phase != "spin" && g.Phase != "target" && g.goalReached() {
@@ -290,22 +303,20 @@ func (g *Game) decide(a Action) error {
 		if err := g.resolveTarget(a.Arg); err != nil {
 			return err
 		}
-	case "supply", "shop":
-		if a.Arg < 0 || a.Arg >= len(g.Offered) {
-			return errors.New("道具编号无效")
+	case "shop":
+		if err := g.checkoutShop(a); err != nil {
+			return err
+		}
+	case "supply":
+		if a.Arg < 0 || a.Arg >= len(g.Offered) || len(a.Picks) > 0 {
+			return errors.New("请选择一件免费道具")
 		}
 		if len(p.Hand) >= HandLimit {
 			return errors.New("背包已满")
 		}
 		card := g.Offered[a.Arg]
-		if g.Phase == "shop" {
-			if err := g.purchase(card); err != nil {
-				return err
-			}
-		} else {
-			p.Hand = append(p.Hand, card)
-			g.notice(g.Current, 0, "免费领取%s", Tools[card].Name)
-		}
+		p.Hand = append(p.Hand, card)
+		g.notice(g.Current, 0, "免费领取%s", Tools[card].Name)
 	case "lottery":
 		if err := g.buyTickets(a); err != nil {
 			return err
@@ -353,10 +364,6 @@ func (g *Game) endTurn() {
 			g.Current = g.First
 			if g.Round > g.Until {
 				g.Expensive = ""
-			}
-			if (g.Round-1)%3 == 0 {
-				g.Hot = (g.Hot + 1 + g.rng.Intn(3)) % 4
-				g.notice(-1, 0, "路况更新，%s成为热点，小地租金上浮 30%%", Districts[g.Hot])
 			}
 			g.refreshHazards()
 			if (g.Round-1)%5 == 0 {
@@ -442,7 +449,6 @@ func (g *Game) revalue() {
 		b.UpgradeCost = g.improvementCost(i)
 		b.Bonus = g.streetBonus(i)
 		b.ParkBonus = g.parkBonus(i)
-		b.CityRent = g.cityRent(i)
 		b.Rent = g.rentWithParks(i, b.ParkBonus)
 		b.ParkFee = 0
 		if b.ParkBonus > 0 {
@@ -465,7 +471,7 @@ func (g *Game) revalue() {
 			slot := g.Plots[i]
 			view := g.Plots[s.Anchor]
 			view.Meeting, view.MeetingBy = slot.Meeting, slot.MeetingBy
-			view.Hazard, view.Placed = slot.Hazard, slot.Placed
+			view.Hazard, view.Placed, view.PitBy = slot.Hazard, slot.Placed, slot.PitBy
 			g.Plots[i] = view
 		}
 	}

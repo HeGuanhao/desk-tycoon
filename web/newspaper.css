@@ -377,3 +377,434 @@
     font-size: 11px;
   }
 }
+
+/* A compact calendar keeps the three clocks visible while browsing news. */
+.dialog:has(.district-brief),
+.dialog:has(.paper-archive) {
+  max-height: min(92vh, calc(100dvh - 32px));
+}
+.dialog:has(.district-brief) {
+  width: min(660px, calc(100vw - 22px));
+}
+.dialog-content:has(.district-brief) {
+  background: #f6f9f8;
+  padding: 16px 20px 18px;
+}
+.district-brief {
+  color: #213e3b;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+.district-brief header,
+.district-brief h4,
+.brief-byline,
+.brief-live article,
+.district-brief footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.district-brief header {
+  font-size: 13px;
+  color: #536d66;
+  margin-bottom: 11px;
+  flex-direction: row-reverse;
+}
+.district-brief header span:first-child,
+.brief-link,
+.due-card span,
+.live-walk,
+.month-award {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.district-brief header span:last-child,
+.district-brief h4 {
+  font-size: 14px;
+  font-weight: 650;
+  color: #193e36;
+}
+.district-brief h4 {
+  margin: 17px 0 8px;
+}
+.due-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.due-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
+  white-space: normal;
+  align-content: start;
+  gap: 5px;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 13px;
+  border: 1px solid #cfe3db;
+  background: #e1f2e9;
+  color: #12614d;
+  padding: 13px 14px;
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.due-card:nth-child(2) {
+  border-color: #efdfc4;
+  background: #fcf0db;
+  color: #855019;
+}
+.due-card:nth-child(3) {
+  border-color: #d8e1f3;
+  background: #e8effc;
+  color: #325995;
+}
+.due-card::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  width: 70px;
+  aspect-ratio: 1;
+  right: -34px;
+  top: -22px;
+  border-radius: 50%;
+  border: 1px solid;
+  box-shadow:
+    0 0 0 7px,
+    0 0 0 14px,
+    0 0 0 21px;
+  opacity: 0.045;
+}
+button.due-card:hover {
+  border-color: currentColor;
+  filter: brightness(0.985);
+}
+.due-card strong {
+  font-size: 21px;
+  letter-spacing: 0.2px;
+  line-height: 1.4;
+}
+.due-card span {
+  font-weight: 600;
+}
+.due-card small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 11.5px;
+  color: inherit;
+}
+.brief-link {
+  color: #147754;
+  font-size: 12px;
+  gap: 2px;
+  font-weight: 500;
+}
+.brief-link:hover {
+  text-decoration: underline;
+}
+.brief-empty {
+  padding: 14px 15px;
+  color: #627771;
+  margin: 0;
+  font-size: 13px;
+}
+.brief-live,
+.brief-history {
+  border-radius: 12px;
+  border: 1px solid #dae6e2;
+  background: #fff;
+}
+.brief-live article,
+.brief-news {
+  padding: 11px 13px;
+  font-size: 13px;
+}
+.brief-live article > div {
+  flex: 1;
+  min-width: 0;
+}
+.live-story img,
+.brief-news .city-illustration {
+  border-radius: 8px;
+  object-fit: cover;
+  flex: none;
+}
+.district-brief article p {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  color: #506660;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.live-story small {
+  max-width: 32%;
+  overflow-wrap: anywhere;
+}
+.live-story small,
+.brief-byline small {
+  color: #60746f;
+  text-align: right;
+  font-size: 12px;
+  flex: none;
+}
+.brief-live > * + *,
+.brief-news + .brief-news {
+  border-top: 1px solid #edf2ef;
+}
+.live-walk {
+  padding: 11px 13px;
+  margin: 0;
+  font-size: 13px;
+}
+.live-people {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 5px 12px;
+  gap: 0 16px;
+}
+.live-people > div {
+  padding: 5px 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.live-people small {
+  margin-left: auto;
+  color: #7f5833;
+  font-size: 12px;
+}
+.brief-news {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.brief-news .city-illustration {
+  width: 90px;
+}
+.brief-news > div {
+  flex: 1;
+  min-width: 0;
+}
+.district-brief footer {
+  position: sticky;
+  bottom: -1px;
+  background: #f6f9f8;
+  padding-top: 10px;
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+.district-brief footer button {
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 11px;
+}
+.month-honors .month-podium {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 9px;
+}
+.month-podium > span {
+  display: flex;
+  align-items: center;
+}
+.month-piece {
+  width: 43px;
+  aspect-ratio: 208/260;
+  display: block;
+  position: relative;
+  flex: none;
+}
+.month-piece + .month-piece {
+  margin-left: -20px;
+}
+.month-piece i {
+  position: absolute;
+  inset: 0;
+  background: url('/lottery-crew.webp') var(--slot) 0 / 400% 200% no-repeat;
+  filter: drop-shadow(0 2px 1px #133c301e);
+  transform-origin: bottom center;
+}
+.month-piece.cheer i {
+  background-position-y: 100%;
+}
+.month-piece.sad i {
+  transform: rotate(-8deg) scaleY(0.92);
+  filter: saturate(0.78);
+}
+.month-piece::after {
+  position: absolute;
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  top: 0;
+  right: 2px;
+}
+.month-piece.cheer::after {
+  box-shadow:
+    0 0 #e6a63e,
+    -33px 5px #3cb18d,
+    -20px -4px #ecc550;
+}
+.month-piece.sad::after {
+  background: #71b7da;
+  border-radius: 65% 0 65% 65%;
+  transform: rotate(-36deg);
+  top: 39%;
+  right: 24%;
+  box-shadow: 0 0 0 1px #ffffff99;
+}
+.month-award {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fff5df;
+  color: #885123;
+  margin-top: 10px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  gap: 7px;
+}
+.month-award small {
+  margin-left: auto;
+  color: #90682d;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .event-story .month-piece.cheer i {
+    animation: podium-up 0.94s cubic-bezier(0.25, 0.75, 0.4, 1) 4;
+  }
+  .event-story .month-piece.cheer::after {
+    animation: podium-stars 0.94s ease-out 4;
+  }
+  .event-story .month-piece.sad i {
+    animation: podium-sigh 1.8s ease-in-out 3;
+  }
+  .event-story .month-piece.sad::after {
+    animation: podium-tear 1.8s ease-in 3;
+  }
+}
+@keyframes podium-up {
+  0%,
+  82%,
+  100% {
+    transform: none;
+  }
+  14% {
+    transform: scale(1.04, 0.9);
+  }
+  41% {
+    transform: translateY(-10px) rotate(-7deg) scale(0.98, 1.03);
+  }
+  68% {
+    transform: scale(1.05, 0.9);
+  }
+}
+@keyframes podium-stars {
+  0%,
+  12%,
+  95%,
+  100% {
+    opacity: 0;
+  }
+  42% {
+    opacity: 1;
+    transform: translateY(-6px) scale(1.1);
+  }
+  74% {
+    opacity: 0.45;
+    transform: translateY(-10px) scale(0.9);
+  }
+}
+@keyframes podium-sigh {
+  0%,
+  100% {
+    transform: rotate(-5deg) scaleY(0.96);
+  }
+  55% {
+    transform: rotate(-12deg) scaleY(0.87);
+  }
+}
+@keyframes podium-tear {
+  0%,
+  32% {
+    opacity: 0;
+    transform: translate(-4px, 0) rotate(-40deg) scale(0.4);
+  }
+  58% {
+    opacity: 1;
+  }
+  94%,
+  100% {
+    opacity: 0;
+    transform: translate(-3px, 16px) rotate(-40deg);
+  }
+}
+@media (max-width: 680px) {
+  .dialog-content:has(.district-brief) {
+    padding: 13px 11px;
+  }
+  .due-grid {
+    gap: 6px;
+  }
+  .due-card {
+    padding: 9px 7px;
+    border-radius: 9px;
+    font-size: 12px;
+  }
+  .due-card strong {
+    font-size: 16px;
+  }
+  .due-card small {
+    font-size: 10.5px;
+  }
+  .due-card span {
+    gap: 3px;
+  }
+  .due-card svg {
+    width: 14px;
+  }
+  .brief-news .city-illustration,
+  .brief-live article img {
+    width: 61px;
+    height: auto;
+  }
+  .brief-news,
+  .brief-live article {
+    padding: 10px;
+    gap: 8px;
+  }
+  .live-people {
+    grid-template-columns: 1fr;
+  }
+  .month-honors .month-podium {
+    padding: 4px 8px;
+  }
+  .month-piece {
+    width: 35px;
+  }
+  .month-piece + .month-piece {
+    margin-left: -17px;
+  }
+  .month-award {
+    font-size: 11px;
+  }
+}
+@media (max-width: 365px) {
+  .due-card span svg {
+    display: none;
+  }
+  .due-card strong {
+    font-size: 14px;
+  }
+  .month-podium > span:has(.month-piece + .month-piece) {
+    flex-wrap: wrap;
+  }
+}

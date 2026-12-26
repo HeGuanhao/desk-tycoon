@@ -23,9 +23,12 @@ export function budgetHint(g, total, rules) {
   if (!rules.reliefInterval || g.phase === 'done') return ''
   if (g.round >= g.rounds) return '最后一期不再发下期预算和周转补贴'
   const next = Math.ceil(g.round / rules.reliefInterval) * rules.reliefInterval
-  const budget = '期末预算 +' + num(rules.stipend)
+  const late = rules.operatingBase != null && g.round > (rules.monthLength || 30)
+  const extra = late ? Math.min(total.small || 0, rules.housingLimit) * rules.housingAllowance : 0
+  const amountDue = late ? rules.operatingBase + extra : rules.stipend
+  const budget = '期末预算 +' + num(amountDue) + (late ? '（含住宅补贴 ' + num(extra) + '）' : '')
   if (next >= g.rounds) return budget + ' · 本局后续没有周转补贴'
-  const now = total.cash + total.stocks + rules.stipend
+  const now = total.cash + total.stocks + amountDue
   const amount = Math.min(rules.reliefCap, Math.max(0, rules.liquidTarget - now))
   if (next === g.round)
     return budget + ' · 按当前现金和股票试算，本期周转补贴 +' + num(amount) + '，以期末结算为准'

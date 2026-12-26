@@ -134,7 +134,7 @@ func TestLongSchedulesAndDrawHistory(t *testing.T) {
 			}
 			if previous%DrawInterval == 0 {
 				d := g.Draws[draws-1]
-				if d.Pool != draws*JackpotBase || d.Guarantee != d.Pool || d.Stakes != 0 || d.Number < 1 || d.Number > 99 || d.Number != g.LastDraw || d.Round != previous || *g.DrawResult != d {
+				if d.Pool != draws*JackpotBase || d.Guarantee != d.Pool || d.Stakes != 0 || d.Number < 1 || d.Number > 99 || d.Number != g.LastDraw || d.Round != previous || !reflect.DeepEqual(*g.DrawResult, d) {
 					t.Fatal("stale payout", d)
 				}
 			}

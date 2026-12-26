@@ -852,12 +852,6 @@
   flex: 1;
   margin-right: -11px;
 }
-.route-block {
-  background: #fff4e4;
-  border-radius: 6px;
-  padding: 6px 9px;
-  color: #9c5322;
-}
 .route-order {
   margin-top: 12px;
   font-weight: 600;
@@ -908,4 +902,8 @@
     padding-inline: 5px;
     min-width: auto;
   }
+}
+
+.route-card .route-rail + p {
+  margin-top: 10px;
 }

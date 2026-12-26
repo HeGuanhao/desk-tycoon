@@ -318,17 +318,13 @@ func TestWreckRefundUsesActualPaidCosts(t *testing.T) {
 		g.Current = 1
 		g.begin()
 		g.Players[1].Hand = []string{"wreck"}
-		check(t, g, Action{Type: "card", Card: "wreck", Arg: i})
-		g = continueGame(t, g)
-		g.closePeriod()
-		if g.Plots[i].Owner != 0 {
-			t.Fatal("order executed early")
-		}
-		g.Round++
 		before := g.Players[0].Cash
-		g.closePeriod()
-		g.revalue()
-		if b := g.Plots[i]; b.Owner != -1 || b.Level != 0 || b.Value != 0 || b.Entry != 0 || b.Invested != 0 || g.Players[0].Cash-before != price+fee+Stipend || g.Players[0].Count != 0 {
+		check(t, g, Action{Type: "card", Card: "wreck", Arg: i})
+		if g.Players[0].Cash-before != price+fee || g.Current != 1 || g.Phase != "roll" {
+			t.Fatal("refund should settle before the throw")
+		}
+		g = continueGame(t, g)
+		if b := g.Plots[i]; b.Owner != -1 || b.Level != 0 || b.Value != 0 || b.Entry != 0 || b.Invested != 0 || g.Players[0].Cash-before != price+fee || g.Players[0].Count != 0 {
 			t.Fatal("wrong refund", i, b)
 		}
 		if g.Effects[len(g.Effects)-1].Card != "refund" {

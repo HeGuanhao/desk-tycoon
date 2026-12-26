@@ -22,16 +22,16 @@ func (g *Game) busyStreets() []int {
 }
 
 func (g *Game) streetDetain(s Street, status string) {
-	label := "集中体检"
+	label, origin := "集中体检", "flu"
 	if status == "jail" {
-		label = "专项稽查"
+		label, origin = "专项稽查", "raid"
 	}
 	var names, exempt []string
 	for id, p := range g.Players {
 		if p.Out || p.Pos < s.Start || p.Pos >= s.Start+s.Size {
 			continue
 		}
-		if g.detainAt(id, status, s.Name+label) {
+		if g.detainFromEvent(id, status, s.Name+label, origin) {
 			names = append(names, p.Name)
 		} else {
 			exempt = append(exempt, p.Name)
@@ -126,21 +126,31 @@ func (g *Game) resolveTarget(i int) error {
 	if !slices.Contains(g.targetOptions(), i) {
 		return errors.New("请选择有效的对手或大地")
 	}
+	other, protected := i, false
 	if g.Choice == "convert" {
+		old := g.Plots[i%Loop]
+		other = old.Owner
 		g.convertEstate(i)
+		protected = g.Plots[i%Loop].Building == old.Building
 	} else if g.Choice == "park" {
+		other = g.Plots[i].Owner
 		g.convertPark(i)
 	} else {
-		if g.detainAt(i, g.Choice, g.Players[g.Current].Name+" 指定 "+g.Players[i].Name) {
+		origin := "chooseHospital"
+		if g.Choice == "jail" {
+			origin = "chooseJail"
+		}
+		if g.detainFromEvent(i, g.Choice, g.Players[g.Current].Name+" 指定 "+g.Players[i].Name, origin) {
 			label := "住院"
 			if g.Choice == "jail" {
 				label = "入狱"
 			}
 			g.bulletin("%s 指定 %s%s 3 天", g.Players[g.Current].Name, g.Players[i].Name, label)
 		} else {
+			protected = true
 			g.bulletin("%s 使用免处罚卡，免去停留", g.Players[i].Name)
 		}
 	}
-	g.completeEvent()
+	g.completeEvent(other, protected)
 	return nil
 }

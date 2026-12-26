@@ -109,6 +109,7 @@ func (g *Game) draw() {
 	winner := -1
 	for i := range g.Players {
 		p := &g.Players[i]
+		result.Seats = append(result.Seats, DrawSeat{Tickets: append([]int(nil), p.Tickets...), Out: p.Out})
 		for _, n := range p.Tickets {
 			if n == num && !p.Out {
 				winner = i
@@ -132,6 +133,31 @@ func (g *Game) draw() {
 		g.Players[i].Tickets = nil
 	}
 	g.Guarantee, g.Pot, g.Stakes = JackpotBase, JackpotBase, 0
+}
+
+func (d DrawResult) validSeats(count int) bool {
+	if d.Seats == nil {
+		return true // Receipts saved before per-seat ticket history.
+	}
+	if len(d.Seats) != count {
+		return false
+	}
+	var seen [Numbers + 1]bool
+	var hits [4]int
+	winners := 0
+	for id, seat := range d.Seats {
+		for _, number := range seat.Tickets {
+			if number < 1 || number > Numbers || seen[number] {
+				return false
+			}
+			seen[number] = true
+			if number == d.Number && !seat.Out {
+				hits[id] = 1
+				winners++
+			}
+		}
+	}
+	return d.Hits == hits && d.Winners == winners
 }
 
 // Older saves used a 12-number pool with repeated tickets and a 2,000

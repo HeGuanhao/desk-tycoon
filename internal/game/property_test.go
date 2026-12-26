@@ -260,3 +260,74 @@ func TestResumePreEntryValuation(t *testing.T) {
 		t.Fatal("new upgrade after legacy restore")
 	}
 }
+
+func TestTakeoverAnyLevelOnePricePerTitle(t *testing.T) {
+	for _, kind := range []string{"house", "hotel", "gas", "lab"} {
+		for _, pos := range []int{1, 8, 9, 10} {
+			if (kind == "house") != (pos == 1) {
+				continue
+			}
+			anchor := Sites[pos].Anchor
+			for level := 1; level <= Sites[pos].Limit(); level++ {
+				g := fresh()
+				owned(g, anchor, 1, level, kind)
+				g.Players[0].Cash = 2_000_000
+				g.Players[0].Hand = []string{"take"}
+				g.revalue()
+				price := Sites[anchor].Price*3/2 + (level-1)*g.improvementCost(anchor)
+				before, other := g.Players[0], g.Players[1]
+				g.move(pos, nil)
+				if g.Phase != "take" || g.Cost != price {
+					t.Fatal(kind, pos, level, g.Phase, g.Cost)
+				}
+				g = continueGame(t, g)
+				check(t, g, Action{Type: "card", Card: "take", Arg: pos})
+				b, p := g.Plots[pos], g.Players[0]
+				if b.Owner != 0 || b.Level != level || b.Building != kind || b.Value != price || b.Invested != price || p.Worth != before.Worth || p.Cash != before.Cash-price || g.Players[1].Cash != other.Cash+price || p.Stay != nil || g.takeoverCost(anchor) != price {
+					t.Fatal(kind, pos, level, b, p)
+				}
+				g = continueGame(t, g)
+				g.Players[1].Hand = []string{"wreck"}
+				check(t, g, Action{Type: "card", Card: "wreck", Arg: anchor})
+				if g.Plots[pos].Owner != -1 || g.Players[0].Cash != before.Cash {
+					t.Fatal("wrong refund")
+				}
+			}
+		}
+	}
+}
+func TestInstantWreckFinalRoundShieldAndCheckout(t *testing.T) {
+	for _, guard := range []bool{true, false} {
+		g := fresh()
+		g.Round = g.Rounds
+		owned(g, 9, 1, 3, "hotel")
+		g.Plots[9].Invested = g.Plots[9].Value
+		paid := g.Plots[9].Invested
+		g.Players[0].Hand = []string{"wreck"}
+		g.Players[2].Pos = 8
+		g.Players[2].Stay = &HotelStay{Anchor: 9, Rate: hotelRates[3], Days: 2, Left: 2}
+		if guard {
+			g.Players[1].Hand = []string{"guard"}
+		}
+		rejectProperty(t, g, Action{Type: "card", Card: "wreck", Arg: 8}, Action{Type: "card", Card: "wreck", Arg: 12})
+		check(t, g, Action{Type: "card", Card: "wreck", Arg: 9})
+		r := g.Activity[len(g.Activity)-1]
+		if g.Current != 0 || g.Phase != "roll" || !g.Used || g.Players[0].has("wreck") || r.Other != 1 || r.Card != "wreck" || g.Players[1].has("guard") {
+			t.Fatal("wrong turn/receipt", r)
+		}
+		if guard {
+			if g.Plots[9].Level != 3 || g.Players[2].Stay == nil || g.Players[1].Cash != StartCash || len(r.Changes) != 0 {
+				t.Fatal("guard", r)
+			}
+		} else {
+			if g.Players[2].Stay != nil || g.Players[1].Cash != StartCash+paid || len(r.Changes) != 1 || r.Changes[0].Level != 0 || r.Changes[0].From != 1 {
+				t.Fatal("settlement", r)
+			}
+			for i := 8; i <= 10; i++ {
+				if b := g.Plots[i]; b.Level != 0 || b.Due != 0 || b.Owner != -1 || b.Rent != 0 {
+					t.Fatal(b)
+				}
+			}
+		}
+	}
+}

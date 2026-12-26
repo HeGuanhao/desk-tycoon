@@ -16,7 +16,6 @@ func fresh() *Game {
 	for i := range g.Players {
 		g.Players[i].Hand = nil
 	}
-	g.Hot = 3
 	g.revalue()
 	return g
 }
@@ -124,7 +123,7 @@ func TestLargeAndSmall(t *testing.T) {
 			t.Fatal(i)
 		}
 	}
-	if g.Plots[1].Rent != Sites[1].Base*580/100 {
+	if g.Plots[1].Rent != Sites[1].Base*180/100 {
 		t.Fatal("top rent")
 	}
 }

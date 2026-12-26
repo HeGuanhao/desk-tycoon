@@ -1,6 +1,6 @@
 import { $, S, esc, icon, button, colors, game, toast } from './ui.js'
-import { effect, soundStory, soundDraw, reaction } from './sound.js'
-import { freshIssues, cityMarkup, monthMarkup } from './newspaper.js'
+import { effect, soundStory, soundDraw, reaction, soundReport, soundCity } from './sound.js'
+import { freshIssues, cityMarkup, monthMarkup, productionSummary } from './newspaper.js'
 import { drawMarkup, freshDraws, freshStays, stayMarkup } from './bulletins.js'
 import { itemArt } from './item-art.js'
 import { portrait } from './people.js'
@@ -42,11 +42,16 @@ export function makeEventQueue(show, hide, clock = globalThis) {
     }
     current = queue.shift()
     show(current)
-    timer = clock.setTimeout(() => {
-      hide()
-      current = null
-      advance()
-    }, current.ms)
+    timer = clock.setTimeout(finish, current.ms)
+  }
+  function hideCurrent() {
+    clock.clearTimeout(timer)
+    hide()
+    current = null
+  }
+  function finish() {
+    hideCurrent()
+    advance()
   }
   function arrive() {
     clock.clearTimeout(fallback)
@@ -57,6 +62,7 @@ export function makeEventQueue(show, hide, clock = globalThis) {
     enqueue(batch, waitForLanding, hold = batch.at(-1)) {
       if (gate) arrive()
       if (!batch.length) return
+      if (current?.replay) hideCurrent()
       queue.push(...batch)
       if (waitForLanding) {
         const entry = (gate = hold)
@@ -70,11 +76,10 @@ export function makeEventQueue(show, hide, clock = globalThis) {
       advance()
     },
     closeMonth() {
-      if (!current?.month) return
-      clock.clearTimeout(timer)
-      hide()
-      current = null
-      advance()
+      if (current?.month) finish()
+    },
+    closeReplay() {
+      if (current?.replay) finish()
     },
     resolve(report) {
       const item = [current, ...queue].find((q) => q?.event?.serial === report.serial)
@@ -125,14 +130,14 @@ export function newEffects(g, prev) {
   const last = prev.effects?.at(-1)?.id || 0
   return (g.effects || []).filter((entry) => entry.id > last)
 }
-export function effectMarkup({ notice, actor, title, ms }) {
+export function effectMarkup({ notice, actor, title, ms, players }) {
   const { card, who, round, text } = notice
   if (card === 'mayor') {
     return `<article class="event-story lucky mayor-story" style="--story-time:${ms}ms" data-card="mayor">
       <div class="story-scene">${artwork({ id: 'giveaway', title: '市长颁奖' })}
         <span class="story-tag">${icon('star', 15)} 园区公告 <i></i> 第 ${round} 期</span>
       </div>
-      <div class="story-text"><h2>市长颁发大亨奖金</h2><p>十期经营辛苦了！本次奖励已经发到每个人的道具包。</p>
+      <div class="story-text"><h2>市长颁发大亨奖金</h2><p>${notice.output?.length ? '本期建筑产出已结算' : '十期经营辛苦了！本次奖励已经发到每个人的道具包。'}</p>${productionSummary(notice.output, players || [])}
         <div class="story-outcome">全员道具点 +${S.cat.mayorPoints}</div></div>
       <div class="story-clock" aria-hidden="true"></div></article>`
   }
@@ -148,21 +153,36 @@ function showStory(item, update) {
   const root = $('#event-flash')
   if (update && !root.hidden) {
     root.querySelector('.story-outcome').textContent = item.event.result
+    soundStory(item, true)
     return
   }
   root.classList.toggle('compact-flash', !!item.compact)
   if (item.month) {
     root.innerHTML = monthMarkup(item)
+    soundReport(item.month)
     effect('good')
   } else if (item.city) {
     root.innerHTML = cityMarkup(item)
+    soundCity(item.city)
     effect(item.info.good ? 'good' : 'bad')
   } else if (item.draw) {
     root.innerHTML = drawMarkup(item)
-    effect('wheel')
+    if (!item.replay) effect('wheel')
+    const card = root.querySelector('.lotto-show')
     const delay = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1680
+    card.style.setProperty('--reel-time', delay + 'ms')
     revealTimer = setTimeout(() => {
-      if (!S.report && !document.hidden && !root.hidden) soundDraw(item.draw)
+      if (S.report || root.hidden || !card.isConnected) return
+      card.classList.add('revealed')
+      // A carried ticket can be several rows down. Reveal it without moving
+      // the surrounding game, even if the modal underneath has its own scroll.
+      const hit = card.querySelector('.lotto-hit')
+      if (hit) {
+        const list = hit.parentElement
+        if (hit.offsetTop + hit.offsetHeight > list.clientHeight)
+          list.scrollTop = hit.offsetTop - (list.clientHeight - hit.offsetHeight) / 2
+      }
+      if (!item.replay && !document.hidden) soundDraw(item.draw)
     }, delay)
   } else if (item.stay) {
     root.innerHTML = stayMarkup(item)
@@ -184,12 +204,35 @@ export const stories = makeEventQueue(showStory, () => {
   el.replaceChildren()
 })
 
+function drawStory(g, draw, replay = false) {
+  return {
+    draw,
+    replay,
+    players: g.players,
+    rounds: g.rounds,
+    you: S.room?.you,
+    finished: g.phase === 'done' && draw.round === g.round,
+    ms: S.cat.showTimes?.draw || 5600,
+  }
+}
+
+// Replays are local. They never request another draw or replay a cash award.
+export function replayDraw(round) {
+  const g = game()
+  const draw = g?.draws?.find((d) => d.round === round)
+  if (draw && !S.report && !stories.busy()) stories.enqueue([drawStory(g, draw, true)])
+}
+
 export function receiveStories(g, prev, landing, spinReceipt = false) {
   if (S.report || !prev || !g) return
   const pending = prev.events?.at(-1)
   if (pending?.pending) {
     const settled = g.events?.find((e) => e.serial === pending.serial && !e.pending)
-    if (settled && !stories.resolve(settled)) toast(settled.result)
+    if (settled && !stories.resolve(settled)) {
+      toast(settled.result)
+      const info = S.cat.events?.find((e) => e.id === settled.id)
+      if (info) soundStory({ event: settled, info }, true)
+    }
   }
   const batch = freshIssues(g, prev, S.cat)
   const reports = new Set(batch.filter((item) => item.month).map((item) => item.month.round))
@@ -202,7 +245,7 @@ export function receiveStories(g, prev, landing, spinReceipt = false) {
     const ms = mayor
       ? S.cat.showTimes?.mayor || 3000
       : Math.max(1250, (notice.text.length > 35 ? 2650 : 1950) / (S.motionSpeed || 1))
-    batch.push({ notice, actor, title, compact: !mayor, ms })
+    batch.push({ notice, actor, title, players: g.players, compact: !mayor, ms })
   }
   for (const event of newReports(g, prev)) {
     const info = S.cat.events?.find((e) => e.id === event.id)
@@ -212,14 +255,7 @@ export function receiveStories(g, prev, landing, spinReceipt = false) {
     image.src = '/events/' + encodeURIComponent(info.id) + '.webp'
     batch.push({ event, info, actor, image, ms: S.cat.eventMS || 3000 })
   }
-  for (const draw of freshDraws(g, prev))
-    batch.push({
-      draw,
-      players: g.players,
-      rounds: g.rounds,
-      finished: g.phase === 'done' && draw.round === g.round,
-      ms: S.cat.showTimes?.draw || 4200,
-    })
+  for (const draw of freshDraws(g, prev)) batch.push(drawStory(g, draw))
   for (const stay of freshStays(g, prev, S.room?.you))
     batch.push({
       stay,

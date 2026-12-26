@@ -3,7 +3,7 @@ import { portrait } from './people.js'
 import { invitationBlock } from './invite.js'
 import { playbackSpeeds } from './camera.js'
 import { itemSummary, itemSymbol, rideTip, storeCards } from './commerce.js'
-import { aimChoices, landingCardReady } from './targeting.js'
+import { aimChoices, directTool, landingCardReady } from './targeting.js'
 
 const close = () => button('dismiss', '关闭', 'outline')
 const footer = (html) => `<div class="dialog-end">${html}</div>`
@@ -123,7 +123,6 @@ function readiness(id, p) {
   if (id !== 'plan' && mine() && g.used) return '本期已用卡'
   if (t.target === 'landing') return landingCardReady(id) ? '可使用' : timing(id)
   if (!rollable()) return '等待掷骰阶段'
-  if (id === 'wreck' && g.round === g.rounds) return '已到末期'
   if (t.target && t.target !== 'player' && !aimChoices(id).length) return '暂无目标'
   return '可使用'
 }
@@ -132,9 +131,10 @@ function bagTile(i, id, p) {
   const count = inventory(i).filter((k) => k === id).length
   const owned = i === S.room.you && count > 0
   const state = owned ? readiness(id, p) : count ? timing(id) : '未持有'
+  const direct = owned && directTool(id) && aimChoices(id).length > 0
   return button(
-    owned ? 'tool:' + id : 'inspectItem:' + i + ':' + id,
-    `${itemSymbol(id)}<span><b>${S.cat.tools[id].name}</b><small>${itemSummary(id)}</small><em class="${state === '可使用' ? 'available' : ''}">${state}</em></span>
+    direct ? 'aim:' + id : owned ? 'tool:' + id : 'inspectItem:' + i + ':' + id,
+    `${itemSymbol(id)}<span><b>${S.cat.tools[id].name}</b><small>${itemSummary(id)}</small><em class="${state === '可使用' ? 'available' : ''}">${direct ? (id === 'wreck' ? '地图选楼 · 点击即拆' : '在地图上放置') : state}</em></span>
     <strong>×${count}</strong>`,
     'bag-tile' + (count ? '' : ' missing'),
   )
@@ -179,6 +179,7 @@ export function bagPage(i) {
     `<section class="bag-page">
       <div class="bag-owners" role="group" aria-label="查看玩家道具">${tabs}</div>
       <div class="bag-summary"><b>已持有 ${cards.length} / ${S.cat.handLimit}</b><small>${note}</small></div>
+      ${p.garage?.length ? `<p class="callout">车库暂存 ${p.garage.length} / 2 · ${p.garage.map((c) => S.cat.tools[c]?.name).join('、')}，背包腾出空位自动补入。</p>` : ''}
       ${held.length ? tiles(held) : '<p class="empty-bag">暂时没有道具。路面礼盒、商店和发薪点都能补给。</p>'}
       <details class="bag-index"><summary>未持有的道具 · ${rest.length} 种</summary>${tiles(rest)}</details>
       ${footer(button('roadInfo', '路面图例', 'outline') + close() + more)}

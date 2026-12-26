@@ -7,7 +7,7 @@ func (g *Game) BotAction() Action {
 	p := &g.Players[id]
 	accept, skip := Action{Type: "accept"}, Action{Type: "skip"}
 	left := g.Rounds - g.Round
-	reserve := 95000
+	reserve := g.botReserve()
 	switch g.Phase {
 	case "spin":
 		return accept
@@ -52,31 +52,9 @@ func (g *Game) BotAction() Action {
 		}
 		return accept
 	case "supply", "shop":
-		if len(p.Hand) >= HandLimit {
-			return skip
-		}
-		best := -1
-		for j, c := range g.Offered {
-			if g.Phase == "shop" && p.Points < PointPrices[c] {
-				continue
-			}
-			score := map[string]int{"build": 9, "pass": 8, "plan": 7, "meet": 6, "take": 4, "bike": 5, "car": 6, "reverse": 2, "proof": 3, "pit": 3, "lower": 6, "wreck": 7, "guard": 5}[c]
-			if c == "build" && p.Count == 0 {
-				score = 2
-			}
-			if p.has(c) {
-				score /= 2
-			}
-			if score > best {
-				accept.Arg, best = j, score
-			}
-		}
-		if best < 0 {
-			return skip
-		}
-		return accept
+		return g.botShop(reserve)
 	case "take":
-		if p.Cash-g.Cost < 300000 || left < 3 {
+		if !g.botAcquire(Sites[p.Pos].Anchor, reserve) {
 			return skip
 		}
 		return Action{Type: "card", Card: "take", Arg: Sites[p.Pos].Anchor}
@@ -96,14 +74,7 @@ func (g *Game) BotAction() Action {
 			return skip
 		}
 		if Sites[p.Pos].Kind == "large" {
-			// Prefer a park when we also own much of either adjoining street.
-			accept.Arg = 0
-			if (p.Count+g.Round+p.Pos)%3 == 0 {
-				accept.Arg = 2
-			}
-			if g.localTitles(Sites[p.Pos].Anchor) >= 2 && left >= 4 {
-				accept.Arg = 1
-			}
+			accept.Arg = g.botBuilding(Sites[p.Pos].Anchor)
 		}
 		return accept
 	case "roll":
@@ -111,11 +82,12 @@ func (g *Game) BotAction() Action {
 		return skip
 	}
 	if !g.UpgradeUsed && p.has("build") {
-		for j, b := range g.Plots {
-			if canonical(j) && b.Owner == id && b.Level > 0 && b.Due == 0 && b.Level < Sites[j].Limit() && p.Cash >= g.improvementCost(j)+reserve {
-				return Action{Type: "card", Card: "build", Arg: j}
-			}
+		if i := g.botUpgrade(reserve); i >= 0 {
+			return Action{Type: "card", Card: "build", Arg: i}
 		}
+	}
+	if a, ok := g.botTrade(reserve); ok {
+		return a
 	}
 	if !g.Used {
 		for j, b := range g.Plots {
@@ -123,72 +95,14 @@ func (g *Game) BotAction() Action {
 				return Action{Type: "defend", Arg: j}
 			}
 		}
-		if p.has("plan") && p.Pos < Loop {
-			best, steps := -10000000, 1
-			for d := 1; d <= 6; d++ {
-				direction := 1
-				if p.Detour > 0 {
-					direction = -1
-				}
-				pos := (p.Pos + direction*d + len(Sites)) % len(Sites)
-				b, s := g.Plots[pos], g.site(pos)
-				score := 0
-				if pos <= p.Pos && direction > 0 {
-					score += Salary
-				}
-				switch {
-				case b.Owner == id:
-					if b.Level < s.Limit() && p.Cash >= g.improvementCost(pos)+reserve {
-						score += s.Base + 42000
-					}
-				case b.Owner >= 0:
-					score -= b.Rent
-				case s.Land() && b.Asking+reserve <= p.Cash:
-					score += s.Base
-					if s.Kind == "large" {
-						score += 55000
-					}
-					if s.Zone == g.Hot {
-						score += 20000
-					}
-				case s.Kind == "pay" && direction > 0:
-					score += 60000
-				case s.Kind == "shop":
-					score += 34000
-				case s.Kind == "supply":
-					score += 38000
-				case (s.Kind == "jail" && g.Rules.Jail) || (s.Kind == "hospital" && g.Rules.Hospital):
-					score -= 210000
-				case s.Kind == "lottery" && g.hasDraw():
-					score += 20000
-				}
-				if b.Hazard == "audit" || b.Hazard == "pit" {
-					score -= 210000
-				}
-				if b.Hazard == "cash" {
-					score += 80000
-				}
-				if score > best {
-					best, steps = score, d
-				}
-				if b.blocks(id) {
-					break
-				}
-			}
-			return Action{Type: "card", Card: "plan", Arg: steps}
-		}
+		// Use a non-moving card before the movement decision. A planned
+		// step remains legal after it, and still consumes the only roll.
 		for _, card := range p.Hand {
 			switch card {
-			case "bike", "car":
-				if p.RideReady > g.Round {
-					continue
-				}
-				return Action{Type: "card", Card: card}
 			case "reverse":
 				if p.Detour > 0 {
 					return Action{Type: "card", Card: card, Arg: id}
 				}
-				// Turn a rival away from an imminent payday.
 				for i, q := range g.Players {
 					if i != id && !q.Out && q.Detour == 0 && q.Pos >= Loop-6 && q.Pos < Loop {
 						return Action{Type: "card", Card: card, Arg: i}
@@ -201,51 +115,166 @@ func (g *Game) BotAction() Action {
 			}
 		}
 	}
-	if g.Rules.Stocks && !g.Traded {
-		for j, n := range p.Shares {
-			if n > 0 && (p.Cash < 200000 || g.Prices[j] > History[j][len(History[j])-1]+100) {
-				return Action{Type: "trade", Arg: j, Qty: -min(n, 50)}
-			}
+	if p.has("plan") {
+		if steps := g.botSteps(reserve); steps > 0 {
+			return Action{Type: "card", Card: "plan", Arg: steps}
 		}
-		if p.Cash > 680000 && g.buyingPower(id) >= Lot*g.Prices[g.Hot] && left > 1 && (g.Round+p.Pos)%3 == 0 {
-			return Action{Type: "trade", Arg: g.Hot, Qty: Lot}
+	}
+	if !g.Used && p.RideReady <= g.Round {
+		for _, card := range []string{"car", "bike"} {
+			if p.has(card) && !g.roadAt(next(p.Pos, 1-p.Detour*2)).blocks(id) {
+				return Action{Type: "card", Card: card}
+			}
 		}
 	}
 	return Action{Type: "roll"}
 }
 
+// Evaluate reachable *physical* stops. No knowledge of future dice, hidden
+// hands, or future random events. Never plan an impossible move past a barrier.
+func (g *Game) botSteps(reserve int) int {
+	id := g.Current
+	p := &g.Players[id]
+	dir := 1 - 2*p.Detour
+	pos := p.Pos
+	best, worst, steps, travel := -1_000_000, 1_000_000, 0, 0
+	for d := 1; d <= 6; d++ {
+		pos = next(pos, dir)
+		if pos == 0 && dir > 0 {
+			travel += Salary
+		}
+		b := g.roadAt(pos)
+		score := travel
+		unsafe := false
+		if b != nil {
+			switch b.Hazard {
+			case "cash":
+				score += 80_000
+			case "bag":
+				score += 45_000
+			case "pit", "audit":
+				unsafe = true
+			}
+		}
+		if pos < Loop {
+			s := g.site(pos)
+			switch {
+			case (s.Kind == "hospital" && g.Rules.Hospital) || (s.Kind == "jail" && g.Rules.Jail):
+				unsafe = true
+			case s.Kind == "detour":
+				score -= dir * 50_000
+			case s.Kind == "pay" && dir > 0:
+				score += 60_000
+			case s.Kind == "shop":
+				score += 30_000 + min(12, p.Points)*6_000
+			case s.Kind == "supply":
+				score += 45_000
+			case s.Kind == "lottery" && g.hasDraw():
+				score += 15_000
+			case s.Land() && b.Owner == id:
+				if b.Level < s.Limit() && p.Cash+travel >= g.improvementCost(pos)+reserve {
+					score += 36_000
+				}
+			case s.Land() && b.Owner < 0 && p.Cash+travel >= g.ask(pos)+reserve:
+				score += s.Base + 25_000
+			case b.Owner >= 0:
+				if b.Building == "hotel" {
+					score -= 2 * b.Rent
+				}
+				if b.Building == "gas" {
+					score -= b.Rent + 3*FuelStep
+				}
+				if b.Building == "house" && !p.has("pass") {
+					score -= b.Rent
+				}
+			}
+		}
+		if unsafe {
+			if p.has("proof") {
+				score -= 35_000
+			} else {
+				score -= 300_000
+			}
+		}
+		if score > best {
+			steps, best = d, score
+		}
+		worst = min(worst, score)
+		if b.blocks(id) {
+			break
+		}
+	}
+	if best-worst < 20_000 && g.Round < g.Rounds {
+		return 0
+	}
+	return steps
+}
+
 // Compare eligible properties on the whole board instead of attacking the
 // lowest numbered street every time. Only public board information is used.
 func (g *Game) botTarget(card string) int {
-	id, left := g.Current, g.Rounds-g.Round
+	id := g.Current
 	best, highest := -1, -1
 	if card == "meet" || card == "pit" {
 		if card == "pit" && !g.Rules.Hospital {
 			return -1
 		}
+		// A block can force a rent payment; a mine only triggers on a
+		// landing, so do not plant one where we are about to step.
 		for _, spot := range g.Players[id].nearbyRoad() {
 			if !g.clearRoad(spot.pos) || card == "pit" && spot.offset > 0 {
 				continue
 			}
-			score := 0
-			if b := g.roadAt(spot.pos); card == "meet" && b != nil && b.Owner == id {
-				score = b.Rent
-			}
+			reach := 0
+			occupied := false
 			for i, q := range g.Players {
 				if i == id || q.Out {
 					continue
 				}
-				for _, arrival := range q.nearbyRoad() {
-					if arrival.offset > 0 && arrival.pos == spot.pos {
-						score += (7 - arrival.offset) * 15000
+				if q.Pos == spot.pos {
+					occupied = true
+					break
+				}
+				if q.Wait > 0 || q.Stay != nil {
+					continue
+				}
+				pos := q.Pos
+				for d := 1; d <= 6; d++ {
+					pos = next(pos, 1-2*q.Detour)
+					if pos == spot.pos {
+						reach += 7 - d
+						break
+					}
+					if g.roadAt(pos).blocks(i) {
+						break
 					}
 				}
 			}
-			if score > highest && (score > 0 || card == "pit") {
+			if occupied {
+				continue
+			}
+			score := reach * 15_000
+			if card == "meet" && spot.pos < Loop {
+				b, s := g.Plots[spot.pos], g.site(spot.pos)
+				switch {
+				case b.Owner == id:
+					score += b.Rent
+				case b.Owner >= 0:
+					score -= b.Rent
+				case s.Kind == "shop" || s.Kind == "supply" || s.Kind == "pay":
+					score -= 45_000
+				case s.Kind == "hospital" && g.Rules.Hospital || s.Kind == "jail" && g.Rules.Jail:
+					score += 36_000
+				}
+			}
+			if score > highest && score > 0 {
 				highest, best = score, spot.pos
 			}
 		}
 		return best
+	}
+	if !g.Rules.Damage {
+		return -1
 	}
 	for j, b := range g.Plots {
 		if !canonical(j) || b.Owner < 0 || b.Level < 1 {
@@ -254,15 +283,24 @@ func (g *Game) botTarget(card string) int {
 		own := b.Owner == id
 		score := b.Rent
 		if b.Building == "park" {
-			score += b.Level * 35000
+			score += b.Level * 4_000
+		}
+		if b.Building == "hotel" {
+			score *= 2
+		}
+		if b.Building == "lab" {
+			score += b.Level * 14_000
 		}
 		if b.Building == "gas" {
 			score += b.Level * 12000
 		}
-		if card != "wreck" && card != "lower" || own || b.Due > 0 || (card == "wreck" && (left < 1 || b.Level < 2)) {
+		if card != "wreck" && card != "lower" || own || b.Due > 0 {
 			continue
 		}
-		score += g.Players[b.Owner].Worth / 50
+		score += g.Players[b.Owner].Worth / 100
+		if card == "lower" && b.Level >= 2 {
+			score += g.improvementCost(j)
+		}
 		if score > highest {
 			highest, best = score, j
 		}

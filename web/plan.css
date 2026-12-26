@@ -690,3 +690,36 @@
   stroke: #ffefb6;
   stroke-width: 5;
 }
+
+.plan-canvas[data-aim='wreck'] {
+  --aim-pointer: url('./cursor-wreck.svg') 5 5, crosshair;
+}
+.plan-canvas[data-aim='meet'] {
+  --aim-pointer: url('./cursor-meet.svg') 16 15, crosshair;
+}
+.plan-canvas[data-aim='pit'] {
+  --aim-pointer: url('./cursor-pit.svg') 16 17, crosshair;
+}
+.plan-canvas.aiming:not([data-aim='']):not(.dragging)
+  :is(.board-surface, .board-pin, #city, #city *, #cast, #cast *) {
+  cursor: var(--aim-pointer) !important;
+}
+.plan-canvas.aiming:not([data-aim='']) #aim-bar span {
+  width: 136px;
+}
+.plan-canvas .board-pin.wrench-pin {
+  background: var(--piece) url('./cursor-wreck.svg') center / 16px no-repeat;
+  border-color: white;
+  box-shadow: 0 1px 4px #19394a47;
+}
+.plan-canvas .board-pin.wrench-pin:is(:hover, .selected) {
+  background-color: #f8ba4e;
+  background-image: url('./cursor-wreck.svg');
+}
+@container (max-width:365px) {
+  .plan-canvas.aiming:not([data-aim='']) #aim-bar span {
+    width: 80px;
+    white-space: normal;
+    line-height: 1.3;
+  }
+}

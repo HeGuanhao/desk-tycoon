@@ -191,6 +191,15 @@ export function createTable(map, handlers) {
     for (const obj of land.world.children) if (obj.userData.obstacle) blockers.push(obj)
     targets.push(land.vessel)
   }
+  function finishLift(id) {
+    const state = lifted.get(id)
+    if (!state) return
+    state.shell?.removeFromParent()
+    const m = blocks.get(id)
+    m.position.y = m.rotation.z = 0
+    m.scale.y = 1
+    lifted.delete(id)
+  }
   function sync(delta, changes) {
     let paint = false
     const next = [S.rules.hospital, S.rules.jail].join()
@@ -209,20 +218,29 @@ export function createTable(map, handlers) {
       paint = true
     }
     if (mapNight && (delta?.lots.length || delta?.tiles.size)) sight.clear()
+    const effects = new Map(moving() ? (changes || []).map((c) => [c.id, c.effect]) : [])
     for (const p of delta?.lots ?? sites) {
-      lifted.delete(p.id)
+      finishLift(p.id)
+      const effect = effects.get(p.id)
+      const prev = blocks.get(p.id)
+      let shell
+      if (effect === 'demolished' && prev) {
+        // Geometry is cached. This temporary, non-pickable mesh has no
+        // lights, parcel identity, or shadow to leave behind after impact.
+        shell = new T.Mesh(prev.geometry, mat)
+        shell.position.set(p.x, 0.006, p.y)
+        shell.userData.shared = true
+        scene.add(shell)
+      }
       buildLot(p)
       paint = true
-    }
-    if (moving()) {
-      for (const c of changes || []) {
-        const built = c.effect === 'built'
-        lifted.set(c.id, {
+      if (effect)
+        lifted.set(p.id, {
           time: performance.now(),
-          effect: c.effect,
-          duration: built ? constructionTime() : 438 / S.motionSpeed,
+          effect,
+          shell,
+          duration: effect === 'built' || effect === 'demolished' ? constructionTime() : 438 / S.motionSpeed,
         })
-      }
     }
     if (paint) {
       lights.refresh()
@@ -387,6 +405,12 @@ export function createTable(map, handlers) {
         const p = road[pos]?.plot
         const selected = active === item
         const c = selected ? '#ffb11f' : item.offset < 0 ? '#3667ae' : '#0b9863'
+        if (S.aim === 'wreck' && p) {
+          rimMark(b, p.x, p.y, p.big ? 1.731 : 0.997, c, 0.131)
+          const height = blocks.get(pos)?.userData.height ?? 0.65
+          choices.push({ pos, lot: [p.x, p.y, height], active: selected, c })
+          continue
+        }
         rimMark(b, x, z, 0.865, c, 0.164)
         if (p && !item.offset) rimMark(b, p.x, p.y, p.big ? 1.731 : 0.997, c, 0.131)
         const label = item.offset ? (item.offset > 0 ? '前' : '后') + Math.abs(item.offset) : '✓'
@@ -693,17 +717,20 @@ export function createTable(map, handlers) {
       const m = blocks.get(id)
       const k = moving() ? clamp((now - anim.time) / anim.duration, 0, 1) : 1
       const progress = Math.sin(k * PI)
-      if (anim.effect === 'built') {
+      if (anim.shell) {
+        const drop = clamp((k - 0.215) / 0.365, 0, 1)
+        const shake = Math.sin(PI * clamp(k / 0.58, 0, 1))
+        anim.shell.rotation.z = 0.055 * Math.sin(k * PI * 11) * shake
+        anim.shell.scale.y = 1 - drop * drop
+        anim.shell.visible = drop < 1
+      } else if (anim.effect === 'built') {
         const rise = clamp((k - 0.36) / 0.47, 0, 1)
         m.scale.y = 0.39 + 0.61 * ease(rise) + 0.1 * Math.sin(rise * PI)
       } else if (anim.effect === 'damaged') m.rotation.z = 0.069 * Math.sin(5 * k * PI) * progress
       else m.position.y = progress * 0.143
       if (k < 1) again = true
       else {
-        lifted.delete(id)
-        m.scale.y = 1
-        m.position.y = 0
-        m.rotation.z = 0
+        finishLift(id)
         renderer.shadowMap.needsUpdate = true
       }
     }
@@ -723,12 +750,7 @@ export function createTable(map, handlers) {
     closeMenu()
     inspect(null)
     peerActions.clear()
-    for (const id of lifted.keys()) {
-      const m = blocks.get(id)
-      m.scale.y = 1
-      m.rotation.z = m.position.y = 0
-    }
-    lifted.clear()
+    for (const id of lifted.keys()) finishLift(id)
     sight.clear()
     dice?.stop()
     movingId = -1

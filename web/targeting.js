@@ -108,13 +108,17 @@ export function landChoices(id) {
     return [{ pos, arg: pos }]
   })
 }
+// These cards resolve with one deliberate click on the board.
+export function directTool(id) {
+  return ['wreck', 'pit', 'meet'].includes(id)
+}
 export function aimChoices(id = S.aim) {
   if (!id || !toolReady(id)) return []
   if (id === 'plan') return pathChoices(me(), S.room.you, game().plots, 6, game().returnRoad)
-  if (id === 'wreck' && game().round >= game().rounds) return []
   return landChoices(id).filter(({ pos }) => id !== 'build' || game().plots[pos].upgradeCost <= me().cash)
 }
 export function aimResult(pos, isLot = false) {
+  if (S.aim === 'wreck' && !isLot) return null
   const list = aimChoices()
   if (S.aim === 'pit' || S.aim === 'meet') return isLot ? null : list.find((c) => c.pos === pos)
   const anchor = S.cat.sites[pos]?.anchor

@@ -3,8 +3,9 @@ package game
 // Only settled reports go to clients. The next issue and the opening
 // balances stay in the private room checkpoint, never in a shared snapshot.
 const MonthLength = 30
+const encouragement = 50_000
 
-var BulletinMS = map[string]int{"mayor": 3000, "draw": 4200, "city": 4000, "month": 7200}
+var BulletinMS = map[string]int{"mayor": 3000, "draw": 5600, "city": 4000, "month": 7200}
 
 type Calendar struct {
 	Due      int             `json:"due,omitempty"`
@@ -23,6 +24,7 @@ type MonthAccount struct {
 }
 
 type MonthRow struct {
+	Bonus  int  `json:"bonus,omitempty"`
 	Who    int  `json:"who"`
 	Worth  int  `json:"worth"`
 	Profit int  `json:"profit"`
@@ -35,11 +37,12 @@ type MonthRow struct {
 }
 
 type MonthlyReport struct {
-	Serial  int        `json:"serial"`
-	Round   int        `json:"round"`
-	From    int        `json:"from"`
-	Partial bool       `json:"partial,omitempty"`
-	Rows    []MonthRow `json:"rows"` // frozen in the room's ordinary ranking order
+	Output  []Production `json:"output,omitempty"`
+	Serial  int          `json:"serial"`
+	Round   int          `json:"round"`
+	From    int          `json:"from"`
+	Partial bool         `json:"partial,omitempty"`
+	Rows    []MonthRow   `json:"rows"` // frozen in the room's ordinary ranking order
 }
 
 func (g *Game) openMonth(first int) {
@@ -57,14 +60,39 @@ func (g *Game) recordPurchase(id int, large bool) {
 	}
 }
 
-// A report is a read-only summary. Do not pay a prize or reorder seats.
+// Freeze performance before paying encouragement. A receipt is read-only.
 // Count purchases as they occur so a later demolition or sale cannot erase one.
 func (g *Game) closeMonth() {
+	if n := len(g.Months); n > 0 && g.Months[n-1].Round >= g.Round {
+		return
+	}
 	g.revalue()
 	report := MonthlyReport{Serial: g.Serial, Round: g.Round, From: g.clock.From, Partial: g.clock.Partial}
+	for _, effect := range g.Effects {
+		if effect.Card == "mayor" && effect.Round == g.Round {
+			report.Output = effect.Output
+		}
+	}
 	for _, id := range g.Ranking {
 		p, a := g.Players[id], g.clock.Accounts[id]
 		report.Rows = append(report.Rows, MonthRow{Who: id, Worth: p.Worth, Profit: p.Worth - a.Worth, Cash: p.Cash, Delta: p.Cash - a.Cash, Rent: p.RentEarned - a.Rent, Small: a.Small, Large: a.Large, Out: p.Out})
+	}
+	// Split a single award among tied active players. All tied means
+	// there is no last place. Elimination does not qualify for a payout.
+	n := g.activeCount()
+	if n > 1 && report.Rows[0].Worth > report.Rows[n-1].Worth {
+		first := n - 1
+		for first > 0 && report.Rows[first-1].Worth == report.Rows[n-1].Worth {
+			first--
+		}
+		for j := first; j < n; j++ {
+			row := &report.Rows[j]
+			row.Bonus = encouragement / (n - first)
+			g.change(row.Who, row.Bonus, "园区月报 · 第 %d 期末位鼓励金", g.Round)
+		}
+		// The award is neither this month's operating income nor next
+		// month's profit. The opening ledger includes the credited cash.
+		g.revalue()
 	}
 	g.Months = append(g.Months, report)
 	g.openMonth(g.Round + 1)
@@ -81,7 +109,7 @@ func (g *Game) restoreCalendar(c Calendar) bool {
 		}
 		var seen [4]bool
 		for _, row := range m.Rows {
-			if row.Who < 0 || row.Who >= len(g.Players) || seen[row.Who] || row.Small < 0 || row.Large < 0 {
+			if row.Who < 0 || row.Who >= len(g.Players) || seen[row.Who] || row.Small < 0 || row.Large < 0 || row.Bonus < 0 || row.Bonus > encouragement || row.Out && row.Bonus > 0 {
 				return false
 			}
 			seen[row.Who] = true

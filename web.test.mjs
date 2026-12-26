@@ -15,6 +15,7 @@ import './web/map.js'
 import assert from 'node:assert/strict'
 import {
   road,
+  roadCells,
   large,
   streets,
   sites,
@@ -826,10 +827,11 @@ test('targeting separates paid remote upgrades, physical stops and onsite-only p
     assert.ok(!aimResult(10))
     S.aim = 'wreck'
     assert.equal(aimChoices().length, 1)
-    assert.equal(aimResult(8).arg, 9)
-    assert.equal(aimResult(10).arg, 9)
+    assert.equal(aimResult(8), null)
+    assert.equal(aimResult(8, true).arg, 9)
+    assert.equal(aimResult(10, true).arg, 9)
     g.round = 20
-    assert.equal(aimChoices().length, 0)
+    assert.equal(aimChoices().length, 1)
     g.used = true
     assert.equal(aimChoices('plan').length, 6)
     assert.equal(eligible('upgrade', 9, plots[9], 1, sites[9]), true)
@@ -1022,19 +1024,22 @@ test('building previews project every tier, without mutating the board or sharin
     }
   }
 })
-test('tier comparisons distinguish nightly fees, free parks and fuel per pip', () => {
+test('tier comparisons distinguish nightly rates, rent caps, free lab and gas base', () => {
   const cat = {
-    hotelRates: [0, 68000, 124000, 182000],
-    fuelRates: [0, 5000, 7000, 9000],
-    rentRates: [0, 100, 180, 270, 400, 580],
+    hotelRates: [0, 78000, 86000, 94000],
+    fuelRates: [0, 50000, 54000, 58000],
+    rentRates: [0, 100, 120, 140, 160, 180],
+    rentCaps: [0, 27000, 32000, 37000, 41000, 45000],
   }
   assert.deepEqual(
-    [1, 2, 3, 4, 5].map((n) => tierRent(cat, '住宅', n, 2000)),
-    [500, 900, 1350, 2000, 2900],
+    [1, 2, 3, 4, 5].map((n) => tierRent(cat, '住宅', n, 200000)),
+    [20000, 24000, 28000, 32000, 36000],
   )
-  assert.equal(tierRent(cat, '宾馆', 1, 300000), 68000)
-  assert.equal(tierRent(cat, '公园', 2, 300000), 0)
-  assert.equal(tierRent(cat, '加油站', 3, 300000), 9000)
+  assert.equal(tierRent(cat, '住宅', 5, 260000), 45000)
+  assert.equal(tierRent(cat, '宾馆', 1, 520000), 78000)
+  assert.equal(tierRent(cat, '公园', 2, 520000), 0)
+  assert.equal(tierRent(cat, '研究中心', 3, 520000), 0)
+  assert.equal(tierRent(cat, '加油站', 3, 520000), 58000)
 })
 
 test('all stops survive a perspective round trip at every orbit, pitch and zoom', () => {
@@ -1181,7 +1186,7 @@ test('14 distinct solid models stay within their base, with sound vertices and n
       g.dispose()
     }
   }
-  assert.equal(profiles.size, 14)
+  assert.equal(profiles.size, 17)
   mat.dispose()
 })
 
@@ -1708,13 +1713,18 @@ test('offsite tickets keep the player’s receipt and only offer legal moves', (
   assert.match(html, /我的票根 · 2 注/)
   assert.doesNotMatch(html, /buyTicket|lotto-ball|机选/)
   g.plots[15] = { meeting: true, owner: 1 }
-  assert.doesNotMatch(lotteryWindow()[1], /step:4/)
+  assert.doesNotMatch(lotteryWindow()[1], /step:4|路障|route-block/)
+  assert.equal(ticketStatus(g, 0, cat).label, '下一站 4 格')
+  g.players[0].pos = 5
+  assert.doesNotMatch(lotteryWindow()[1], /路障|route-block/)
+  assert.match(lotteryWindow()[1], /下一站还有 <b>13/)
+  g.players[0].pos = 14
   g.plots[15].meeting = false
   g.plots[18] = { meeting: true, meetingBy: 1 }
   assert.match(lotteryWindow()[1], /step:4/)
   g.plots[18] = { hazard: 'pit' }
   assert.doesNotMatch(lotteryWindow()[1], /step:4/)
-  assert.match(lotteryWindow()[1], /站点有地雷/)
+  assert.doesNotMatch(lotteryWindow()[1], /地雷|route-block/)
   S.room.hand.push('proof')
   g.used = true
   assert.match(lotteryWindow()[1], /step:4/)
@@ -1852,7 +1862,15 @@ test('月报按期末资产排名，每月净赚单独评比，并列不漏人�
   const card = monthMarkup({ month, players, ms: 7200 })
   assert.match(card, /第 31 – 60 期/)
   assert.match(card, /&lt;丙&gt;、甲/)
-  assert.match(card, /月报排名不发奖励/)
+  assert.doesNotMatch(card, /末位鼓励金/)
+  const awarded = monthMarkup({
+    month: { ...month, rows: rows.map((r, i) => (i === 3 ? { ...r, bonus: 50000 } : r)) },
+    players,
+    ms: 7200,
+  })
+  assert.match(awarded, /month-piece cheer" data-seat="1"/)
+  assert.match(awarded, /month-piece sad" data-seat="3"/)
+  assert.match(awarded, /末位鼓励金.*丁 \+50,000/)
   assert.match(card, /全员道具点 \+3/)
   assert.match(card, /data-a="closeMonth"/)
   assert.doesNotMatch(card, /<丙>|undefined|NaN|class="month-balances"/)
@@ -2031,16 +2049,18 @@ test('宾馆分开显示转盘与每次停留，拆除和公园分成提示使�
 test('说明书共用离线文字，公园每级加租，分成封顶，渲染不解析原始 HTML', () => {
   const md = readFileSync(new URL('./web/manual.md', import.meta.url), 'utf8')
   const chapters = manualSections(md)
-  assert.equal(chapters.length, 11)
+  assert.equal(chapters.length, 12)
   assert.ok(chapters.find((c) => c.id === 'garden' && c.title === '公园'))
   assert.match(chapters.find((c) => c.id === 'issues').body, /30、60、90、120、150/)
+  assert.match(chapters.find((c) => c.id === 'issues').body, /末位鼓励金.*5 万/)
+  assert.match(chapters.find((c) => c.id === 'lab').body, /三级产 3 点/)
   assert.match(paragraphs(chapters.find((c) => c.id === 'garden').body), /<table>/)
   assert.doesNotMatch(paragraphs('**<script>**\n\n<img src=x>'), /<script>|<img/)
-  assert.deepEqual(parkExample(50000, 2), [65000, 63500, 1500])
-  assert.deepEqual(parkExample(200000, 3), [290000, 288000, 2000])
+  assert.deepEqual(parkExample(28800, 2), [37440, 36576, 864])
+  assert.deepEqual(parkExample(45000, 3), [45000, 45000, 0])
   for (const level of [1, 2, 3]) {
     const [paid, landlord, owner] = parkExample(35000, level)
-    assert.equal(paid, 35000 + 5250 * level)
+    assert.equal(paid, Math.min(45000, 35000 + 5250 * level))
     assert.equal(landlord + owner, paid)
     assert.ok(owner <= 2000)
   }
@@ -2069,4 +2089,234 @@ test('四个角色各场景独立轮换，补充语音不串角色、片段不�
     }
   }
   assert.deepEqual(reactionChoices(8, 'stay'), [])
+})
+
+test('one-use road markers clear on the exact square and reveal its original service icon', () => {
+  const g = { players: [{ name: '甲' }], plots: road.map(() => ({ owner: -1, level: 0 })) }
+  const c = { sites: road.map(() => ({ kind: 'road' })) }
+  c.sites[18].kind = 'lottery'
+  updatePlan(g, c)
+  for (const obstacle of [{ meeting: true }, { hazard: 'pit' }]) {
+    g.returnRoad = { 123: obstacle, 129: obstacle }
+    for (const pos of [8, 9, 10, 18]) Object.assign(g.plots[pos], obstacle)
+    updatePlan(g, c)
+    for (const pos of [9, 8, 10, 18, 123, 129]) {
+      assert.equal(marks[pos], obstacle.meeting ? 'meeting' : 'pit')
+      if (pos < 120) g.plots[pos] = { owner: -1, level: 0 }
+      else delete g.returnRoad[pos]
+      const d = updatePlan(g, c)
+      assert.deepEqual([...d.tiles], [pos])
+      assert.equal(d.icons, true)
+      assert.equal(marks[pos], pos === 18 ? 'lottery' : undefined)
+      assert.equal(updatePlan(g, c).tiles.size, 0)
+    }
+  }
+})
+
+import { gardenFloor, gardenPieces } from './web/diorama.js'
+import { districtBrief, duePeriod } from './web/newspaper.js'
+import { shopBasket } from './web/commerce.js'
+import { fuelRange, homeRent, facilityOutput } from './web/tariffs.js'
+import { resultVoices, eventVoices } from './web/sound.js'
+
+test('日程从实际期数取整，跨结算和关闭彩票时不承诺未来奖励', () => {
+  const players = [
+    { name: '<甲>', wait: 2, status: 'hospital' },
+    { name: '乙', detour: 1 },
+  ]
+  const g = {
+    round: 77,
+    rounds: 120,
+    players,
+    phase: 'roll',
+    rules: { lottery: true },
+    pot: 250000,
+    city: [
+      { id: 'relay', round: 42, result: '甲 +2' },
+      { id: 'printer', round: 55, result: '<乙> -1' },
+    ],
+    expensive: 'A&B街',
+    until: 78,
+    events: [{ id: 'price', who: 0 }],
+  }
+  const cat = {
+    cityBook: [
+      { id: 'relay', art: 4, title: '接力' },
+      { id: 'printer', art: 11, title: '修理' },
+    ],
+  }
+  const card = districtBrief(g, cat)[1]
+  assert.match(card, /彩票开奖.*还有 13 期.*90 期末 · 奖池 250,000/s)
+  assert.match(card, /市民福利.*还有 3 期.*第 80 期末 · 全员 \+3 道具点/s)
+  assert.match(card, /园区盘点.*还有 13 期.*鼓励金 50,000/s)
+  assert.match(card, /购价 \+30% · 租金不变/)
+  assert.match(card, /A&amp;B街/)
+  assert.match(card, /住院 2 天/)
+  assert.ok(card.indexOf('修理') < card.indexOf('接力'))
+  assert.doesNotMatch(card, /<甲>|<乙>|undefined|NaN/)
+  g.round = 90
+  assert.equal(duePeriod(g, 30).label, '本期末')
+  assert.doesNotMatch(districtBrief(g, cat)[1], /A&amp;B街/)
+  g.rules.lottery = false
+  assert.doesNotMatch(districtBrief(g, cat)[1], /data-a="ticket"/)
+  g.rounds = 95
+  g.round = 91
+  assert.equal(duePeriod(g, 10).round, 0)
+  g.phase = 'done'
+  assert.doesNotMatch(districtBrief(g, cat)[1], /还有 [0-9]+ 期|待发放|住院 2 天/)
+})
+
+test('持续事件按本局状态标注来源，同街合并并移除已解除的玩家', () => {
+  const src = { id: 'flu', round: 21, who: 0 }
+  const players = [
+    { name: '<甲>', wait: 2, status: 'hospital', waitSource: src },
+    {
+      name: '乙',
+      wait: 1,
+      status: 'hospital',
+      waitSource: src,
+      detour: 1,
+      reverseSource: { who: 1, id: 'detour', round: 9 },
+    },
+  ]
+  const cat = {
+    events: [
+      { id: 'flu', title: '整条街打喷嚏' },
+      { id: 'detour', title: '导航吃醋了' },
+      { id: 'downturn', title: '合同被碎纸机吃了' },
+    ],
+  }
+  const game = {
+    round: 22,
+    rounds: 80,
+    players,
+    phase: 'roll',
+    rules: { stocks: true },
+    shockRound: [0, 0, 22, 0],
+    events: [{ who: 0, id: 'downturn', round: 22, result: '<股价> -7%' }],
+  }
+  const draw = () => districtBrief(game, cat)[1]
+  assert.equal(draw().split('整条街打喷嚏').length, 2)
+  assert.match(draw(), /甲&gt; 住院 2 天 · 乙 住院 1 天/)
+  assert.match(draw(), /导航吃醋了.*乙 反向至再次转向/s)
+  assert.match(draw(), /合同被碎纸机吃了.*&lt;股价&gt; -7%/s)
+  assert.doesNotMatch(draw(), /<甲>|<股价>/)
+  game.round++
+  players[1].wait = 0
+  players[1].detour = 0
+  assert.doesNotMatch(draw(), /导航吃醋了|乙 住院|合同被碎纸机吃了/)
+  assert.match(draw(), /整条街打喷嚏/)
+  players[0].wait = 0
+  assert.doesNotMatch(draw(), /整条街打喷嚏/)
+})
+
+test('开奖使用封存的四席票根，仅中奖者变换姿势，历史回看不更改新一期', () => {
+  const players = ['<甲>', '乙', '丙', '丁'].map((name) => ({ name, tickets: [97] }))
+  const draw = {
+    round: 15,
+    serial: 16,
+    number: 8,
+    guarantee: 100000,
+    stakes: 20000,
+    pool: 120000,
+    winners: 1,
+    hits: [0, 1, 0, 0],
+    seats: [{ tickets: [5] }, { tickets: [8] }, {}, { out: true }],
+  }
+  const html = drawMarkup({ draw, players, rounds: 120, ms: 5600, replay: true })
+  assert.equal((html.match(/data-draw-seat=/g) || []).length, 4)
+  assert.match(html, /lotto-seat won" data-draw-seat="1"/)
+  assert.match(html, /class="lotto-hit">08/)
+  assert.match(html, /开奖回看/)
+  assert.doesNotMatch(html, /<甲>|>97<|undefined/)
+  assert.ok(players.every((p) => p.tickets[0] === 97))
+})
+
+test('购物篮重算每一件的递增价，住宅封顶、油费与资产页均使用房间配置', () => {
+  const cat = {
+    shopLimit: 3,
+    pointPrices: { bike: 2, meet: 4, pit: 5 },
+    rentRates: [0, 100, 120, 140, 160, 180],
+    rentCaps: [0, 27000, 32000, 37000, 41000, 45000],
+    fuelStep: 2000,
+  }
+  const costs = (raw) => shopBasket(raw, ['bike', 'meet', 'pit'], cat).map((o) => o.cost)
+  assert.deepEqual(costs('0,0,2,1'), [2, 3, 7])
+  assert.deepEqual(costs('2,1'), [5, 5])
+  assert.deepEqual(costs('0,,x,-1,1'), [2, 5])
+  assert.equal(homeRent(cat, 220000, 5, 240), 45000)
+  assert.equal(homeRent(cat, 180000, 2, 20), 25920)
+  assert.equal(fuelRange(cat, 58000), '6.0–7.0 万')
+  assert.equal(facilityOutput('lab', 3), '3 道具点')
+  const budget = budgetHint(
+    { phase: 'roll', round: 35, rounds: 80 },
+    { small: 20, stocks: 0, cash: 630000 },
+    {
+      reliefInterval: 5,
+      liquidTarget: 700000,
+      reliefCap: 250000,
+      monthLength: 30,
+      operatingBase: 45000,
+      housingAllowance: 1000,
+      housingLimit: 15,
+    },
+  )
+  assert.match(budget, /60,000.*住宅补贴 15,000.*周转补贴 \+10,000/)
+})
+
+test('成对语音保留双方身份，防拆、免租和同人触雷按真实结果响应', () => {
+  const r = { who: 2, other: 0, paid: 30000, pos: 9 }
+  const play = (kind, over = {}) => resultVoices({ ...r, kind, ...over })
+  assert.deepEqual(play('rent'), [
+    [2, 'pay'],
+    [0, 'collect'],
+  ])
+  assert.deepEqual(play('hotel'), [
+    [2, 'stay'],
+    [0, 'collect'],
+  ])
+  assert.deepEqual(play('gas'), [
+    [2, 'gas'],
+    [0, 'good'],
+  ])
+  assert.deepEqual(play('waived'), [
+    [2, 'good'],
+    [0, 'bad'],
+  ])
+  assert.deepEqual(play('card', { card: 'wreck', changes: [{ pos: 9, before: 3, level: 0 }] }), [
+    [2, 'card'],
+    [0, 'bad'],
+  ])
+  assert.deepEqual(play('card', { card: 'wreck' }), [
+    [2, 'bad'],
+    [0, 'good'],
+  ])
+  assert.deepEqual(play('move', { trap: { by: 2 } }), [[2, 'bad']])
+  assert.deepEqual(play('move', { trap: { by: 0, protected: true } }), [
+    [2, 'good'],
+    [0, 'bad'],
+  ])
+  assert.deepEqual(eventVoices({ who: 0, pending: true }, false), [])
+  assert.deepEqual(eventVoices({ duel: { winner: 1, loser: 0 } }, true), [
+    [1, 'good'],
+    [0, 'bad'],
+  ])
+})
+
+test('园景的实体几何不侵占产权地块和可走路面', () => {
+  const b = new Batch()
+  gardenFloor(b)
+  gardenPieces((draw) => draw(b))
+  assert.ok(b.pos.length > 10000)
+  const floors = [
+    ...sites.map((p) => [p.x, p.y, p.big ? 0.84 : 0.47, 'plot' + p.id]),
+    ...roadCells.map((c) => [...c.pos, 0.47, 'road' + c.id]),
+  ]
+  const occupied = new Set()
+  for (let i = 0; i < b.pos.length; i += 3) {
+    const x = b.pos[i],
+      z = b.pos[i + 2]
+    for (const [u, v, w, id] of floors) if (Math.abs(x - u) < w && Math.abs(z - v) < w) occupied.add(id)
+  }
+  assert.deepEqual([...occupied], [])
 })

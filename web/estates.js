@@ -465,6 +465,81 @@ function station(b, level, c) {
     8,
   )
 }
+// A terraced glass laboratory. The round observatory, its lens and the
+// orbital array are actual geometry and remain readable from behind.
+function laboratory(b, level, c) {
+  const teal = '#6cd6de',
+    frame = '#e5f3f4',
+    steel = '#346283',
+    panels = '#3866a0'
+  b.box(0, 0.027, 0, 1.55, 0.058, 1.55, '#c9d9db', 0.022)
+  for (let k = -1; k <= 1; k++) b.box(k * 0.18, 0.068, 0.564, 0.164, 0.02, 0.376, white)
+  const wing = level > 1
+  const cx = wing ? -0.167 : 0
+  for (const side of mirror) {
+    b.box(0.55 * side, 0.104, 0.62, 0.35, 0.08, 0.171, white, 0.018)
+    blooms(b, side * 0.556, 0.146, 0.62, 0.29, 0.74)
+    b.lit(2, () => b.box(side * 0.298, 0.079, 0.598, 0.025, 0.022, 0.302, teal))
+  }
+  b.at(cx, 0, -0.127, 0, () => {
+    const top = 0.11 + level * 0.294
+    for (let j = 0; j < level; j++) {
+      const y = 0.101 + j * 0.294
+      b.drum(0, y, 0, 0.575, 0.067, frame, 20)
+      b.lit(2, () => b.drum(0, y + 0.159, 0, 0.501, 0.252, '#518aa6', 20))
+      b.drum(0, y + 0.234, 0, 0.514, 0.025, steel, 20)
+      for (let k = 0; k < 16; k++) {
+        b.at(0, y, 0, (k * PI) / 8, () => {
+          b.box(0, 0.156, 0.497, 0.023, 0.267, 0.037, k % 4 ? frame : c)
+          if (k % 3 === 1) b.lit(2, () => b.box(0.07, 0.158, 0.49, 0.059, 0.172, 0.019, teal))
+        })
+      }
+      b.drum(0, y + 0.26, 0, 0.552, 0.06, c, 20)
+    }
+    b.drum(0, top, 0, 0.575, 0.07, white, 20)
+    b.drum(0, top + 0.055, 0, 0.446, 0.052, steel, 20)
+    b.lit(2, () => b.drum(0, top + 0.09, 0, 0.418, 0.026, teal, 20))
+    if (level < 3) {
+      // Faceted skylight with a narrow metallic equator and a beacon.
+      b.ball(0, top + 0.087, 0, 0.346, 0.271, 0.346, '#83c8dd', 14)
+      b.drum(0, top + 0.179, 0, 0.335, 0.031, white, 20)
+      b.drum(0, top + 0.35, 0, 0.106, 0.043, c, 16)
+      b.lit(2, () => b.ball(0, top + 0.391, 0, 0.057, 0.057, 0.057, teal, 8))
+    } else {
+      const y = top + 0.387
+      b.drum(0, top + 0.151, 0, 0.201, 0.119, c, 12, 0.09)
+      b.lit(2, () => b.ball(0, y, 0, 0.148, 0.148, 0.148, '#51c1d0', 14))
+      // Three inclined electron orbits cross above the lens.
+      for (let i = 0; i < 3; i++) {
+        b.at(0, y, 0, (i * PI) / 3, () => {
+          const pt = (t) => [0.453 * Math.cos(t), 0.281 * Math.cos(t), 0.19 * Math.sin(t)]
+          for (let k = 0; k < 20; k++)
+            b.rod(pt((k * PI) / 10), pt(((k + 1) * PI) / 10), 0.015, i === 1 ? c : white, 5)
+          b.ball(...pt(((i + 1) * PI) / 2), 0.054, 0.054, 0.054, i === 1 ? '#ffad4b' : teal, 8)
+        })
+      }
+    }
+    b.glow(0, top + 0.318, 0, 0.71, 0x65eaff)
+    b.at(0, 0.078, 0.523, 0, () => door(b, 0, 0, c, 0.224, 0.224))
+    b.box(0, 0.326, 0.553, 0.426, 0.049, 0.251, white, 0.019)
+    b.lit(3, () => b.box(0, 0.315, 0.681, 0.267, 0.016, 0.013, teal))
+  })
+  if (wing) {
+    const top = level === 2 ? 0.456 : 0.755
+    b.box(0.53, 0.071 + top / 2, -0.061, 0.395, top, 0.926, frame, 0.034)
+    for (let j = 0; j < level - 1; j++) {
+      for (const d of mirror) windowAt(b, 0.532, 0.273 + 0.303 * j, -0.061 + d * 0.466, 0.297, 0.164, true)
+      b.lit(2, () => b.box(0.73, 0.273 + 0.303 * j, -0.061, 0.015, 0.167, 0.761, glass))
+    }
+    b.box(0.53, top + 0.072, -0.061, 0.428, 0.073, 0.965, c, 0.026)
+    for (let n = -1; n <= 1; n++) {
+      b.box(0.53, top + 0.158, -0.06 + n * 0.26, 0.321, 0.033, 0.236, panels, 0, [0.29, 0, 0])
+      b.box(0.53, top + 0.18, -0.054 + n * 0.26, 0.014, 0.012, 0.231, teal, 0, [0.29, 0, 0])
+    }
+    b.drum(0.58, top + 0.302, -0.494, 0.013, 0.389, steel, 7)
+    b.lit(3, () => b.ball(0.58, top + 0.504, -0.494, 0.036, 0.036, 0.036, '#ff8258', 7))
+  }
+}
 export function estate(b, type, level, owner, big = type !== '住宅') {
   const color = ink[owner] || '#bdc7bb',
     w = big ? 1.689 : 0.954
@@ -495,6 +570,7 @@ export function estate(b, type, level, owner, big = type !== '住宅') {
       else highrise(b, level, color)
     } else if (type === '宾馆') hotel(b, level, color)
     else if (type === '公园') park(b, level, color)
+    else if (type === '研究中心') laboratory(b, level, color)
     else station(b, level, color)
   })
 }

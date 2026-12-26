@@ -45,7 +45,7 @@ import {
   miniPlayers,
 } from './plan-data.js'
 import { graphics, patchGraphics, streetIcon } from './avenues.js'
-import { aimChoices, aimLabel, stopText, pathChoices } from './targeting.js'
+import { aimChoices, aimLabel, directTool, stopText, pathChoices } from './targeting.js'
 import { startNotice, finishNotice, clearNotice } from './movement-notice.js'
 import { mapHint, lotChanges, preview, placeTooltip } from './map-info.js'
 import { branches } from './facilities.js'
@@ -354,6 +354,7 @@ let drag = null,
 let lastSerial = 0,
   motion,
   openSite,
+  cancelTarget,
   angle = viewpoint(),
   painted = angle,
   rotating = false,
@@ -536,6 +537,8 @@ function markTargets(els) {
   const items = aimChoices()
   const bar = $('#aim-bar')
   map.classList.toggle('aiming', !!items.length)
+  const direct = directTool(S.aim)
+  map.dataset.aim = items.length && direct ? S.aim : ''
   map.querySelectorAll('.possible').forEach((el) => el.classList.remove('possible'))
   $('#mini-targets').replaceChildren()
   bar.hidden = !items.length
@@ -549,13 +552,17 @@ function markTargets(els) {
     ? aimLabel(active)
     : S.aim === 'plan'
       ? '点数字选落点'
-      : items[0].offset ? '绿色向前 · 蓝色向后' : '可选 ' + items.length + ' 宗地'
+      : S.aim === 'wreck'
+        ? '点楼即拆 · 右键取消'
+        : items[0].offset
+          ? '点路面放置 · 右键取消'
+          : '可选 ' + items.length + ' 宗地'
   const detail = active && S.aim === 'plan' ? stopText(active.pos) : ''
   bar.innerHTML = `<b>${S.cat.tools[S.aim].name}</b>
      ${ib('aimMove:-1', 'left', '上一个可选位置', 16)}
-     ${active ? button('aimPick', esc(text) + (detail ? '<small>' + esc(detail) + '</small>' : ''), 'aim-pick', 'title="查看目标并确认"') : '<span>' + esc(text) + '</span>'}
+     ${active ? button('aimPick', esc(text) + (detail ? '<small>' + esc(detail) + '</small>' : ''), 'aim-pick', direct ? 'title="点击立即使用"' : 'title="查看目标并确认"') : '<span>' + esc(text) + '</span>'}
      ${ib('aimMove:1', 'right', '下一个可选位置', 16)}
-     ${button('aimList', '列表', 'aim-text')}
+     ${button('aimList', direct ? '详情' : '列表', 'aim-text')}
      ${button('aimOff', '取消', 'aim-text')}`
   const miniMarks = []
   for (const item of items) {
@@ -567,9 +574,22 @@ function markTargets(els) {
       `<circle cx="${mx}" cy="${my}" r="${choice ? 62 : 33}" stroke="#fff" stroke-width="10" fill="${item.offset < 0 ? '#3667ae' : '#0d7556'}"/>`,
     )
     map
-      .querySelectorAll(item.offset ? `[data-road="${pos}"]` : `[data-road="${pos}"],.plan-lot[data-plot="${lot?.id}"]`)
+      .querySelectorAll(
+        S.aim === 'wreck'
+          ? `.plan-lot[data-plot="${lot?.id}"]`
+          : item.offset
+            ? `[data-road="${pos}"]`
+            : `[data-road="${pos}"],.plan-lot[data-plot="${lot?.id}"]`,
+      )
       .forEach((el) => el.classList.add('possible'))
     if (S.aim === 'plan') continue
+    if (S.aim === 'wreck' && lot) {
+      const [u, v] = project(lot.x, lot.y, 55)
+      els.push(
+        `<g data-plot="${pos}" transform="translate(${u} ${v})" pointer-events="visiblePainted"><circle r="24" fill="${choice ? '#efaf41' : '#12835d'}" stroke="white" stroke-width="4"/><image href="/cursor-wreck.svg" x="-18" y="-18" width="36" height="36"/></g>`,
+      )
+      continue
+    }
     const [x, y] = screen(pos)
     if (item.offset) {
       els.push(`<g data-road="${pos}" transform="translate(${x} ${y})" pointer-events="visiblePainted">
@@ -838,8 +858,9 @@ function travel(g, entry) {
   run.toss = showDice(g, m, false, leave, entry.replay, table)
   if (!run.toss) leave()
 }
-export function drawMap(onPick) {
+export function drawMap(onPick, onCancel) {
   openSite = onPick
+  cancelTarget = onCancel
   if (!map?.isConnected) start()
   const g = game()
   const delta = updatePlan(g, S.cat)
@@ -859,7 +880,7 @@ export function drawMap(onPick) {
   if (S.aim) table?.closeMenu()
   if (!lastLots || delta.lots.length || delta.tiles.size) {
     const full = !lastLots
-    const changes = switchingGame ? [] : lotChanges(lastLots, sites)
+    const changes = switchingGame ? [] : lotChanges(lastLots, sites, g.activity?.at(-1)?.changes)
     lastLots = new Map(sites.map((p) => [p.id, { level: p.level, owner: p.owner }]))
     if (table || loading) {
       inspect(null)
@@ -868,7 +889,20 @@ export function drawMap(onPick) {
     } else if (full) redraw(g)
     else {
       inspect(null)
+      // Retain only the visual outline of the old building for the collapse.
+      // The hit box and title on the parcel already represent the empty site.
+      const falling = animate
+        ? changes
+            .filter((c) => c.effect === 'demolished')
+            .map(({ id }) => [id, $('.plan-lot[data-plot="' + id + '"] .structure')])
+        : []
       withProjection(painted, () => patchGraphics($('#design'), delta))
+      for (const [id, old] of falling) {
+        if (!old) continue
+        old.classList.add('falling')
+        $('.plan-lot[data-plot="' + id + '"] > g')?.append(old)
+        setTimeout(() => old.remove(), constructionTime() + 50)
+      }
       showGuides()
     }
     if (animate && changes.length) {
@@ -1187,6 +1221,17 @@ function bind() {
     )
   }
   map.oncontextmenu = (e) => e.preventDefault()
+  // Capture before the minimap or the orbit controller can grab a right drag.
+  map.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (e.button !== 2 || !directTool(S.aim)) return
+      e.preventDefault()
+      e.stopPropagation()
+      cancelTarget?.()
+    },
+    true,
+  )
   map.onpointerleave = () => inspect(null)
   mini.onpointerdown = (e) => {
     e.stopPropagation()

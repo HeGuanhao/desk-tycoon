@@ -63,7 +63,7 @@ export function premiums(r) {
 const dice = (r) =>
   r.turn
     ? (r.dice?.length ? r.dice.join(' + ') + ' 点' : '指定步数') +
-      (r.blocked ? ' · 路障截停' : '') +
+      (r.blocked ? ' · 路障截停后已撤除' : r.trap?.card === 'pit' ? ' · 地雷已消耗' : '') +
       ' · ' +
       (r.steps < 0 ? '反向 ' : '') +
       Math.abs(r.steps || 0) +
@@ -119,6 +119,7 @@ export function shortResult(g, r, you, sites) {
     case 'lottery':
       return name + '买了 ' + (r.picks || []).map(pad).join('、') + ' 号'
     case 'card':
+      if (['lower', 'wreck'].includes(r.card) && r.text?.includes(' · ')) return name + r.text
       return (
         name +
         r.text +
@@ -200,9 +201,9 @@ function receipt(g, r, you) {
       (g.players[part.owner]?.name || '园主') + ' · ' + posName(part.anchor) + '公园 +' + num(part.amount),
     )
   if (r.rent && r.building) {
-    const unit = r.building === 'gas' ? ' / 点' : r.building === 'hotel' ? ' / 天' : ''
+    const unit = r.building === 'gas' ? ' + 转盘' : r.building === 'hotel' ? ' / 天' : ''
     tags.unshift(
-      (r.building === 'gas' ? '加油费 ' : '租金 ') +
+      (r.building === 'gas' ? '基础油费 ' : '租金 ') +
         (r.kind === 'upgrade' && r.priorRent ? num(r.priorRent) + ' → ' : '') +
         num(r.rent) +
         unit,
@@ -265,7 +266,7 @@ export function recapWindow(g, you) {
       <section class="rc-summary">
         <div><span>${ownTurn ? '刚刚完成' : '自上次行动后'}</span><strong>${esc(headline)}</strong></div>
         <div><span>你的现金变化</span>${change ? money(change) : '<b>0</b>'}</div>
-        <small>${ownTurn ? '含本次移动和落点收支，不含固定经营预算' : '不含你的上次落点收支和固定经营预算'}</small>
+        <small>${ownTurn ? '含本次移动和落点收支，不含经营预算' : '不含你的上次落点收支和经营预算'}</small>
         ${highlight}
       </section>
       ${draw ? button('ticket', icon('ticket', 15) + draw, 'draw-news') : ''}

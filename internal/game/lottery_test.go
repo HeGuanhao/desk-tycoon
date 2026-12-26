@@ -89,8 +89,10 @@ func TestLotteryRolloverAndWin(t *testing.T) {
 	check(t, g, Action{Type: "accept", Picks: []int{num}})
 	before := g.Players[1].Cash
 	g.closePeriod()
-	want := DrawResult{Round: 45, Number: num, Guarantee: 300_000, Stakes: 70_000, Pool: 370_000, Winners: 1, Hits: [4]int{0, 1}}
-	if g.LastDraw != num || *g.DrawResult != want || g.Players[1].Cash != before+Stipend+370_000 || g.Guarantee != 100_000 || g.Pot != 100_000 || g.Stakes != 0 || len(g.availableTickets()) != 99 {
+	want := DrawResult{Round: 45, Number: num, Guarantee: 300_000, Stakes: 70_000, Pool: 370_000, Winners: 1, Hits: [4]int{0, 1},
+		Seats: []DrawSeat{{Tickets: []int{1, 2, 3}}, {Tickets: []int{num}}, {}},
+	}
+	if g.LastDraw != num || !reflect.DeepEqual(*g.DrawResult, want) || g.Players[1].Cash != before+OperatingBase+370_000 || g.Guarantee != 100_000 || g.Pot != 100_000 || g.Stakes != 0 || len(g.availableTickets()) != 99 {
 		t.Fatal("wrong settlement", num, g.LastDraw, *g.DrawResult, g.Players[1].Cash-before)
 	}
 }
@@ -192,5 +194,70 @@ func TestQuotesCappedEveryPeriodAndPortfolio(t *testing.T) {
 	}
 	if !up || !down {
 		t.Fatal("limits never reached")
+	}
+}
+
+func TestDrawSeatsSurviveRolloverAndRestore(t *testing.T) {
+	g := fresh()
+	g.Rounds = 80
+	g.Round = 15
+	g.rng = rand.New(rand.NewSource(17))
+	n := rand.New(rand.NewSource(17)).Intn(Numbers) + 1
+	g.Players[0].Tickets = []int{3, 1}
+	g.Players[1].Tickets = []int{n}
+	g.Players[1].Out = true
+	g.awardTicket(2)
+	gift := g.Players[2].Tickets[0]
+	g.draw()
+	first := g.Draws[0]
+	if first.Winners != 0 || !first.Seats[1].Out || !first.validSeats(3) || first.Seats[2].Tickets[0] != gift {
+		t.Fatalf("ineligible ticket or gift lost: %+v", first)
+	}
+	// A subsequent change to a live seat cannot alter an earlier receipt.
+	g.Players[0].Tickets[0], g.Players[0].Tickets[1] = 1, 3
+	if !reflect.DeepEqual(first.Seats[0].Tickets, []int{3, 1}) {
+		t.Fatal("draw shares a ticket slice with a live player")
+	}
+	g.Round = 16
+	g.clock.Due = 0
+	g.Rules.CityNews = false
+	data, err := json.Marshal(g.Checkpoint())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c Checkpoint
+	if err := json.Unmarshal(data, &c); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := c.Restore(4)
+	if err != nil || !reflect.DeepEqual(saved.Draws, g.Draws) || !reflect.DeepEqual(saved.DrawResult, &first) {
+		t.Fatal("lost draw history", err)
+	}
+	saved.Draws[0].Seats, saved.DrawResult.Seats = nil, nil
+	if _, err := saved.Checkpoint().Restore(5); err != nil {
+		t.Fatal("old archives without seats must still load", err)
+	}
+}
+
+func TestInvalidDrawSeats(t *testing.T) {
+	for _, edit := range []func(*DrawResult){
+		func(d *DrawResult) { d.Seats = d.Seats[:2] },
+		func(d *DrawResult) { d.Seats[0].Tickets = []int{0} },
+		func(d *DrawResult) { d.Seats[1].Tickets = []int{100} },
+		func(d *DrawResult) { d.Seats[2].Tickets = []int{2} },
+		func(d *DrawResult) { d.Seats[1].Out = true },
+		func(d *DrawResult) { d.Hits = [4]int{1} },
+		func(d *DrawResult) { d.Winners = 0 },
+	} {
+		g := fresh()
+		g.Round = 16
+		d := DrawResult{Round: 15, Number: 2, Pool: JackpotBase, Guarantee: JackpotBase, Winners: 1, Hits: [4]int{0, 1},
+			Seats: []DrawSeat{{Tickets: []int{1}}, {Tickets: []int{2}}, {}},
+		}
+		edit(&d)
+		g.Draws = []DrawResult{d}
+		if _, err := g.Checkpoint().Restore(3); err == nil {
+			t.Fatalf("invalid receipt accepted: %+v", d)
+		}
 	}
 }

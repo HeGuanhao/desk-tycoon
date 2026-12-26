@@ -104,12 +104,9 @@ export function nextStation(g, who, sites, kind = 'lottery') {
   return null
 }
 // A barrier right on a station stops movement there, so the visit still works.
-export function stationWarning(g, station) {
-  const { pos, block } = station
-  if (block && block.pos !== pos) return '第 ' + block.steps + ' 格有路障，遇到后这次移动会提前结束。'
-  if (g.plots[pos]?.hazard === 'pit' && !S.room.hand?.includes('proof'))
-    return '站点有地雷，踩中会先住院，无法进站。'
-  return ''
+export function canReachStation(g, { pos, block }) {
+  if (block && block.pos !== pos) return false
+  return g.plots[pos]?.hazard !== 'pit' || !!S.room.hand?.includes('proof')
 }
 
 export function ticketStatus(g, who, cat) {
@@ -125,7 +122,7 @@ export function ticketStatus(g, who, cat) {
       : here
         ? '已到站，选 1–3 注'
         : station
-          ? '下一站 ' + station.steps + ' 格' + (station.block ? ' · 前方有路障' : '')
+          ? '下一站 ' + station.steps + ' 格'
           : '查看开奖'
   return { next, closed, here, open, station, label }
 }
@@ -142,8 +139,7 @@ function routeCard(g, p, info) {
   const { steps, pos } = station
   const site = S.cat.sites[pos]
   const district = S.cat.districts[site.zone]
-  const issue = stationWarning(g, station)
-  const canPlan = !issue && steps <= 6 && rollable() && S.room.hand?.includes('plan')
+  const canPlan = steps <= 6 && canReachStation(g, station) && rollable() && S.room.hand?.includes('plan')
   const dir = p.detour ? '反向' : '正向'
   const branch = p.pos >= 120 ? '先走回程支路 · ' : ''
   const location = p.pos >= 120 ? '回程' : posCode(p.pos)
@@ -152,7 +148,6 @@ function routeCard(g, p, info) {
     : p.stay
       ? '还需住店 ' + p.stay.left + ' 天'
       : '按当前方向'
-  const warning = issue ? `<p class="route-block">${issue}</p>` : ''
   const prior = g.activity
     ?.slice()
     .reverse()
@@ -168,7 +163,6 @@ function routeCard(g, p, info) {
     <div class="route-rail"><span><b>${location}</b>我的位置</span>
        <i>${icon('right', 18)}</i><span><b>${posCode(pos)}</b>${esc(district)} · 彩票站</span></div>
     <p><b>停在彩票站</b>才会打开选号页，路过不售票。每次限买 1–3 注，依次花 1 万、2 万、3 万。号码由全桌独占。</p>
-    ${warning}
     <div class="route-buttons">${button('stationMap', icon('map', 15) + '在地图上看', 'outline')}
       ${canPlan ? button('step:' + steps, '指定 ' + steps + ' 格到站', 'primary', 'title="下一步确认使用指定步数卡"') : ''}</div>
     ${prior ? `<div class="route-order">上次购票　${prior.picks?.map(pad).join(' · ')}　${netFee(prior.paid)}</div>` : ''}
@@ -275,7 +269,8 @@ export function lotteryWindow(raw) {
       .reverse()
       .map(
         (d) =>
-          `<div><span>第 ${d.round} 期</span><b>${pad(d.number)}</b><span>奖金 ${netFee(d.pool)}</span><strong>${esc(drawLine(g, d))}</strong></div>`,
+          `<div><span>第 ${d.round} 期</span><b>${pad(d.number)}</b><span>奖金 ${netFee(d.pool)}</span><strong>${esc(drawLine(g, d))}</strong>
+            ${button('replayDraw:' + d.round, icon('play', 13) + '回看', 'outline', 'aria-label="回看第 ' + d.round + ' 期开奖"')}</div>`,
       )
       .join('')}</details>`
        : ''

@@ -199,3 +199,98 @@
     display: none;
   }
 }
+
+.worksite.demolished .sledge {
+  transform-origin: 95px 25px;
+  transform-box: view-box;
+  animation: smash var(--build-time) cubic-bezier(0.44, 0.03, 0.77, 0.38) both;
+}
+.worksite.demolished .scatter {
+  animation: debris var(--build-time) linear both;
+}
+.worksite.demolished .collapse-dust {
+  animation: collapse-smoke var(--build-time) ease-out both;
+}
+.plan-lot .structure.falling {
+  transform-origin: center bottom;
+  transform-box: fill-box;
+  pointer-events: none;
+  animation: raze var(--build-time) linear both;
+}
+@keyframes raze {
+  0%,
+  18% {
+    transform: scaleY(1);
+  }
+  25% {
+    transform: rotate(-4deg);
+  }
+  36% {
+    transform: rotate(3deg) scaleY(0.86);
+  }
+  58%,
+  100% {
+    transform: scaleY(0.01);
+    opacity: 0;
+  }
+}
+@keyframes smash {
+  0% {
+    transform: rotate(100deg);
+    opacity: 0;
+  }
+  12% {
+    transform: rotate(86deg);
+    opacity: 1;
+  }
+  27% {
+    transform: rotate(-10deg);
+  }
+  38% {
+    transform: rotate(17deg);
+    opacity: 1;
+  }
+  53%,
+  100% {
+    transform: rotate(38deg);
+    opacity: 0;
+  }
+}
+@keyframes debris {
+  0%,
+  22% {
+    opacity: 0;
+    transform: scale(0.1);
+  }
+  30% {
+    opacity: 1;
+  }
+  53% {
+    transform: translateY(-18px) scale(1.1);
+    opacity: 1;
+  }
+  77%,
+  100% {
+    transform: translateY(5px) scale(1.27);
+    opacity: 0;
+  }
+}
+@keyframes collapse-smoke {
+  0%,
+  33% {
+    transform: translateY(15px) scale(0.1);
+    opacity: 0;
+  }
+  49% {
+    opacity: 1;
+    transform: translateY(9px) scale(0.8);
+  }
+  64% {
+    opacity: 0.93;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-10px) scale(1.22);
+  }
+}

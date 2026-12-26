@@ -1,4 +1,5 @@
 import { S, game, mine, button, esc, netFee, icon, posName, colors } from './ui.js'
+import { fuelRange } from './tariffs.js'
 import { miniature } from './symbols.js'
 import { portrait } from './people.js'
 
@@ -9,12 +10,13 @@ export const waitLabelFor = (p) =>
       ? '住店 · 停 ' + p.stay.left + ' 次'
       : ''
 export const visitSummary = (g, v) =>
-  `${esc(g.players[v.who].name)} · ${v.kind === 'gas' ? v.roll + ' 点，载具停用 ' + v.roll + ' 天' : '入住 ' + v.roll + ' 天'} · ${v.waived ? '首日免租' : netFee(v.paid)}`
+  `${esc(g.players[v.who].name)} · ${v.kind === 'gas' ? v.roll + ' 点 · 加油费' : '入住 ' + v.roll + ' 天'} · ${v.waived ? '首日免租' : netFee(v.paid)}`
 export function estateRate(b) {
   if (b.level > 0) {
     if (b.building === 'hotel') return netFee(b.rent) + ' / 天'
     if (b.building === 'park') return '无费用 · 邻街 +' + S.cat.parkRate * b.level + '%'
-    if (b.building === 'gas') return netFee(b.rent) + ' / 点'
+    if (b.building === 'lab') return '免费 · 每 10 期产 ' + b.level + ' 道具点'
+    if (b.building === 'gas') return fuelRange(S.cat, b.rent)
   }
   return netFee(b.rent)
 }
@@ -66,23 +68,25 @@ export function visitWindow(done = false) {
   const title = gas ? '加油站' : '宾馆'
   const lead = done
     ? gas
-      ? `${roll} 点 · 载具停用 ${roll} 天`
+      ? `转到 ${roll} 点 · ${v.step ? '加油后正常通行' : '历史油费'}`
       : `强制入住 ${roll} 天 · 停 ${roll} 次行动`
     : gas
       ? '转动加油转盘'
       : '转动入住转盘'
   const note = done
     ? gas
-      ? '不占用下次行动，仍可步行或使用其他道具。'
+      ? v.step
+        ? '不限制交通工具，也不额外停留。'
+        : '该笔按当时的油价结算。'
       : roll === 1
         ? '本次房费已结清。下次轮到你会自动停留一次，再下一次才能掷骰。'
         : `首日已结算，余下 ${roll - 1} 天按天结算。每次轮到你自动停留，最后一次不重复收费。`
     : gas
-      ? '转到几点，就付几倍油费，同时停用自行车和汽车同等天数。经过免费，停下加油不耽误下次行动。'
+      ? `基础油费加转盘每点 ${netFee(S.cat.fuelStep)}，共 ${fuelRange(S.cat, price)}。不影响下次行动。`
       : '等概率入住 1–3 天。首日房费立即结算，之后每天扣一次，自动休息对应天数。每张免租卡抵一天。'
   const amount = done
     ? `<strong>${v.waived ? '免租卡抵扣' : netFee(v.paid)}</strong>${gas ? '本次油费' : '首日实付'}`
-    : `<strong>${netFee(price)}</strong>${gas ? '每点油费' : '每日房费'}`
+    : `<strong>${netFee(price)}</strong>${gas ? '基础油费' : '每日房费'}`
   return [
     title + (done ? ' · 结算单' : gas ? ' · 加油结算' : ' · 办理入住'),
     `<section class="service-visit ${done ? 'service-complete' : ''}">
@@ -90,7 +94,7 @@ export function visitWindow(done = false) {
   <span><b>${posName(anchor)} · ${title}</b><small>${esc(owner.name)} 经营　·　${esc(p.name)} 到访</small></span><div>${amount}</div></div>
   <div class="service-spin">${wheel(roll, gas ? 6 : 3)}</div>
   <div class="service-copy" role="status"><h3>${lead}</h3><p>${note}</p>
-    ${done ? `<div class="service-calc">${netFee(price)} × ${roll} ${gas ? '点' : '天'}　·　${gas ? '合计' : '原价合计'} ${netFee(price * roll)}</div>` : ''}
+    ${done && gas && v.step ? `<div class="service-calc">${netFee(price)} + ${roll} × ${netFee(v.step)}　·　应付 ${netFee(price + roll * v.step)}</div>` : done ? `<div class="service-calc">${netFee(price)} × ${roll} ${gas ? '点' : '天'}　·　${gas ? '合计' : '原价合计'} ${netFee(price * roll)}</div>` : ''}
   </div>
   ${button(done ? (g.phase === 'done' ? 'results' : 'dismiss') : 'spinNow', done ? (g.phase === 'done' ? '查看最终结算' : '知道了') : '转动转盘', 'primary visit-cta')}
  </section>`,

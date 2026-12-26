@@ -35,7 +35,7 @@ func TestCanonicalOwnership(t *testing.T) {
 		t.Fatal(g.Phase)
 	}
 	check(t, g, Action{Type: "accept"})
-	if g.Players[0].RentEarned != g.Visit.Roll*fuelRates[1] {
+	if g.Players[0].RentEarned != fuelRates[1]+g.Visit.Roll*FuelStep {
 		t.Fatal("double charge on stop")
 	}
 	g.Current = 0
@@ -52,7 +52,7 @@ func TestStreetModifiers(t *testing.T) {
 		owned(g, i, 0, 1, "house")
 	}
 	owned(g, 9, 0, 1, "hotel")
-	if g.Plots[1].Bonus != 40 || g.Plots[12].Bonus != 0 || g.Plots[9].Bonus != 0 || g.rent(1) != 49000 {
+	if g.Plots[1].Bonus != 40 || g.Plots[12].Bonus != 0 || g.Plots[9].Bonus != 0 || g.rent(1) != 19600 {
 		t.Fatal("incorrect street bonus")
 	}
 	g.Expensive, g.Until = Sites[4].Street, 2
@@ -81,15 +81,12 @@ func TestStreetModifiers(t *testing.T) {
 	}
 }
 
-func TestDestructionAndReplies(t *testing.T) {
+func TestLegacyDestructionAndReplies(t *testing.T) {
 	for _, response := range []string{"none", "guard", "defend"} {
 		g := fresh()
 		owned(g, 1, 1, 5, "house")
-		g.Players[0].Hand = []string{"wreck"}
-		check(t, g, Action{Type: "card", Arg: 1, Card: "wreck"})
-		if g.Plots[1].Due != 2 || g.Plots[1].Level != 5 {
-			t.Fatal("notice not scheduled")
-		}
+		// An outstanding order from a previous release still has a deadline.
+		g.Plots[1].Due = 2
 		g.Current = 1
 		g.begin()
 		switch response {
@@ -158,6 +155,32 @@ func TestAllRuleCombinations(t *testing.T) {
 		}
 		if !rules.Stocks && len(g.History[0]) != len(History[0]) {
 			t.Fatal("market changed when disabled")
+		}
+	}
+}
+
+func TestOnlyThreeFixedDirectionSigns(t *testing.T) {
+	g := fresh()
+	count := map[string]int{}
+	for _, s := range Sites {
+		count[s.Kind]++
+	}
+	if count["detour"] != 3 || count["shop"] != 7 || count["event"] != 10 || Sites[119].Kind != "shop" || Sites[104].Kind != "event" {
+		t.Fatal(count)
+	}
+	// An old roaming sign may be on a residential road. Drop only the sign.
+	g.Plots[1].Hazard = "detour"
+	g.Players[0].Detour = 1
+	g = continueGame(t, g)
+	if g.Players[0].Detour != 1 || g.Plots[1].Hazard != "" {
+		t.Fatal("legacy sign migration")
+	}
+	for g.Round = 1; g.Round <= 150; g.Round++ {
+		g.refreshHazards()
+		for i, b := range g.Plots {
+			if b.Hazard == "detour" || (Sites[i].Kind == "detour" && b.Hazard != "") {
+				t.Fatalf("period %d, cell %d: %s", g.Round, i, b.Hazard)
+			}
 		}
 	}
 }

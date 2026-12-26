@@ -296,6 +296,8 @@ button.turn-news svg {
 }
 /* Card announcements leave the dice, board and open decisions usable. */
 #event-flash.compact-flash {
+  /* Action slips must never cover a ticket, shop or decision dialog. */
+  z-index: 49;
   pointer-events: none;
   padding-top: clamp(22px, 16vh, 164px);
   align-items: start;

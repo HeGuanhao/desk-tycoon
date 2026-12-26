@@ -1,3 +1,4 @@
+import { homeRent, fuelRange, facilityOutput } from './tariffs.js'
 import { tiers, parcel } from './architecture.js'
 import { team } from './people.js'
 import { icon, ib, esc, num, buildingName, get as setting } from './ui.js'
@@ -8,25 +9,27 @@ const kinds = Object.keys(tiers)
 const details = {
   住宅: '同一街区每多一宗自己的小地，租金增加 20%。',
   宾馆: '转动转盘入住 1–3 天，按天支付房费，每天停一次行动。',
-  公园: '建成即生效，落脚无效果。两侧最近住宅街每级加租 15%，每笔分成合计最多 2,000。',
-  加油站: '停下转盘抽 1–6 点，油费和载具禁用天数均看点数。',
+  公园: '落脚免费。两侧邻街每级加租 15%，每笔分成合计最多 2,000。',
+  加油站: '基础油费加转盘每点 2,000。不限行，每 10 期给站主发车卡。',
+  研究中心: '落脚免费。每逢第 10、20、30…期末，按等级给业主发道具点。',
 }
 const footprint = (type) => (type === '住宅' ? '小地 · 1 格' : '大地 · 3 格')
 const renderModel = (type, level, ink, id) =>
   withLighting(() => parcel(type, level, ink)).replaceAll('surface-', id + '-')
 // Use the same rent rates as the room. The reference quote deliberately
-// excludes street ownership, district modifiers and temporary exemptions.
+// excludes street ownership, park bonuses and temporary exemptions.
 export function tierRent(catalog, type, level, price) {
-  if (type === '公园') return 0
+  if (type === '公园' || type === '研究中心') return 0
   if (type === '宾馆') return catalog.hotelRates[level]
   if (type === '加油站') return catalog.fuelRates[level]
-  return Math.round((Math.floor(price / 4) * catalog.rentRates[level]) / 100)
+  return homeRent(catalog, price, level)
 }
 function overview(ink, solid) {
   return kinds
     .map((type, r) => {
       const labels = tiers[type]
-      const view = r === 1 ? '266 -159 226 274' : r ? '260 -116 238 235' : '303 -104 152 185'
+      const view =
+        r === 1 || type === '研究中心' ? '266 -159 226 274' : r ? '260 -116 238 235' : '303 -104 152 185'
       return `<section class="model-row row-${r}">
      <div class="model-kind"><span>${footprint(type)}</span><h3>${type}</h3><p>${details[type]}</p></div>
      <div class="model-levels" style="--count:${labels.length}">${labels
@@ -50,7 +53,7 @@ export function enlarged(type, level, ink, camera) {
   return withProjection(camera, () => {
     const [x, y] = xy(0, 0)
     const house = type === '住宅',
-      hotel = type === '宾馆'
+      hotel = type === '宾馆' || type === '研究中心'
     const w = house ? 167 : 257,
       h = house ? 236 : hotel ? 324 : 241
     const bottom = house ? 59 + (5 - level) * 12 : hotel ? 92 + (3 - level) * 21 : 94
@@ -62,19 +65,30 @@ export function enlarged(type, level, ink, camera) {
 function comparison(catalog, type, level, site) {
   const isSmall = type === '住宅'
   const example = site?.price && (site.kind === 'small') === isSmall ? site : null
-  const price = example?.price || (isSmall ? 200000 : 300000)
+  const price = example?.price || (isSmall ? 200000 : 520000)
+  const lab = type === '研究中心',
+    gas = type === '加油站',
+    park = type === '公园'
+  const value = (n) =>
+    lab
+      ? n + ' 道具点'
+      : park
+        ? '+' + n * catalog.parkRate + '%'
+        : gas
+          ? fuelRange(catalog, catalog.fuelRates[n])
+          : num(tierRent(catalog, type, n, price))
   const data = tiers[type]
     .map((label, i) => {
       const n = i + 1
-      return `<button type="button" data-tier="${n}" aria-pressed="${n === level}"><span>${n} 级</span>${label}<b>${type === '公园' ? '+' + n * catalog.parkRate + '%' : num(tierRent(catalog, type, n, price))}</b></button>`
+      return `<button type="button" data-tier="${n}" aria-pressed="${n === level}"><span>${n} 级</span>${label}<b>${value(n)}</b></button>`
     })
     .join('')
   return `<div class="viewer-caption"><h3>${tiers[type][level - 1]}</h3><span>${footprint(type)}</span></div>
  <p>${details[type]}</p>
- <div class="tier-head"><span>${example ? esc(example.name) : '示例'} · 地价 ${num(price)}</span><span>${type === '公园' ? '邻街加租' : type === '宾馆' ? '每日房费' : isSmall ? '基础租金' : '每点油费'}</span></div>
+ <div class="tier-head"><span>${example ? esc(example.name) : '示例'} · 地价 ${num(price)}</span><span>${type === '公园' ? '邻街加租' : type === '宾馆' ? '每日房费' : isSmall ? '基础租金' : lab ? '每 10 期产出' : '油费区间'}</span></div>
  <div class="tier-list">${data}</div>
- <div class="tier-extra">${type === '公园' ? '公园分成' : type === '加油站' ? '转到 6 点时油费' : isSmall ? '同街多持一宗加租' : '住满 3 天总房费'}<strong>${type === '公园' ? '加租部分的 10%' : isSmall ? '+20%' : num(tierRent(catalog, type, level, price) * (type === '加油站' ? 6 : 3))}</strong></div>
- <p class="viewer-note">${type === '公园' && example ? '影响 ' + catalog.neighbors[example.anchor].join('、') + '。' : isSmall ? '未计同街、热点、公园与临时减免。' : '仅落在对手的营业地块时结算。'}切换等级仅供预览。</p>`
+ <div class="tier-extra">${park ? '公园分成' : gas ? '每 10 期送车' : lab ? '落脚收费' : isSmall ? '全部加成后上限' : '住满 3 天总房费'}<strong>${park ? '加租部分的 10%' : isSmall ? num(catalog.rentCaps[level]) : gas ? facilityOutput('gas', level) : lab ? '免费' : num(catalog.hotelRates[level] * 3)}</strong></div>
+ <p class="viewer-note">${type === '公园' && example ? '影响 ' + catalog.neighbors[example.anchor].join('、') + '。' : isSmall ? '基础租金未计同街、公园加成。' : lab || park ? '建成即生效，无须踩中。' : '停在对手的营业地块才收费。'}切换等级仅供预览。</p>`
 }
 
 let release
@@ -94,7 +108,7 @@ export function mountCatalogue(root, catalog, site, plot) {
   <div class="catalogue-head">
    <h2>${icon('build', 24)}建筑等级对照</h2>
    <button type="button" class="viewer-back" hidden>${icon('left', 16)}全部等级</button>
-   <span class="catalogue-hint">选择建筑，放大查看各级租金</span>
+   <span class="catalogue-hint">选择建筑，放大查看各级收益</span>
    <div class="owner-choice"><span>业主色</span>${team.map((t, i) => `<button type="button" class="owner-sample" data-owner="${i}" style="--c:${t.ink}" aria-label="业主色 ${i + 1}"></button>`).join('')}</div>
    ${ib('dismiss', 'close', '关闭', 21)}
   </div>

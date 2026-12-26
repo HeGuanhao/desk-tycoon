@@ -103,6 +103,30 @@ export function pins(root) {
       rows.push({ id, x, y, hi, lo, r })
     }
     for (const point of choices) {
+      if (point.lot) {
+        const [x, y] = project(...point.lot)
+        // At shallow angles a tall roof can sit directly under the aiming
+        // toolbar. Walk back down its own facade, never onto the next lot.
+        const [u, v] = project(point.lot[0], point.lot[1], 0.25)
+        add(
+          'wrench' + point.pos,
+          [
+            [x, y - 5],
+            [x, y + 6],
+            [(2 * x + u) / 3, (2 * y + v) / 3],
+            [(x + 2 * u) / 3, (y + 2 * v) / 3],
+            [u, v],
+          ],
+          22,
+          22,
+          '',
+          point.c,
+          'stop-badge pickable wrench-pin' + (point.active ? ' selected' : ''),
+          'plot',
+          point.pos,
+        )
+        continue
+      }
       const [u, v] = stopXZ(point.pos)
       const [x, y] = project(u, v, 0.21)
       const size = w < 630 ? 24 : 22

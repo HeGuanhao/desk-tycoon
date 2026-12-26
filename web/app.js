@@ -1,5 +1,5 @@
 import { stopDice, showDice, warmDice, afterDice } from './toss.js'
-import { stories, receiveStories } from './events.js'
+import { stories, receiveStories, replayDraw } from './events.js'
 import { bindSound, syncSound, quiet, toggleSound, sample, effect, soundResult } from './sound.js'
 import { focusSeat } from './holdings.js'
 import {
@@ -31,10 +31,10 @@ import { chrome, formula, status } from './chrome.js'
 import { panel } from './panel.js'
 import { roomLinks, selectLink } from './invite.js'
 import { dialog, dismiss } from './dialogs.js'
-import { rideTip } from './commerce.js'
+import { rideTip, shopBasket } from './commerce.js'
 import { playbackSpeeds, playbackRate } from './camera.js'
 import { selection, updateSelection, inspectTickets, ticketStatus, nextStation } from './lottery.js'
-import { aimChoices, aimResult } from './targeting.js'
+import { aimChoices, aimResult, directTool } from './targeting.js'
 import { drawSheet, selectCell } from './sheets.js'
 import {
   drawMap,
@@ -137,12 +137,20 @@ function stopAim(refresh = true) {
 function pick(i, person, isLot = false) {
   if (S.aim) {
     const option = aimResult(i, isLot)
-    if (!option) return toast('请选择带有绿色标记的位置，或切回列表。')
     const id = S.aim
+    if (!option)
+      return toast(
+        id === 'wreck'
+          ? '请点带扳手标记的对手建筑。'
+          : directTool(id)
+            ? '请点前后 1–6 格内带数字的路面。'
+            : '请选择带有绿色标记的位置，或切回列表。',
+      )
     stopAim()
     S.pos = option.pos
     formula()
     showGuides()
+    if (directTool(id)) return void send('card', { card: id, arg: option.arg })
     dialog(id === 'plan' ? 'step:' + option.arg : 'target:' + id + ':' + option.arg)
     return
   }
@@ -153,7 +161,7 @@ function pick(i, person, isLot = false) {
 }
 function draw() {
   if (!S.cat) return
-  if (S.tab === 'map') drawMap(pick)
+  if (S.tab === 'map') drawMap(pick, stopAim)
   else drawSheet()
   formula()
   syncFormat()
@@ -361,10 +369,11 @@ function render(what, old) {
   // Keep the panel collapsed when the player deliberately hid it.
   if (moved && g.last.who === r.you && isSmallScreen() && S.tab === 'map') toggleSide(false)
   const commentOnly =
-    prev && g && old.comments?.length !== r.comments?.length && g.log.length === prev.log.length
+    prev && g && old.comments?.length !== r.comments?.length && g.log?.length === prev.log?.length
   if (!commentOnly) draw()
   renderSide()
-  if (r && S.dialog && /^(share|hand|inspectItem|person|property)(:|$)/.test(S.dialog)) dialog(S.dialog)
+  if (r && S.dialog && /^(share|hand|inspectItem|person|property|briefing)(:|$)/.test(S.dialog))
+    dialog(S.dialog)
   if (
     S.dialog?.startsWith('issues') &&
     g &&
@@ -395,7 +404,7 @@ function render(what, old) {
       const present = () => {
         if (S.room?.code !== r.code || S.report || document.hidden ||
             game()?.activity?.at(-1)?.id !== receipt.id) return
-        soundResult(g, receipt, r.you)
+        soundResult(g, receipt)
         const mark = () => {
           if (S.room?.code === r.code && game()?.activity?.at(-1)?.id === receipt.id) markResult(receipt)
         }
@@ -522,7 +531,7 @@ function selectTransport(mode) {
   if (mode !== 'walk' && (game().used || rideTip(me(), game().round) || !S.room.hand?.includes(mode))) return
   S.modeTravel = mode
   renderSide()
-  if (S.tab === 'map') drawMap(pick)
+  if (S.tab === 'map') drawMap(pick, stopAim)
 }
 async function action(a, node) {
   if (!isReady() || !a) return
@@ -603,7 +612,7 @@ async function action(a, node) {
       S.aim = v
       S.aimIndex = -1
       if (isSmallScreen()) toggleSide(false)
-      if (S.mapZoom > 112) locate(list[0].pos, false)
+      if (S.mapZoom > 112) locate(list[0].offset ? me().pos : list[0].pos, false)
       showGuides()
       renderSide()
       break
@@ -619,7 +628,7 @@ async function action(a, node) {
     }
     case 'aimPick': {
       const item = aimChoices()[S.aimIndex]
-      if (item) pick(item.pos)
+      if (item) pick(item.pos, null, S.aim === 'wreck')
       break
     }
     case 'aimMove': {
@@ -782,7 +791,7 @@ async function action(a, node) {
       chrome()
       renderSide()
       syncFormat()
-      if (S.tab === 'map') drawMap(pick)
+      if (S.tab === 'map') drawMap(pick, stopAim)
       toast('个人设置已保存')
       break
     case 'speed':
@@ -839,6 +848,12 @@ async function action(a, node) {
       markRoute(station.route)
       break
     }
+    case 'replayDraw':
+      replayDraw(i)
+      break
+    case 'closeDraw':
+      stories.closeReplay()
+      break
     case 'showTickets':
       inspectTickets(i)
       break
@@ -898,6 +913,13 @@ async function action(a, node) {
     case 'defend':
       await send(key, { arg: i || 0 })
       break
+    case 'buyCards': {
+      const g = game()
+      if (!mine() || g.phase !== 'shop') break
+      const picks = shopBasket(S.dialog?.split(':')[2], g.offered, S.cat).map((v) => v.index)
+      if (picks.length) await command('accept', { picks })
+      break
+    }
     case 'buyTicket': {
       if (!mine() || game().phase !== 'lottery') break
       const picks = selection(S.dialog?.split(':')[1], game(), S.cat)
@@ -1002,7 +1024,10 @@ document.addEventListener('keydown', (e) => {
   if (!$('#event-flash').hidden) {
     if (!e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault()
-      if (e.key === 'Enter' && !e.repeat) stories.closeMonth()
+      if (e.key === 'Enter' && !e.repeat) {
+        stories.closeMonth()
+        stories.closeReplay()
+      }
     }
     return
   }

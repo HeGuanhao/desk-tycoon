@@ -89,6 +89,9 @@ func crossCheckMonthlyBooks(t *testing.T, g *Game) {
 			if seen[i] || StartCash+cash[i] != r.Cash || StartCash+profit[i] != r.Worth || r.Small+r.Large > MonthLength || r.Rent < 0 {
 				t.Fatal("unbalanced statement", n, r)
 			}
+			// The award is paid after freezing the figures on this report.
+			profit[i] += r.Bonus
+			cash[i] += r.Bonus
 			seen[i] = true
 		}
 	}

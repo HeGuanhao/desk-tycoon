@@ -95,7 +95,7 @@ export function showResult(host, g, r, manual) {
   const who = g.players[r.who].name
   const linked = r.street ? '同街租金 +' + r.street + '%' : ''
   const park = r.park ? '公园 +' + r.park + '%' : ''
-  const extras = [linked, park, r.hot ? '热点 +30%' : ''].filter(Boolean).join(' · ')
+  const extras = [linked, park].filter(Boolean).join(' · ')
   makeLayer(host, manual ? 5300 : 3200, `<b>${esc(who)}</b> ${esc(text || posName(pos))}`, color, extras)
   const focus = lot ? xy(lot.x, lot.y) : coordinates(at)
   live.target = focus

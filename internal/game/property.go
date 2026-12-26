@@ -5,6 +5,12 @@ import (
 	"fmt"
 )
 
+// Only the land carries the takeover premium. Floors are transferred once
+// at their construction price; a second takeover never compounds the premium.
+func (g *Game) takeoverCost(i int) int {
+	return g.site(i).Price*3/2 + (g.Plots[i].Level-1)*g.improvementCost(i)
+}
+
 // Only the actual stop can open a land decision. The center and both road
 // edges of a large estate refer to one title, even when a roadblock stopped us.
 func (g *Game) propertyOffer() (phase string, cost int) {
@@ -22,8 +28,8 @@ func (g *Game) propertyOffer() (phase string, cost int) {
 			return "upgrade", g.improvementCost(s.Anchor)
 		}
 	default:
-		if b.Building != "park" && b.Level == 1 && b.Due == 0 && !g.Used && p.has("take") {
-			return "take", s.Price * 3 / 2
+		if b.Building != "park" && b.Level > 0 && b.Due == 0 && !g.Used && p.has("take") {
+			return "take", g.takeoverCost(s.Anchor)
 		}
 	}
 	return "", 0
@@ -86,7 +92,7 @@ func (g *Game) decideProperty(a Action) error {
 		p.remove(a.Card)
 		g.Used = true
 		g.notice(g.Current, 0, "在%s使用%s", s.Name, Tools[a.Card].Name)
-		g.cardEffect(g.Current, "take", "从%s收购%s，支付 %d", g.Players[b.Owner].Name, s.Name, cost)
+		g.cardEffect(g.Current, "take", "从%s收购%s，保留 %d 级，支付 %d", g.Players[b.Owner].Name, s.Name, b.Level, cost)
 	default:
 		return errors.New("请先处理本次停留的地块")
 	}
@@ -109,7 +115,7 @@ func (g *Game) decideProperty(a Action) error {
 		g.change(g.Current, -cost, "并购%s", s.Name)
 		g.change(b.Owner, cost, "转让%s", s.Name)
 		g.checkoutGuests(s.Anchor)
-		b.Owner, b.Entry, b.Invested = g.Current, cost, cost
+		b.Owner, b.Entry, b.Invested = g.Current, s.Price*3/2, cost
 	}
 	if g.Phase == "buy" || g.Phase == "take" {
 		g.recordPurchase(g.Current, s.Kind == "large")
@@ -183,7 +189,7 @@ func (g *Game) visitOpponent(s Site) bool {
 		return true
 	}
 	b := g.Plots[s.Anchor]
-	if b.Building != "park" {
+	if b.Building != "park" && b.Building != "lab" {
 		g.collectRent(s.Anchor)
 	}
 	return false

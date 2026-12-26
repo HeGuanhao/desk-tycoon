@@ -1,4 +1,5 @@
 // The map coordinates and example layout are local. Server sites define the rules.
+import { homeRent } from './tariffs.js'
 import { xy } from './town.js'
 import { branches } from './facilities.js'
 export const turns = [
@@ -33,7 +34,7 @@ export const large = [
   [9, 1, 1, 0, 1, '宾馆', '梧桐广场'],
   [29, -1, 1, 1, 2, '公园', '云杉公园'],
   [34, -1, -1, 2, 1, '加油站', '金桥东站'],
-  [47, 1, 1, 3, 2, '宾馆', '科创中心'],
+  [47, 1, 1, 3, 3, '研究中心', '科创中心'],
   [66, -1, 1, 0, 1, '加油站', '湖畔驿站'],
   [87, 1, -1, 2, 2, '公园', '晴空广场'],
   [93, -1, 1, 1, 2, '加油站', '向阳西站'],
@@ -153,7 +154,7 @@ export function example(c) {
     detour: 0,
     rentEarned: 0,
   }))
-  const dict = { 住宅: 'house', 宾馆: 'hotel', 公园: 'park', 加油站: 'gas' }
+  const dict = { 住宅: 'house', 宾馆: 'hotel', 公园: 'park', 加油站: 'gas', 研究中心: 'lab' }
   for (const site of sites) {
     const { owner, level, id, type } = site
     if (owner < 0) continue
@@ -171,13 +172,11 @@ export function example(c) {
     const rent =
       type === '宾馆'
         ? c.hotelRates[level]
-        : type === '公园'
+        : type === '公园' || type === '研究中心'
           ? 0
           : type === '加油站'
             ? c.fuelRates[level]
-            : Math.round(
-                (s.base * c.rentRates[level] * (100 + bonus + parkBonus + (s.zone === 0 ? 30 : 0))) / 10000,
-              )
+            : homeRent(c, s.price, level, bonus + parkBonus)
     Object.assign(plots[id], {
       owner,
       level,
@@ -198,14 +197,12 @@ export function example(c) {
     if (road[i].plot?.id !== s.anchor && s.price > 0) throw new Error('地块编号不一致 ' + i)
   }
   for (const i of [22, 40, 55, 75, 102, 112]) plots[i].hazard = 'bag'
-  plots[97].hazard = 'detour'
   return {
     round: 7,
     rounds: 40,
     current: 0,
     players,
     plots,
-    hot: 0,
     history: c.history,
     prices: c.history.map((a) => a.at(-1)),
     phase: 'roll',
@@ -217,13 +214,13 @@ export function example(c) {
       { round: 6, who: 2, text: '经过财务中心，发放薪资', delta: 160000 },
       { round: 6, who: 3, text: '购入滨河街 3 号，建成住宅', delta: -220000 },
       { round: 6, who: 1, text: '买入汇金商业 10 股', delta: -12000 },
-      { round: 7, who: -1, text: '本期热点为文创园，小地租金上浮 30%', delta: 0 },
+      { round: 7, who: -1, text: '园区路况已更新', delta: 0 },
       { round: 7, who: 0, text: '梧桐里 3 号升至 2 级', delta: -50000 },
     ],
   }
 }
 
-const labels = { house: '住宅', hotel: '宾馆', park: '公园', gas: '加油站' }
+const labels = { house: '住宅', hotel: '宾馆', park: '公园', gas: '加油站', lab: '研究中心' }
 export function updatePlan(g, c) {
   const lots = [],
     tiles = new Set()

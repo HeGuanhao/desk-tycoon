@@ -25,7 +25,7 @@ export function miniature(kind, b = {}, i = 0) {
   if (cache.has(key)) return cache.get(key)
   const size =
     kind === 'large'
-      ? b.level === 3 && b.building === 'hotel'
+      ? b.level === 3 && (b.building === 'hotel' || b.building === 'lab')
         ? '256 -161 246 275'
         : '260 -113 238 226'
       : b.level > 3

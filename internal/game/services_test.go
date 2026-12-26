@@ -83,23 +83,18 @@ func TestHotelWaiverExitAndDebt(t *testing.T) {
 		t.Fatal("bad debt")
 	}
 }
-func TestFuelUsesOneDieForFeeAndLock(t *testing.T) {
+func TestFuelChargesBaseAndStepWithoutLock(t *testing.T) {
 	for level := 1; level <= 3; level++ {
 		for roll := 1; roll <= 6; roll++ {
 			g := visitService(t, "gas", level, roll)
 			p := &g.Players[0]
 			p.Hand = []string{"pass", "bike", "car"}
 			check(t, g, Action{Type: "accept"})
-			if g.Visit.Roll != roll || p.RideReady != 2+roll || p.Stay != nil || p.Wait > 0 || !p.has("pass") || g.Visit.Paid != roll*fuelRates[level] || g.Visit.Paid >= hotelRates[level] {
+			if g.Visit.Roll != roll || p.RideReady > g.Round || p.Stay != nil || p.Wait > 0 || !p.has("pass") || g.Visit.Paid != fuelRates[level]+roll*FuelStep || g.Visit.Paid >= hotelRates[level] {
 				t.Fatal("gas", g.Visit, p)
 			}
 			g.Current = 0
-			g.Round = p.RideReady - 1
 			g.begin()
-			if g.Apply(0, Action{Type: "card", Card: "bike"}) == nil || g.Apply(0, Action{Type: "card", Card: "car"}) == nil {
-				t.Fatal("lock bypass")
-			}
-			g.Round++
 			check(t, g, Action{Type: "card", Card: "bike"})
 		}
 	}
@@ -120,9 +115,8 @@ func TestParkBenefitsBothStreetsRegardlessOfOwner(t *testing.T) {
 		t.Fatal("park reach")
 	}
 	owned(g, 2, 0, 1, "house")
-	g.Hot = 0
 	g.revalue()
-	if g.rent(1) != Sites[1].Base*180/100 || g.Plots[1].Bonus != 20 {
+	if g.rent(1) != Sites[1].Base*150/100 || g.Plots[1].Bonus != 20 {
 		t.Fatal("stacking")
 	}
 	g.move(9, nil)

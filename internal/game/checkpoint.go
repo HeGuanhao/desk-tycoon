@@ -31,7 +31,7 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 	if g == nil || !g.Rules.ValidGoal() || len(g.Players) < 2 || len(g.Players) > 4 || len(g.Players) != len(c.Hands) ||
 		g.Current < 0 || g.Current >= len(g.Players) || g.First < 0 || g.First >= len(g.Players) ||
 		(!g.Rules.DrawFirst && g.First != 0) || g.Round < 1 || g.Round > g.Rounds ||
-		g.LandVersion < 0 || g.LandVersion > 1 || g.MarketVersion < 0 || g.MarketVersion > 1 || g.Hot < 0 || g.Hot >= len(Districts) || g.Cost < 0 || g.Players[g.Current].Out {
+		g.LandVersion < 0 || g.LandVersion > 1 || g.MarketVersion < 0 || g.MarketVersion > 1 || g.Cost < 0 || g.Players[g.Current].Out {
 		return nil, invalid
 	}
 	validPlayer := func(i int) bool { return i >= 0 && i < len(g.Players) }
@@ -41,13 +41,13 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 			return nil, invalid
 		}
 	}
-	if len(g.Draws) > g.Rounds/DrawInterval {
+	if len(g.Draws) > g.Rounds/DrawInterval || (g.DrawResult != nil && !g.DrawResult.validSeats(len(g.Players))) {
 		return nil, invalid
 	}
 	lastDraw := 0
 	for _, d := range g.Draws {
 		if d.Round <= lastDraw || d.Round > g.Round || d.Round%DrawInterval != 0 ||
-			d.Number < 1 || d.Number > Numbers || d.Guarantee < JackpotBase || d.Stakes < 0 || d.Pool != d.Guarantee+d.Stakes {
+			d.Number < 1 || d.Number > Numbers || d.Guarantee < JackpotBase || d.Stakes < 0 || d.Pool != d.Guarantee+d.Stakes || !d.validSeats(len(g.Players)) {
 			return nil, invalid
 		}
 		lastDraw = d.Round
@@ -72,10 +72,26 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 		if p.Detour > 0 {
 			p.Detour = 1
 		}
+		for _, src := range []*EventSource{p.WaitSource, p.ReverseSource} {
+			if src != nil && (eventByID[src.ID].ID == "" || !validPlayer(src.Who) || src.Round < 1 || src.Round > g.Round) {
+				return nil, invalid
+			}
+		}
+		if p.WaitSource != nil && p.Wait == 0 || p.ReverseSource != nil && (p.Detour == 0 || p.ReverseSource.ID != "detour") {
+			return nil, invalid
+		}
 		if g.MarketVersion == 0 {
 			p.Points = StartPoints
 			for j, n := range p.Shares {
 				p.Basis[j] = n * g.Prices[j]
+			}
+		}
+		if len(p.Garage) > garageLimit {
+			return nil, invalid
+		}
+		for _, id := range p.Garage {
+			if id != "car" && id != "bike" {
+				return nil, invalid
 			}
 		}
 		if p.Points < 0 || p.RideReady < 0 || p.RideReady > g.Rounds+7 {
@@ -92,7 +108,7 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 			return nil, invalid
 		}
 		if s := p.Stay; s != nil {
-			if p.Wait != 0 || p.Pos >= Loop || Sites[p.Pos].Kind != "large" || Sites[p.Pos].Anchor != s.Anchor || s.Left < 1 || s.Left > s.Days || s.Days > 3 || s.Rate <= 0 || s.Rate != hotelRates[1] && s.Rate != hotelRates[2] && s.Rate != hotelRates[3] {
+			if p.Wait != 0 || p.Pos >= Loop || Sites[p.Pos].Kind != "large" || Sites[p.Pos].Anchor != s.Anchor || s.Left < 1 || s.Left > s.Days || s.Days > 3 || !validNightlyRate(s.Rate) {
 				return nil, invalid
 			}
 		}
@@ -104,9 +120,12 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 		p.Hand = c.Hands[i]
 		g.Ranking = append(g.Ranking, i)
 	}
+	validMine := func(b *Plot) bool {
+		return b.PitBy == nil || (b.Hazard == "pit" && b.Placed && !b.Meeting && validPlayer(*b.PitBy))
+	}
 	for pos, b := range g.ReturnRoad {
 		if pos <= Hospital || pos >= Jail+5 || pos == Jail || b == nil ||
-			b.Owner != -1 || b.Meeting == (b.Hazard != "") ||
+			!validMine(b) || b.Owner != -1 || b.Meeting == (b.Hazard != "") ||
 			b.Meeting && (b.MeetingBy == nil || !validPlayer(*b.MeetingBy) || b.Placed) ||
 			!b.Meeting && (b.MeetingBy != nil || b.Hazard != "pit" || !b.Placed) {
 			return nil, invalid
@@ -115,6 +134,11 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 	var ruins []int
 	for i, b := range g.Plots {
 		s := g.site(i)
+		// Keep the player's current direction, but retire the two roaming
+		// reversal signs from old rooms. The three fixed signs stay visible.
+		if b.Hazard == "detour" && !b.Placed {
+			g.Plots[i].Hazard = ""
+		}
 		// Legacy large titles mirrored a single landlord's block on all
 		// three cells. Keep the first encountered edge in either direction
 		// from becoming a second independent block after migration.
@@ -125,7 +149,7 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 				g.Plots[i].MeetingBy = &owner
 			}
 		}
-		if b.MeetingBy != nil && (!validPlayer(*b.MeetingBy) || !b.Meeting || b.Hazard != "") ||
+		if !validMine(&b) || b.MeetingBy != nil && (!validPlayer(*b.MeetingBy) || !b.Meeting || b.Hazard != "") ||
 			b.Invested < 0 || b.Invested > 100_000_000 || (b.Owner < 0 && b.Invested != 0) {
 			return nil, invalid
 		}
@@ -162,11 +186,11 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 		}
 		if s.Kind == "small" {
 			g.Plots[i].Building = "house"
-		} else if b.Building != "hotel" && b.Building != "gas" && b.Building != "park" {
+		} else if b.Building != "hotel" && b.Building != "gas" && b.Building != "park" && b.Building != "lab" {
 			// Some early rebuilds left the type blank. Recover the service
 			// from the old tariff; the original default large lot is a hotel.
 			g.Plots[i].Building = "hotel"
-			if b.Rent == fuelRates[b.Level] {
+			if b.Rent == fuelRates[b.Level] || b.Rent == 3000+2000*b.Level {
 				g.Plots[i].Building = "gas"
 			}
 		}

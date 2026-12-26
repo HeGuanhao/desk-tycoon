@@ -7,7 +7,8 @@ const models = [
   ['home', '住宅与街区', 'house', '最高 5 级'],
   ['hotel', '宾馆', 'hotel', '按天结算'],
   ['garden', '公园', 'park', '持续加租'],
-  ['fuel', '加油站', 'gas', '限制载具'],
+  ['fuel', '加油站', 'gas', '油费与车卡'],
+  ['lab', '研究中心', 'lab', '生产道具点'],
 ]
 const chapters = [
   'start',
@@ -59,7 +60,7 @@ export function paragraphs(s) {
 }
 
 const parcel = (i, level) =>
-  miniature(i === 0 ? 'small' : 'large', { building: models[i][2], owner: [0, 1, 0, 2][i], level })
+  miniature(i === 0 ? 'small' : 'large', { building: models[i][2], owner: [0, 1, 0, 2, 3][i], level })
 function examples(id) {
   const i = models.findIndex((m) => m[0] === id)
   if (i < 0) return ''
@@ -70,15 +71,15 @@ function examples(id) {
   const charge =
     id === 'garden'
       ? `<div id="trial"><label>试算一笔租金 <select id="park-level" aria-label="公园等级"><option value="1">一级公园</option><option value="2" selected>二级公园</option><option value="3">三级公园</option></select></label>
-    <label>原租金 <select id="base" aria-label="住宅原租金"><option value="35000">35,000</option><option value="50000" selected>50,000</option><option value="90000">90,000</option><option value="200000">200,000</option></select></label>
+    <label>五级原租金 <select id="base" aria-label="住宅原租金"><option value="21600">21,600</option><option value="28800" selected>28,800</option><option value="36000">36,000</option><option value="45000">45,000</option></select></label>
     <output id="calc" aria-live="polite"></output>
-    <small>按一座他人公园、无其他加成、足额收租试算。</small></div>`
+    <small>按五级住宅、一座他人公园、无其他加成、足额收租试算。封顶 45,000。</small></div>`
       : ''
   return `<div class="levels">${modelsRow}</div>${charge}`
 }
 
 export function parkExample(base, level) {
-  const extra = Math.round((base * 15 * level) / 100)
+  const extra = Math.max(0, Math.min(45000 - base, Math.round((base * 15 * level) / 100)))
   const fee = Math.min(2000, Math.floor(extra / 10))
   return [base + extra, base + extra - fee, fee]
 }

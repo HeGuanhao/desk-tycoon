@@ -5,14 +5,17 @@ package game
 import "fmt"
 
 const (
-	StartCash   = 1_200_000
-	Salary      = 160_000
-	Stipend     = 80_000
-	HandLimit   = 6
-	Lot         = 10
-	TicketPrice = 10_000
-	Numbers     = 99
-	Loop        = 120
+	StartCash        = 1_200_000
+	Salary           = 160_000
+	Stipend          = 80_000
+	OperatingBase    = 45_000
+	HousingAllowance = 1_000
+	HousingLimit     = 15
+	HandLimit        = 6
+	Lot              = 10
+	TicketPrice      = 10_000
+	Numbers          = 99
+	Loop             = 120
 	// The two five-step branches use virtual positions outside the loop.
 	Hospital     = Loop
 	Jail         = Loop + 5
@@ -90,13 +93,13 @@ func makeBoard() (a [Loop]Site) {
 		}
 	}
 	add("pay", "财务中心", "正向经过领薪 16 万、2 道具点和一件道具，停留再领 6 万", 0)
-	add("shop", "道具商店", "停在这里先领 3 道具点，再任选一件购买，也可以攒点离开。", 7, 31, 36, 59, 78, 105)
-	add("event", "随机事件", "随机发生一条园区事件", 5, 26, 42, 52, 64, 71, 91, 98, 106)
+	add("shop", "道具商店", "到店领 3 道具点。每次最多购买 3 件，第 2、3 件分别加 1、2 点，也可攒点离开。", 7, 31, 36, 59, 78, 105, 119)
+	add("event", "随机事件", "随机发生一条园区事件", 5, 26, 42, 52, 64, 71, 91, 98, 104, 106)
 	add("supply", "后勤补给", "三件道具中免费领取一件", 11, 27, 69, 72, 90)
 	add("lottery", "彩票站", "到站可选 1–3 注，每 15 期末开奖，未中保留号码与购票款", 18, 53, 68, 85, 115)
 	add("hospital", "急诊入口", "停在此格送往医院，最多休息 3 天，出院后走 5 格返回主路", 6)
 	add("jail", "稽查岗", "停在此格送入监狱，最多服刑 3 天，出狱后走 5 格返回主路", 89)
-	add("detour", "反向路牌", "切换主路行进方向，一直保持到下次反向", 32, 70, 119)
+	add("detour", "反向路牌", "切换主路行进方向，一直保持到下次反向", 32, 70, 103)
 	for _, s := range Streets {
 		for j := 0; j < s.Size; j++ {
 			i := s.Start + j
@@ -105,7 +108,7 @@ func makeBoard() (a [Loop]Site) {
 			}
 			price := s.Price + (j%3)*10_000
 			a[i] = Site{Anchor: i, Zone: i / 30, Kind: "small", Street: s.Name, Name: fmt.Sprintf("%s %d 号", s.Name, j+1),
-				Price: price, Base: price / 4, Note: "小地占一格，同街区每多持有一宗小地，租金增加 20%"}
+				Price: price, Base: price / 10, Note: "小地占一格，同街区每多持有一宗小地，租金增加 20%"}
 		}
 	}
 	for center, corner := range corners {
@@ -166,14 +169,14 @@ var Tools = map[string]Tool{
 	"plan":    {"指定步数卡", "代替掷骰，选 1–6 格立即出发。用过其他道具也能指定步数，遇到对手的路障会提前停下。", "steps"},
 	"bike":    {"自行车", "掷两颗骰子，走 2–12 格。随后两期内不能使用载具。", ""},
 	"car":     {"汽车", "掷三颗骰子，走 3–18 格。随后三期内不能使用载具。", ""},
-	"meet":    {"路障", "在前方或后方 1–6 格放置，不限产权。你可以通过，下一名经过的对手必须停下并结算。", "road"},
+	"meet":    {"路障", "在前方或后方 1–6 格放置，不限产权。自己可通过。首次截停对手后立即消失，按落脚格结算。", "road"},
 	"build":   {"指定升级卡", "自己回合任选一宗自有地产，按正常费用升一级。无主地必须先落脚购买。每回合一次，不占掷骰或其他用卡次数。", "upgrade"},
-	"take":    {"强制收购卡", "停在对手未被标记拆除的一级住宅、宾馆或加油站时，可按基础地价的 150% 收购，代替本次缴费或入住。占用本期主动道具次数。", "landing"},
+	"take":    {"强制收购卡", "停在对手任意等级的住宅、宾馆、加油站或研究中心，可支付基础地价的 150% 加已有楼层的升级费，保留楼级，免去本次费用与停留。公园和待拆建筑除外，占用主动道具次数。", "landing"},
 	"pass":    {"免租卡", "自动抵扣一次住宅租金或一天房费，不能抵扣加油费。", "passive"},
 	"reverse": {"反向卡", "切换自己或一名对手的行进方向，持续到下次反向。用卡后仍可掷骰，回程支路始终单向。", "player"},
 	"proof":   {"免处罚卡", "坐牢或住院时自动使用，免去本次停留。", "passive"},
-	"pit":     {"地雷", "在前方或后方 1–6 格放置，不限产权。经过安全，下一位停在该格的人住院 3 天，包括你自己。", "road"},
-	"wreck":   {"拆楼卡", "标记对手建筑，下一期末拆除，地块重新开放购买。原业主全额收回购地和付费升级款。申诉或防拆盾可阻止拆除。", "demolish"},
+	"pit":     {"地雷", "在前方或后方 1–6 格放置，不限产权。经过安全，首位停在该格的人住院 3 天（包括自己），地雷随即消失。免处罚也会消耗地雷。", "road"},
+	"wreck":   {"拆楼卡", "用扳手点中对手的建筑立即拆除，右键取消选楼。原业主全额收回购地和付费升级款，地块重新待售。防拆盾可自动抵挡一次。", "demolish"},
 	"lower":   {"降级卡", "立即让对手的一栋建筑降低一级，降至零级时拆除，原业主收回购地和付费升级款，地块无主待售。", "occupied"},
 	"guard":   {"防拆盾", "自动抵挡一次拆除、降层或街区改造，每张保护一宗地。", "passive"},
 }
@@ -212,24 +215,42 @@ type Building struct {
 }
 
 // Level zero is an empty plot. The viewer uses the same level rates as settlement.
-var rentRates = [...]int{0, 100, 180, 270, 400, 580}
+var rentRates = [...]int{0, 100, 120, 140, 160, 180}
+
+// Include every simultaneous street, park, district and festival bonus.
+// Upgrades raise the ceiling even on a fully developed street.
+var rentCaps = [...]int{0, 27_000, 32_000, 37_000, 41_000, 45_000}
 
 var Buildings = []Building{
 	{"hotel", "宾馆", "转盘入住 1–3 天，逐日付房费，每天停一次行动"},
 	{"park", "公园", "建成即为两侧最近的住宅街加租 15% / 30% / 45%，分得加租部分的 10%，每笔合计最多 2,000。踩到无效果"},
-	{"gas", "加油站", "转盘抽 1–6 点，付相应倍数油费并禁用载具同等天数，不停留"},
+	{"gas", "加油站", "收基础油费加转盘每点 2,000，不限行。每 10 期送车卡，一级自行车，二级汽车，三级各一张"},
+	{"lab", "研究中心", "不收租，落脚免费。每 10 期末按等级产出 1、2、3 道具点"},
 }
+
+func buildingLabel(id string) string {
+	if id == "house" {
+		return "住宅"
+	}
+	for _, b := range Buildings {
+		if b.ID == id {
+			return b.Name
+		}
+	}
+	return "待开发"
+}
+
 var Hazards = map[string]string{"cash": "红包", "bag": "道具包", "pit": "地雷", "audit": "稽查", "ticket": "赠票", "detour": "反向"}
 
 func Catalog() any {
 	return map[string]any{
 		"events": EventBook, "eventMS": EventMS,
-		"cityBook": CityBook, "showTimes": BulletinMS,
-		"pointPrices": PointPrices, "shopBonus": ShopBonus, "mayorInterval": MayorInterval, "mayorPoints": MayorPoints, "rideRest": RideRest, "startPoints": StartPoints, "cards": allCards, "sites": Sites, "streets": Streets, "districts": Districts, "tools": Tools, "history": History, "stocks": Stocks,
+		"cityBook": CityBook, "showTimes": BulletinMS, "monthLength": MonthLength, "encouragement": encouragement,
+		"shopLimit": ShopLimit, "rentCaps": rentCaps, "fuelStep": FuelStep, "pointPrices": PointPrices, "shopBonus": ShopBonus, "mayorInterval": MayorInterval, "mayorPoints": MayorPoints, "rideRest": RideRest, "startPoints": StartPoints, "cards": allCards, "sites": Sites, "streets": Streets, "districts": Districts, "tools": Tools, "history": History, "stocks": Stocks,
 		"buildings": Buildings, "rentRates": rentRates, "hazards": Hazards, "ticketPrice": TicketPrice, "numbers": Numbers, "rules": DefaultRules(),
 		"ticketLimit": TicketLimit, "jackpotBase": JackpotBase, "drawInterval": DrawInterval, "shareLimit": ShareLimit, "priceLimit": PriceLimit, "shockLimit": ShockLimit,
 		"hotelRates": hotelRates, "fuelRates": fuelRates, "parkRate": ParkRate, "parkShare": ParkSharePercent, "parkCap": ParkShareCap, "waitLimit": WaitLimit, "neighbors": parkNeighbors,
 		"startCash": StartCash, "maxWealthGoal": MaxWealthGoal, "handLimit": HandLimit, "lot": Lot,
-		"stipend": Stipend, "reliefInterval": ReliefInterval, "liquidTarget": LiquidTarget, "reliefCap": ReliefCap,
+		"stipend": Stipend, "operatingBase": OperatingBase, "housingAllowance": HousingAllowance, "housingLimit": HousingLimit, "reliefInterval": ReliefInterval, "liquidTarget": LiquidTarget, "reliefCap": ReliefCap,
 	}
 }

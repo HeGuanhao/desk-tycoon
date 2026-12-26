@@ -135,7 +135,7 @@ async function syncMusic() {
 }
 export function quiet() {
   generation++
-  speaking++
+  cancelVoices()
   active = false
   if (master) master.gain.value = 0
   for (const source of playing) source.stop()
@@ -197,6 +197,7 @@ export function bindSound() {
     const id = e.target.dataset.channel
     if (!channels.includes(id)) return
     mix[id] = Number(e.target.value)
+    if (id === 'voice' && !mix.voice) cancelVoices()
     put('volume.' + id, mix[id])
     e.target.closest('label').querySelector('output').textContent = mix[id] + '%'
     for (const btn of document.querySelectorAll('[data-a^="sample:"]'))
@@ -204,44 +205,31 @@ export function bindSound() {
     syncSound()
   })
 }
-async function cue(file, channel, range, { delay = 0, preview = false, priority = false } = {}) {
-  if (!range || !active || !allowed() || !mix[channel]) return
-  const vocal = channel === 'voice'
-  if (vocal && speech && !preview && !priority) return
+export async function effect(id, delay = 0) {
+  const range = effects[id]
+  if (!range || !active || !allowed() || !mix.effect) return
   const token = generation,
-    voiceToken = vocal && ++speaking
-  const start = ctx.currentTime
-  const buffer = await recording(file)
+    start = ctx.currentTime
+  const buffer = await recording('effects')
   if (
     !buffer ||
     token !== generation ||
     !allowed() ||
-    !mix[channel] ||
-    (vocal && voiceToken !== speaking) ||
-    ctx.currentTime - start > (preview ? 5 : priority ? 2.5 : 1.2)
+    !mix.effect ||
+    ctx.currentTime - start > 1.2 ||
+    playing.size >= 7
   )
     return
-  if (playing.size >= 7 && !preview) return
   const source = ctx.createBufferSource()
   source.buffer = buffer
-  source.connect(bus[channel])
+  source.connect(bus.effect)
   playing.add(source)
-  if (vocal) {
-    speech?.stop()
-    speech = source
-    volumes()
-  }
   source.onended = () => {
     playing.delete(source)
     source.disconnect()
-    if (speech === source) {
-      speech = null
-      volumes()
-    }
   }
   source.start(Math.max(ctx.currentTime, start + delay), range[0], range[1])
 }
-export const effect = (id, delay = 0) => void cue('effects', 'effect', effects[id], { delay })
 // Extra takes first, then the original line. Fill sparse scenes with
 // compatible reactions in the same voice. Never borrow another seat's voice.
 const scenes = {
@@ -315,14 +303,83 @@ export function nextReaction(who, kind) {
   history.set('last', choices[next].range)
   return choices[next]
 }
-export function reaction(who, kind, options = {}) {
-  if (!active || !allowed() || !mix.voice || (speech && !options.priority && !options.preview)) return
-  const next = nextReaction(who, kind)
-  if (next) void cue(next.file, 'voice', next.range, { delay: 0.15, ...options })
+// Keep each exchange together even when one of the two voice banks is
+// uncached. Only one later exchange waits, so fast-forward cannot leave
+// several turns of old dialogue playing over the current turn.
+function cancelVoices() {
+  speaking++
+  waiting = null
+  conversation = null
+  speech?.stop()
+  speech = null
 }
-export function soundStory({ event, info }) {
-  effect(info.good ? 'good' : 'bad')
-  reaction(event.who, info.good ? 'good' : 'bad')
+let conversation = null,
+  waiting = null
+async function talk(item) {
+  conversation = item
+  const version = speaking
+  const buffers = await Promise.all(item.lines.map((l) => recording(l.file)))
+  for (let i = 0; i < item.lines.length; i++) {
+    if (version !== speaking || !active || !allowed() || !mix.voice) break
+    if (!buffers[i]) continue
+    const { range } = item.lines[i]
+    const source = ctx.createBufferSource()
+    speech = source
+    source.buffer = buffers[i]
+    source.connect(bus.voice)
+    playing.add(source)
+    volumes()
+    await new Promise((resolve) => {
+      source.onended = () => {
+        playing.delete(source)
+        source.disconnect()
+        if (speech === source) speech = null
+        resolve()
+      }
+      const start = i ? ctx.currentTime + 0.09 : Math.max(ctx.currentTime, item.start)
+      source.start(start, range[0], range[1])
+    })
+  }
+  if (version !== speaking) return
+  conversation = null
+  volumes()
+  const next = waiting
+  waiting = null
+  if (next && ctx.currentTime - next.start < 4.5) void talk(next)
+}
+function say(group, { delay = 0.15, preview = false, priority = false } = {}) {
+  if (!active || !allowed() || !mix.voice || !group.length) return
+  if (preview) cancelVoices()
+  if (conversation && group.length === 1 && !priority) return
+  const lines = group.map(([who, kind]) => nextReaction(who, kind)).filter(Boolean)
+  if (!lines.length) return
+  const item = { lines, start: ctx.currentTime + delay }
+  if (conversation) waiting = item
+  else void talk(item)
+}
+export function reaction(who, kind, options) {
+  say([[who, kind]], options)
+}
+function pair(who, kind, other, reply) {
+  const lines = [[who, kind]]
+  if (Number.isInteger(other) && other >= 0 && other !== who) lines.push([other, reply])
+  return lines
+}
+export function eventVoices(event, good) {
+  if (event.pending) return []
+  if (event.duel) return pair(event.duel.winner, 'good', event.duel.loser, 'bad')
+  return [[event.who, good ? 'good' : 'bad']]
+}
+export function soundStory({ event, info }, resolved = false) {
+  if (!resolved) effect(info.good ? 'good' : 'bad')
+  say(eventVoices(event, info.good))
+}
+export function soundCity(city) {
+  if (city.duel) say(eventVoices(city, false))
+}
+export function soundReport(month) {
+  const bonus = month.rows.find((r) => r.bonus)
+  if (bonus) say(pair(month.rows[0].who, 'good', bonus.who, 'bad'), { delay: 0.3 })
 }
 export function soundDraw(draw) {
   effect(draw.winners ? 'win' : 'stamp')
@@ -352,25 +409,47 @@ export const actionEffect = (r) =>
     card:
       { lower: 'damage', reverse: 'reverse', wreck: 'stamp', meet: 'block', pit: 'block' }[r.card] || 'card',
   })[r.kind]
-export function soundResult(g, r, you) {
-  if (r.kind === 'hotel' || r.kind === 'gas') {
-    effect('wheel')
-    reaction(r.who, r.kind === 'hotel' ? 'stay' : 'gas', { priority: true, delay: 0.65 })
-    return
+export function resultVoices(r) {
+  const { kind, who, other, card, trap } = r
+  switch (kind) {
+    case 'rent':
+      return r.paid ? pair(who, 'pay', other, 'collect') : []
+    case 'waived':
+      return pair(who, 'good', other, 'bad')
+    case 'hotel':
+      return pair(who, 'stay', other, r.paid ? 'collect' : 'bad')
+    case 'gas':
+      return pair(who, 'gas', other, 'good')
+    case 'take':
+      return pair(who, 'buy', other, 'bad')
+    case 'buy':
+      return [[who, r.street === 20 ? 'street' : 'buy']]
+    case 'upgrade':
+      return [[who, 'upgrade']]
+    case 'lottery':
+      return [[who, 'ticket']]
+    case 'event':
+      return []
+    case 'card':
+      if (card === 'lower' || card === 'wreck') {
+        const damaged = r.changes?.some((c) => c.pos === r.pos && c.level < c.before)
+        return damaged ? pair(who, 'card', other, 'bad') : pair(who, 'bad', other, 'good')
+      }
+      if (card === 'reverse') return pair(who, 'card', other, 'bad')
+      return [[who, 'card']]
   }
+  if (trap) return pair(who, trap.protected ? 'good' : 'bad', trap.by, trap.protected ? 'bad' : 'good')
+  return []
+}
+export function soundResult(g, r) {
   if (r.kind === 'event') return // timed by the shared illustration
   const s = actionEffect(r)
   if (s) effect(s)
-  if (r.blocked) effect('block')
-  if (r.kind === 'buy' || r.kind === 'take') reaction(r.who, r.street === 20 ? 'street' : 'buy')
-  else if (r.kind === 'upgrade') reaction(r.who, 'upgrade')
-  else if (r.kind === 'rent' && r.paid) {
-    if (r.other === you || (r.who !== you && r.id % 2)) reaction(r.other, 'collect')
-    else reaction(r.who, 'pay')
-  } else if (r.kind === 'card') reaction(r.who, 'card')
-  else if (r.kind === 'lottery') reaction(r.who, 'ticket')
-  else if (!s && r.cash?.[r.who] > 0) effect('cash')
-  else if (!s && g.players[r.who].wait) effect('bad')
+  else if (r.cash?.[r.who] > 0) effect('cash')
+  else if (g.players[r.who].wait) effect('bad')
+  if (r.blocked || r.trap) effect('block')
+  const spin = r.kind === 'hotel' || r.kind === 'gas'
+  say(resultVoices(r), spin ? { priority: true, delay: 0.65 } : {})
 }
 
 export function soundButton() {

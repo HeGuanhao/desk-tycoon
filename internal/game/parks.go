@@ -23,7 +23,7 @@ func (g *Game) parkDividends(pos, fee int) []ParkShare {
 	if total == 0 {
 		return nil
 	}
-	budget := min(ParkShareCap, (fee-g.rentWithParks(pos, 0))*ParkSharePercent/100)
+	budget := min(ParkShareCap, (g.houseRent(pos, total)-g.houseRent(pos, 0))*ParkSharePercent/100)
 	if budget <= 0 {
 		return nil
 	}

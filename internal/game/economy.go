@@ -51,16 +51,20 @@ func (g *Game) rentWithParks(pos, bonus int) int {
 			return 0
 		}
 	}
+	return g.houseRent(pos, bonus)
+}
+
+func (g *Game) houseRent(pos, bonus int) int {
+	return g.houseAtLevel(pos, bonus, max(1, g.Plots[pos].Level))
+}
+
+func (g *Game) houseAtLevel(pos, bonus, level int) int {
+	b, s := g.Plots[pos], Sites[pos]
 	mod := 100 + bonus
-	if s.Zone == g.Hot && s.Kind == "small" {
-		mod += 30
-	}
-	level := 100
 	if b.Owner >= 0 {
 		mod += g.streetBonus(pos)
-		level = rentRates[b.Level]
 	}
-	return int((int64(s.Base)*int64(level)*int64(mod)+5_000)/10_000) + g.cityRent(pos)
+	return min(rentCaps[level], (s.Base*rentRates[level]*mod+5000)/10000)
 }
 
 func (g *Game) change(who, delta int, format string, args ...any) {
@@ -114,7 +118,8 @@ func (g *Game) pay(who, to, amount int, reason string) int {
 		amount = p.Cash
 		p.Out = true
 		p.Status, p.Wait = "", 0
-		p.Hand, p.Stay = nil, nil
+		p.WaitSource, p.ReverseSource = nil, nil
+		p.Hand, p.Stay, p.Garage = nil, nil, nil
 	}
 	g.change(who, -amount, "%s", reason)
 	if to >= 0 && amount > 0 {
@@ -175,6 +180,22 @@ func (g *Game) relief(who int) int {
 	return min(ReliefCap, max(0, LiquidTarget-liquid))
 }
 
+// The first 30 periods protect a new player's ability to buy. In longer
+// games part of the budget comes from operating residential properties.
+// Exact title counts, not inflated rents or the three stops of a big plot.
+func (g *Game) operatingBudget(id int) (int, int) {
+	if g.Round <= MonthLength {
+		return Stipend, 0
+	}
+	homes := 0
+	for i, b := range g.Plots {
+		if b.Owner == id && b.Level > 0 && Sites[i].Kind == "small" {
+			homes++
+		}
+	}
+	return OperatingBase, min(homes, HousingLimit) * HousingAllowance
+}
+
 func (g *Game) closePeriod() {
 	for i, b := range g.Plots {
 		if !canonical(i) {
@@ -192,6 +213,7 @@ func (g *Game) closePeriod() {
 		}
 		g.notice(-1, 0, "市长颁发大亨奖金，每人获得 %d 道具点", MayorPoints)
 		g.cardEffect(-1, "mayor", "第 %d 期结束，市长为全体玩家各送上 %d 道具点！", g.Round, MayorPoints)
+		g.Effects[len(g.Effects)-1].Output = g.produce()
 	}
 	if g.Round < g.Rounds {
 		for i, p := range g.Players {
@@ -199,7 +221,12 @@ func (g *Game) closePeriod() {
 				if t := g.tracking; t != nil {
 					t.budgets = append(t.budgets, len(g.Log))
 				}
-				g.change(i, Stipend, "发放下期经营预算")
+				base, allowance := g.operatingBudget(i)
+				if g.Round <= MonthLength {
+					g.change(i, base, "发放下期经营预算")
+				} else {
+					g.change(i, base+allowance, "发放下期经营预算（基础 %d，住宅补贴 %d）", base, allowance)
+				}
 				if g.Round%ReliefInterval == 0 {
 					if amount := g.relief(i); amount > 0 {
 						g.change(i, amount, "领取园区周转补贴")
@@ -227,7 +254,7 @@ func (g *Game) collectRent(pos int) {
 	b := &g.Plots[pos]
 	s := Sites[pos]
 	p := &g.Players[g.Current]
-	if b.Building == "park" {
+	if b.Building == "park" || b.Building == "lab" {
 		return
 	}
 	fee := g.rent(pos)

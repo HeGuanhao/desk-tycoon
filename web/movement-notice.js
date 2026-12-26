@@ -57,8 +57,9 @@ export function landingText(p, m, kind, name) {
   const total = (m.dice || []).reduce((sum, value) => sum + value, 0)
   const notes = []
   if (m.steps > 0 && path.includes(0)) notes.push('发薪 +16 万 · 道具点 +2')
-  if (m.blocked || total > path.length) notes.push('路障截停 · 实走 ' + path.length + ' 格')
+  if (m.blocked || total > path.length) notes.push('路障截停后已撤除 · 实走 ' + path.length + ' 格')
   const outcome = m.outcome || ''
+  if (m.trap?.card === 'pit' && !outcome.includes('地雷已消耗')) notes.push('地雷已消耗')
   if (outcome) notes.push(outcome.startsWith(p.name + ' · ') ? outcome.slice(p.name.length + 3) : outcome)
   else if (p.pos !== m.to) notes.push(p.status === 'jail' ? '被送入监狱' : '被送往医院')
   else if (m.to >= 120) notes.push('距主路 ' + p.returnLeft + ' 步')

@@ -25,11 +25,11 @@ export const kindName = {
   jail: '监狱',
   lottery: '彩票',
 }
-export const buildingName = { house: '住宅', hotel: '宾馆', park: '公园', gas: '加油站' }
+export const buildingName = { house: '住宅', hotel: '宾馆', park: '公园', gas: '加油站', lab: '研究中心' }
 export const roadNotes = {
   cash: '获得 8 万奖金',
   bag: '随机获得一件道具',
-  pit: '踩到地雷，住院 3 天',
+  pit: '地雷 · 首次踩中后消失，住院 3 天',
   audit: '遇到稽查，入狱 3 天',
   ticket: '随机获得一注彩票',
   detour: '切换行进方向，保持至下次反向',
@@ -165,7 +165,7 @@ export const instructions = (i) => {
   if (b?.hazard) return roadNote(b.hazard, game())
   if (b?.meeting) {
     const owner = game().players[b.meetingBy ?? b.owner]
-    return '路障 · ' + (owner ? owner.name + ' 可通过，' : '') + '下一位对手必须停下'
+    return '路障 · ' + (owner ? owner.name + ' 可通过，' : '') + '首次截停对手后消失'
   }
   return site?.note || '单向回程'
 }
@@ -206,7 +206,7 @@ export const settingsLabels = [
   ['jail', '监狱', '稽查岗和事件可入狱 3 天'],
   ['stocks', '股票市场', '常规 ±3%，消息最高 ±8%，总仓位限 15%'],
   ['lottery', '彩票', '到站购买，每 15 期开奖，关闭时改为补给点'],
-  ['damage', '建筑攻防', '允许拆楼、降层、申诉与加固'],
+  ['damage', '建筑攻防', '允许即时拆楼、降层与防拆盾'],
   ['streetEvents', '街区事件', '临时涨价，开启攻防时也会集体降级'],
   ['cityNews', '园区新闻', '间隔 12–18 期，错开发奖和开奖，最后 5 期停播'],
   ['drawFirst', '每期抽先手', '第 2 期起随机换先手，优先选择其他可行动玩家，之后依座次轮流'],

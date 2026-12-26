@@ -289,3 +289,44 @@ func TestNewsPricesOnceAndResumesNormalRange(t *testing.T) {
 		}
 	}
 }
+
+func TestActiveEventOriginsSurviveAndExpire(t *testing.T) {
+	g := eventScenario("detour")
+	targets := g.eventTargets()
+	g.resolveEvent("detour", &targets)
+	g = restoreEvent(t, g)
+	p := &g.Players[0]
+	if p.ReverseSource == nil || p.ReverseSource.ID != "detour" || p.ReverseSource.Who != 0 || p.Detour != 1 {
+		t.Fatal("missing source of reverse movement")
+	}
+	g.flipDirection(0)
+	g.flipDirection(0)
+	if p.ReverseSource != nil {
+		t.Fatal("ordinary reversal reused an old event")
+	}
+	g = eventScenario("chooseHospital")
+	targets = g.eventTargets()
+	g.resolveEvent("chooseHospital", &targets)
+	g = restoreEvent(t, g)
+	check(t, g, Action{Type: "accept", Arg: 1})
+	g = restoreEvent(t, g)
+	p = &g.Players[1]
+	if p.WaitSource == nil || p.WaitSource.ID != "chooseHospital" || p.WaitSource.Who != 0 || p.WaitSource.Round != 1 || p.Wait != 2 {
+		t.Fatalf("wrong ongoing hospital event %+v, days %d", p.WaitSource, p.Wait)
+	}
+	p.Hand = []string{"proof"}
+	if g.detainAt(1, "jail", "test") || p.WaitSource == nil {
+		t.Fatal("blocked event cleared active source")
+	}
+	if !g.detainAt(1, "jail", "test") || p.WaitSource != nil {
+		t.Fatal("fixed square inherited event source")
+	}
+	g.detainFromEvent(1, "hospital", "test", "flu")
+	g.Current = 1
+	for p.Wait > 0 {
+		g.restDay()
+	}
+	if p.WaitSource != nil {
+		t.Fatal("released player still carries a hospital event")
+	}
+}

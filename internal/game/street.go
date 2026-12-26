@@ -45,6 +45,9 @@ func (g *Game) releaseTitle(pos int, reason string) {
 	if who < 0 {
 		return
 	}
+	if t := g.tracking; t != nil {
+		t.demolished = append(t.demolished, pos)
+	}
 	b.clearTitle()
 	g.checkoutGuests(pos)
 	g.change(who, paid, "%s，%s已拆除，退回购地和付费升级款 %d，地块无主待售", reason, Sites[pos].Name, paid)

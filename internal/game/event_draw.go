@@ -111,9 +111,6 @@ func (g *Game) eventTargets() eventTargets {
 	}
 	p := &g.Players[g.Current]
 	for _, id := range g.cards() {
-		if id == "wreck" && g.Round >= g.Rounds {
-			continue
-		}
 		if p.has(id) {
 			t.copyable = append(t.copyable, id)
 		} else {
@@ -193,10 +190,8 @@ func (g *Game) canDraw(id string, t *eventTargets) bool {
 		return g.hasDraw() && len(t.opponents) > 0
 	case "wish":
 		return len(t.opponents) > 0
-	case "guard", "lower", "contractor", "security", "defense", "mermaid":
+	case "guard", "lower", "contractor", "security", "defense", "mermaid", "wreck", "bulldozer":
 		return r.Damage
-	case "wreck", "bulldozer":
-		return r.Damage && g.Round < g.Rounds
 	case "proof":
 		return r.Jail || r.Hospital
 	case "soldOut":

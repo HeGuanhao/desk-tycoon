@@ -66,9 +66,42 @@ function balances(rows, name) {
       .join('')}
   </details>`
 }
+export function productionSummary(items, players) {
+  if (!items?.length) return ''
+  return `<div class="production-receipt">${items
+    .map((r) => {
+      const p = players[r.who]
+      if (!p) return ''
+      const gifts = [
+        r.points ? '研究 +' + r.points + ' 点' : '',
+        r.cars ? '汽车 ×' + r.cars : '',
+        r.bikes ? '自行车 ×' + r.bikes : '',
+        r.stored ? '暂存 ' + r.stored + ' 张' : '',
+        r.full ? '已满，未领 ' + r.full + ' 张' : '',
+      ].filter(Boolean)
+      return `<div><b style="color:${colors[r.who]}">${esc(p.name)}</b> ${gifts.join(' · ')}</div>`
+    })
+    .join('')}</div>`
+}
 export function monthMarkup({ month, players, ms, points = 3 }) {
   const h = highlights(month)
   const name = (r) => esc(players[r.who].name)
+  const active = month.rows.filter((r) => !r.out)
+  const top = active.filter((r) => r.worth === active[0]?.worth)
+  const bottom = active.filter((r) => r.worth === active.at(-1)?.worth)
+  const tie = active.length === top.length
+  const recipients = active.filter((r) => r.bonus > 0)
+  const actors = (rows, mood) =>
+    rows
+      .map(
+        (r) =>
+          `<span class="month-piece ${mood}" data-seat="${r.who}" style="--slot:${(r.who * 100) / 3}%" aria-hidden="true"><i></i></span>`,
+      )
+      .join('')
+  const podium = (label, group, mood) => `<div class="month-podium ${mood}">
+    <span>${actors(group, mood)}</span><div><small>${label}</small><strong>${group.map(name).join('、')}</strong></div>
+    </div>`
+  const prize = recipients.length ? recipients.map((r) => name(r) + ' +' + num(r.bonus)).join('、') : ''
   const tag = (label, group) =>
     `<div><small>${label}</small><strong>${group.map(name).join('、')}</strong></div>`
   const rank = (r, i) => `<div class="month-row" data-player="${r.who}" style="--ink:${colors[r.who]}">
@@ -86,7 +119,7 @@ export function monthMarkup({ month, players, ms, points = 3 }) {
       ${ms ? button('closeMonth', icon('close', 17), 'icon-button', 'aria-label="收起月报" title="稍后可在侧栏回看"') : ''}
     </header>
     <div class="month-honors">
-      ${tag('总资产第一', [h.first])}${tag('总资产末位', [h.last])}
+      ${tie ? '<div class="month-tie"><small>总资产排名</small><strong>全员并列</strong></div>' : podium('总资产第一', top, 'cheer') + podium('总资产末位', bottom, 'sad')}
       ${
         h.most.length === month.rows.length
           ? '<div class="month-tie"><small>本月净赚</small><strong>全员并列</strong></div>'
@@ -97,25 +130,23 @@ export function monthMarkup({ month, players, ms, points = 3 }) {
       <div class="month-row month-labels"><span>资产排名</span><span>期末总资产</span><span>本月净赚</span><span>现金变化</span><span>租金收入</span><span>购入小地 / 大地</span></div>
       ${month.rows.map(rank).join('')}
     </div>
-    <p class="month-caption">净赚按总资产增减计算。租金含房费、油费及公园分成。购入含收购，大地三格只计一栋。</p>
+    ${prize ? `<div class="month-award">${icon('wallet', 17)}<b>末位鼓励金</b>${prize}<small>盘点后已到账</small></div>` : ''}
+    <p class="month-caption">${prize ? '排名及净赚按发放鼓励金前统计。' : ''}净赚按总资产增减计算。租金含房费、油费及公园分成。购入含收购，大地三格只计一栋。</p>
     ${ms ? '' : balances(month.rows, name)}
-    <footer><b>${icon('star', 14)} 市长例奖 · 全员道具点 +${points}</b><span>月报排名不发奖励${ms ? ' · 侧栏可回看' : ''}</span></footer>
+    ${productionSummary(month.output, players)}
+    <footer><b>${icon('star', 14)} 市民福利 · 全员道具点 +${points}</b><span>${ms ? '可在园区动态回看' : '历史盘点'}</span></footer>
     ${ms ? '<div class="story-clock" aria-hidden="true"></div>' : ''}</article>`
 }
 
 export function issueLink(g) {
-  const last = g.city?.at(-1)
-  const active = last?.street && last.until >= g.round
   const n = g.months?.length || 0
   const next = Math.ceil(g.round / 30) * 30
   const forthcoming = g.phase !== 'done' && next <= g.rounds && (g.months?.at(-1)?.round || 0) < next
-  const meta = active
-    ? esc(last.street) + '加租至 ' + last.until + ' 期'
-    : forthcoming
-      ? (n ? n + ' 份 · 下份 ' : '下份月报 · 第 ') + next + ' 期'
-      : n
-        ? '已出 ' + n + ' 份月报'
-        : (g.city?.length || 0) + ' 条新闻'
+  const meta = forthcoming
+    ? (n ? n + ' 份 · 下份 ' : '下份月报 · 第 ') + next + ' 期'
+    : n
+      ? '已出 ' + n + ' 份月报'
+      : (g.city?.length || 0) + ' 条新闻'
   return button(
     'issues',
     `${icon('file', 14)}<b>${g.rules.cityNews ? '新闻与月报' : '园区月报'}</b><span>${meta}</span>${icon('right', 14)}`,
@@ -131,11 +162,14 @@ export function issueArchive(view) {
   const deck = cat.cityBook || []
   const page = view || (months.length || !g?.rules?.cityNews ? 'months' : 'news')
   const tab = (id, label) => button('issues:' + id, label, 'story-chip', `aria-pressed="${page === id}"`)
-  const story = (info, entry) => `<article class="story-index-item ${info.good ? 'lucky' : 'twist'}">
+  const story = (info, entry) => {
+    const old = entry?.id === 'lanterns' && entry.until
+    return `<article class="story-index-item ${info.good ? 'lucky' : 'twist'}">
     ${cityArt(info)}
-    <div><h4>${esc(info.title)} <small>${info.good ? '利好' : '波折'}</small></h4>
-    <span>${entry ? '第 ' + entry.round + ' 期' : '园区新闻'}</span><p>${esc(info.lead)}</p>
+    <div><h4>${old ? '巷口灯会 · 旧版记录' : esc(info.title)} <small>${info.good ? '利好' : '波折'}</small></h4>
+    <span>${entry ? '第 ' + entry.round + ' 期' : '园区新闻'}</span><p>${old ? '旧版临时加租效果已失效。' : esc(info.lead)}</p>
     <strong>${esc(entry?.result || info.rule)}</strong>${entry ? ruleHint(info) : ''}</div></article>`
+  }
   let content
   if (page === 'months') {
     content = months.length
@@ -162,5 +196,143 @@ export function issueArchive(view) {
   return [
     '园区报刊室',
     `<section class="story-index paper-archive"><div class="story-sections">${tab('months', '月报 · ' + months.length)}${tab('news', '本局新闻 · ' + city.length)}${tab('archive', '新闻图鉴 · ' + deck.length)}</div>${content}</section>`,
+  ]
+}
+
+// Periods are settled at the end of the round. Never promise a payment
+// past the configured end of the game, or count a closed period twice.
+export function duePeriod(g, every, enabled = true) {
+  if (!enabled) return { label: '未开启', round: 0 }
+  const round = Math.ceil(g.round / every) * every
+  if (g.phase === 'done' || round > g.rounds)
+    return { label: g.phase === 'done' ? '本局已结束' : '本局无下期', round: 0 }
+  return { round, label: round === g.round ? '本期末' : '还有 ' + (round - g.round) + ' 期' }
+}
+
+function currentStory(id, title, body, credit) {
+  return `<article class="live-story">
+      <img src="/events/${encodeURIComponent(id)}.webp" width="80" height="53" alt="">
+      <div><b>${esc(title)}</b><p>${esc(body)}</p></div>
+      <small>${credit}</small>
+    </article>`
+}
+
+// Keep a street-wide event together. Only include people still under its effect.
+// Older saves have no event origin, so show plain player statuses for them.
+function ongoing(g, cat) {
+  if (g.phase === 'done') return ''
+  const list = []
+  const info = (id) => cat.events?.find((i) => i.id === id)
+  const latest = (ids) =>
+    g.events
+      ?.slice()
+      .reverse()
+      .find((e) => ids.includes(e.id))
+  if (g.expensive && g.until >= g.round) {
+    const ev = latest(['price'])
+    const who = ev && g.players[ev.who]
+    const until = g.until === g.round ? '本期末结束' : '至第 ' + g.until + ' 期末'
+    list.push(
+      currentStory(
+        'price',
+        (info('price')?.title || '购地价格变动') + ' · ' + g.expensive,
+        '未售小地购价 +30% · 租金不变',
+        until + (who ? '<br>' + esc(who.name) + ' 触发' : ''),
+      ),
+    )
+  }
+  const quote = latest(['news', 'downturn'])
+  if (quote?.round === g.round && g.rules?.stocks !== false && g.shockRound?.includes(g.round)) {
+    list.push(
+      currentStory(
+        quote.id,
+        info(quote.id)?.title || '个股消息',
+        quote.result,
+        '本期已结价<br>' + esc(g.players[quote.who].name) + ' 触发',
+      ),
+    )
+  }
+  const last = g.city?.at(-1)
+  if (last?.id === 'walk' && last.round + 1 === g.round)
+    list.push(`<p class="live-walk">${icon('bike', 16)} 小鸭列队过马路 · 本期全员停用车卡</p>`)
+  const groups = new Map()
+  const note = (src, name, label) => {
+    if (!src || !info(src.id) || !g.players[src.who]) return false
+    const key = [src.id, src.round, src.who].join(':')
+    if (!groups.has(key)) groups.set(key, { src, lines: [] })
+    groups.get(key).lines.push(name + ' ' + label)
+    return true
+  }
+  const status = g.players.flatMap((p, i) => {
+    if (p.out) return []
+    const effects = []
+    if (p.wait) {
+      const label = (p.status === 'jail' ? '服刑' : '住院') + ' ' + p.wait + ' 天'
+      if (!note(p.waitSource, p.name, label)) effects.push(label)
+    }
+    if (p.stay?.left) effects.push('住店 ' + p.stay.left + ' 天')
+    if (p.detour && !note(p.reverseSource, p.name, '反向至再次转向')) effects.push('反向至再次转向')
+    if (!effects.length) return []
+    return [
+      `<div>${portrait(i, 23)}<strong>${esc(p.name)}</strong><small>${effects.join(' · ')}</small></div>`,
+    ]
+  })
+  for (const { src, lines } of groups.values()) {
+    list.push(
+      currentStory(
+        src.id,
+        info(src.id).title,
+        lines.join(' · '),
+        '第 ' + src.round + ' 期<br>' + esc(g.players[src.who].name) + ' 触发',
+      ),
+    )
+  }
+  if (status.length) list.push('<div class="live-people">' + status.join('') + '</div>')
+  return list.join('') || '<p class="brief-empty">当前没有持续生效的事件</p>'
+}
+
+export function districtBrief(g, cat) {
+  const tile = (label, mark, period, action, detail, enabled = true) => {
+    const next = duePeriod(g, period, enabled)
+    const body = `<span>${icon(mark, 17)}${label}</span>
+      <strong>${next.label}</strong><small>${next.round ? '第 ' + next.round + ' 期末 · ' : ''}${detail}</small>`
+    return action && enabled
+      ? button(action, body, 'due-card', 'title="查看' + label + '"')
+      : '<div class="due-card">' + body + '</div>'
+  }
+  const history = (g.city || [])
+    .slice()
+    .reverse()
+    .map((e) => {
+      const info = cat.cityBook?.find((i) => i.id === e.id)
+      if (!info) return ''
+      const archived = e.id === 'lanterns' && e.until
+      return `<article class="brief-news" data-news="${esc(e.id)}">
+        ${cityArt(info)}
+        <div><div class="brief-byline"><b>${archived ? '巷口灯会 · 旧版记录' : esc(info.title)}</b><small>第 ${e.round} 期</small></div>
+        <p>${esc(e.result)}${archived ? '（已失效）' : ''}</p></div>
+    </article>`
+    })
+    .join('')
+  const enabled = g.rules?.lottery !== false
+  return [
+    '园区动态',
+    `<section class="district-brief">
+    <header><span>${icon('time', 16)} 第 <b>${g.round}</b> / ${g.rounds} 期</span><span>${g.phase === 'done' ? '已结算' : '本期日程'}</span></header>
+    <div class="due-grid">
+      ${tile('彩票开奖', 'ticket', cat.drawInterval || 15, 'ticket', enabled ? '奖池 ' + num(g.pot || 0) : '彩票已关闭', enabled)}
+      ${tile('市民福利', 'star', cat.mayorInterval || 10, '', '全员 +' + (cat.mayorPoints || 3) + ' 道具点')}
+      ${tile('园区盘点', 'chart', cat.monthLength || 30, 'issues:months', '鼓励金 ' + num(cat.encouragement || 50000))}
+    </div>
+    ${
+      g.phase === 'done'
+        ? ''
+        : `<h4>持续事件与状态 ${button('eventBook:recent', '落地事件 ' + icon('right', 13), 'brief-link')}</h4>
+    <div class="brief-live">${ongoing(g, cat)}</div>`
+    }
+    <h4>往期全员新闻 ${button('issues:archive', '新闻图鉴 ' + icon('right', 13), 'brief-link')}</h4>
+    <div class="brief-history">${history || '<p class="brief-empty">' + (g.rules?.cityNews === false ? '本局未开启全员新闻' : '暂无新闻，园区通常每隔 12–18 期发布一次') + '</p>'}</div>
+    <footer>${button('issues:months', icon('file', 15) + ' 历次盘点', 'outline')}${button('tab:logs', icon('list', 15) + ' 经营流水', 'outline')}</footer>
+  </section>`,
   ]
 }

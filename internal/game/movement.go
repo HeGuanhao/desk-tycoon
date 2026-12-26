@@ -60,10 +60,9 @@ func (g *Game) move(steps int, dice []int) {
 			g.change(g.Current, Salary, "经过财务中心，发放薪资及 2 道具点")
 			g.gift(g.randomCard())
 		}
-		if g.roadAt(p.Pos).blocks(g.Current) {
-			g.clearBlock(p.Pos)
-			m.Blocked = true
-			g.notice(g.Current, 0, "遇到路障，提前停在%s", g.roadName(p.Pos))
+		if hit := g.stopAtBlock(p.Pos, g.Current); hit != nil {
+			m.Blocked, m.Trap = true, hit
+			g.notice(g.Current, 0, "遇到路障，停在%s，路障已撤除", g.roadName(p.Pos))
 			break
 		}
 	}
@@ -117,12 +116,7 @@ func (g *Game) land(direction int) {
 // A purchase or choice keeps the player's turn open.
 func (g *Game) resolveLanding(direction int) (pending bool) {
 	p := &g.Players[g.Current]
-	if b := g.roadAt(p.Pos); b != nil && b.Hazard != "" {
-		k := b.Hazard
-		b.Hazard, b.Placed = "", false
-		if p.Pos >= Loop {
-			delete(g.ReturnRoad, p.Pos)
-		}
+	if k, hit := g.takeHazard(p.Pos); k != "" {
 		switch k {
 		case "detour":
 			g.detour()
@@ -133,9 +127,13 @@ func (g *Game) resolveLanding(direction int) (pending bool) {
 		case "ticket":
 			g.giftTicket()
 		case "pit":
-			if g.detain("hospital", "踩中地雷") {
+			if m := g.Last; m != nil && m.Serial == g.Serial && m.Who == g.Current && m.To == p.Pos {
+				m.Trap = hit
+			}
+			if g.detain("hospital", "踩中地雷，地雷已消耗") {
 				return false
 			}
+			hit.Protected = true
 		case "audit":
 			if g.detain("jail", "稽查发现违规操作") {
 				return false
@@ -194,7 +192,7 @@ func (g *Game) resolveLanding(direction int) (pending bool) {
 			price := g.ask(s.Anchor)
 			g.notice(g.Current, 0, "预算不足，未能购入%s，价格 %d，现金还差 %d", s.Name, price, price-p.Cash)
 		case g.Current:
-			if b.Building != "park" {
+			if b.Building != "park" && b.Building != "lab" {
 				g.change(g.Current, 30000, "巡视自有项目，收到补贴")
 			}
 		default:
@@ -222,6 +220,7 @@ func (g *Game) detainAt(who int, status, reason string) bool {
 		dest, label = Hospital, "住院"
 	}
 	g.checkout(who, "行程变更")
+	p.WaitSource = nil
 	p.Status, p.Wait, p.Pos, p.ReturnLeft = status, min(WaitLimit, p.Wait+3), dest, 5
 	g.notice(who, 0, "%s，%s %d 天，停留最多 3 天。之后走 5 格返回主路", reason, label, p.Wait)
 	return true
@@ -275,7 +274,6 @@ func (g *Game) refreshHazards() {
 		}
 	}
 	if traffic {
-		drops = append(drops, "detour", "detour")
 		if g.hasDraw() {
 			drops = append(drops, "ticket")
 		}
@@ -326,6 +324,7 @@ func (g *Game) detour() {
 
 func (g *Game) flipDirection(who int) string {
 	p := &g.Players[who]
+	p.ReverseSource = nil
 	if p.Detour > 0 {
 		p.Detour = 0
 		return "恢复正向"
@@ -371,9 +370,6 @@ func (g *Game) useTool(card string, arg int) error {
 		if !g.Rules.Damage || b.Owner < 0 || b.Owner == g.Current || b.Level < 1 || (card == "wreck" && b.Due > 0) {
 			return fmt.Errorf("请选择对手的一处有效建筑")
 		}
-		if card == "wreck" && g.Round >= g.Rounds {
-			return fmt.Errorf("最后一期来不及执行拆除")
-		}
 	default:
 		return fmt.Errorf("该道具会自动使用")
 	}
@@ -385,7 +381,7 @@ func (g *Game) useTool(card string, arg int) error {
 	g.notice(g.Current, 0, "使用%s", Tools[card].Name)
 	switch card {
 	case "plan":
-		g.cardEffect(g.Current, card, "指定前进 %d 格，遇到对手的路障会提前停下", arg)
+		g.cardEffect(g.Current, card, "指定前进 %d 格", arg)
 		g.move(arg, nil)
 	case "car":
 		g.cardEffect(g.Current, card, "开车出发，掷 3 颗骰子，随后 3 期不能使用载具")
@@ -401,19 +397,16 @@ func (g *Game) useTool(card string, arg int) error {
 		direction := g.flipDirection(arg)
 		g.cardEffect(g.Current, card, "%s%s行进，保持至下次反向", target, direction)
 		g.bulletin("%s 使用反向卡，%s%s行进，保持至下次反向", p.Name, target, direction)
-	case "lower":
+	case "lower", "wreck":
+		name, site := g.Players[b.Owner].Name, Sites[arg].Name
 		if g.Players[b.Owner].has("guard") {
-			g.cardEffect(g.Current, card, "对%s的%s使用降级卡，触发防拆盾", g.Players[b.Owner].Name, Sites[arg].Name)
-		} else if b.Level == 1 {
-			g.cardEffect(g.Current, card, "%s的%s已拆除，实付款退回，地块无主待售", g.Players[b.Owner].Name, Sites[arg].Name)
+			g.cardEffect(g.Current, card, "对%s的%s使用%s，触发防拆盾", name, site, Tools[card].Name)
+		} else if b.Level == 1 || card == "wreck" {
+			g.cardEffect(g.Current, card, "%s的%s已拆除，实付款退回，地块无主待售", name, site)
 		} else {
-			g.cardEffect(g.Current, card, "%s的%s从 %d 级降至 %d 级", g.Players[b.Owner].Name, Sites[arg].Name, b.Level, b.Level-1)
+			g.cardEffect(g.Current, card, "%s的%s从 %d 级降至 %d 级", name, site, b.Level, b.Level-1)
 		}
-		g.damage(arg, false, "降级卡")
-	case "wreck":
-		b.Due = g.Round + 1
-		g.bulletin("%s的%s将在第 %d 期末拆除，可申诉或用防拆盾抵消。拆除后全额退还购地和升级款", g.Players[b.Owner].Name, Sites[arg].Name, b.Due)
-		g.cardEffect(g.Current, card, "%s", g.Advisory)
+		g.damage(arg, card == "wreck", Tools[card].Name)
 	}
 	return nil
 }

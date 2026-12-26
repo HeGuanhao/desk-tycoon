@@ -10,7 +10,44 @@ const eventHistory = 16
 
 // The same report travels to every seat. Keep it separate from the latest
 // move and advisory, both of which can change before a long poll returns.
+type Duel struct {
+	Winner int `json:"winner"`
+	Loser  int `json:"loser"`
+}
+
+// Store the outcome rather than guessing the speaker from a name in text.
+func (r *EventReport) opponent(other int, protected bool) {
+	if other < 0 || other == r.Who {
+		return
+	}
+	r.Duel = &Duel{Winner: r.Who, Loser: other}
+	if protected {
+		r.Duel = &Duel{Winner: other, Loser: r.Who}
+	}
+}
+
+// A turn in reverse can outlive the event feed. Keep the origin with the
+// active effect so a later, unrelated stop is never attributed to it.
+type EventSource struct {
+	ID    string `json:"id"`
+	Round int    `json:"round"`
+	Who   int    `json:"who"`
+}
+
+func (g *Game) eventSource(id string) *EventSource {
+	return &EventSource{ID: id, Round: g.Round, Who: g.Current}
+}
+
+func (g *Game) detainFromEvent(target int, status, reason, id string) bool {
+	if !g.detainAt(target, status, reason) {
+		return false
+	}
+	g.Players[target].WaitSource = g.eventSource(id)
+	return true
+}
+
 type EventReport struct {
+	Duel    *Duel  `json:"duel,omitempty"`
 	ID      string `json:"id"`
 	Serial  int    `json:"serial"`
 	Round   int    `json:"round"`
@@ -21,7 +58,8 @@ type EventReport struct {
 
 func (g *Game) resolveEvent(id string, t *eventTargets) {
 	g.LastEvent = id
-	result := g.applyEvent(id, t)
+	report := EventReport{ID: id, Serial: g.Serial, Round: g.Round, Who: g.Current}
+	result := g.applyEvent(id, t, &report)
 	if result == "" {
 		// Park conversions and street effects already publish their outcome.
 		result = g.Advisory
@@ -31,10 +69,11 @@ func (g *Game) resolveEvent(id string, t *eventTargets) {
 	if len(g.Events) >= eventHistory {
 		g.Events = g.Events[len(g.Events)-eventHistory+1:]
 	}
-	g.Events = append(g.Events, EventReport{ID: id, Serial: g.Serial, Round: g.Round, Who: g.Current, Result: result, Pending: g.Phase == "target"})
+	report.Result, report.Pending = result, g.Phase == "target"
+	g.Events = append(g.Events, report)
 }
 
-func (g *Game) completeEvent() {
+func (g *Game) completeEvent(other int, protected bool) {
 	if len(g.Events) == 0 {
 		return
 	} // Pre-event-book checkpoint.
@@ -43,6 +82,7 @@ func (g *Game) completeEvent() {
 		return
 	}
 	e.Result, e.Pending = g.Advisory, false
+	e.opponent(other, protected)
 	if g.Last != nil && g.Last.Serial == e.Serial {
 		g.Last.Outcome = e.Result
 	}
@@ -55,7 +95,7 @@ func eventMoney(n int) string {
 	return fmt.Sprintf("%d 元", n)
 }
 
-func (g *Game) applyEvent(id string, t *eventTargets) string {
+func (g *Game) applyEvent(id string, t *eventTargets, report *EventReport) string {
 	who := g.Current
 	p := &g.Players[who]
 	pick := g.pickEventTarget
@@ -122,7 +162,7 @@ func (g *Game) applyEvent(id string, t *eventTargets) string {
 		i := pick(plots)
 		g.addFloor(i)
 		b := g.Plots[i]
-		label := map[string]string{"house": "住宅", "hotel": "宾馆", "gas": "加油站", "park": "公园"}[b.Building]
+		label := buildingLabel(b.Building)
 		return fmt.Sprintf("%s 的%s%s免费升级 · %d 级 → %d 级", p.Name, Sites[i].Name, label, b.Level-1, b.Level)
 	case "rebuild":
 		g.Phase, g.Choice = "target", "convert"
@@ -130,7 +170,7 @@ func (g *Game) applyEvent(id string, t *eventTargets) string {
 	case "choosePark", "chooseJail", "chooseHospital":
 		g.Phase = "target"
 		g.Choice = map[string]string{"choosePark": "park", "chooseJail": "jail", "chooseHospital": "hospital"}[id]
-		return p.Name + " 将" + map[string]string{"park": "指定对手的一座宾馆或加油站改为同级公园", "jail": "指定一名对手入狱 3 天", "hospital": "指定一名对手住院 3 天"}[g.Choice]
+		return p.Name + " 将" + map[string]string{"park": "指定对手的一座非公园大地建筑改为同级公园", "jail": "指定一名对手入狱 3 天", "hospital": "指定一名对手住院 3 天"}[g.Choice]
 	case "flu", "raid":
 		status := "hospital"
 		if id == "raid" {
@@ -152,7 +192,9 @@ func (g *Game) applyEvent(id string, t *eventTargets) string {
 			target, prefix = other, fmt.Sprintf("最近对手（相距 %d 格）· ", d)
 		}
 		q := &g.Players[target]
-		if !g.detainAt(target, status, title) {
+		protected := !g.detainFromEvent(target, status, title, id)
+		report.opponent(target, protected)
+		if protected {
 			return prefix + q.Name + " 使用免处罚卡，免于" + label
 		}
 		return fmt.Sprintf("%s%s %s %d 天，暂停收租", prefix, q.Name, label, q.Wait)
@@ -181,7 +223,11 @@ func (g *Game) applyEvent(id string, t *eventTargets) string {
 		g.change(poorest, 90000, title)
 		return g.Players[poorest].Name + " 现金最少，领取 9 万周转金"
 	case "detour":
-		return p.Name + " " + g.flipDirection(who) + "行进，保持至下次反向"
+		direction := g.flipDirection(who)
+		if p.Detour != 0 {
+			p.ReverseSource = g.eventSource(id)
+		}
+		return p.Name + " " + direction + "行进，保持至下次反向"
 	case "news", "downturn":
 		return g.marketNews(id == "news")
 	case "express":
@@ -196,11 +242,7 @@ func (g *Game) applyEvent(id string, t *eventTargets) string {
 		return p.Name + " 的" + Sites[i].Name + " 撤销拆楼令，免费保住建筑"
 	case "defuse":
 		i := pick(t.mines)
-		if i < Loop {
-			g.Plots[i].Hazard, g.Plots[i].Placed = "", false
-		} else {
-			delete(g.ReturnRoad, i)
-		}
+		g.takeHazard(i)
 		p.Points += 2
 		return fmt.Sprintf("%s的地雷已清除 · %s 获得 2 道具点", g.roadName(i), p.Name)
 	case "cleanup":
@@ -216,7 +258,7 @@ func (g *Game) applyEvent(id string, t *eventTargets) string {
 		q := &g.Players[pick(ids)]
 		q.Wait--
 		if q.Wait == 0 {
-			q.Status = ""
+			q.Status, q.WaitSource = "", nil
 		}
 		g.change(who, fee, title)
 		return fmt.Sprintf("%s %s少 1 天，剩 %d 天 · %s 获得 %s", q.Name, place, q.Wait, p.Name, eventMoney(fee))
@@ -242,9 +284,6 @@ func (g *Game) eventSteps() int {
 
 func (g *Game) eventCard() string {
 	cards := g.cards()
-	if g.Round == g.Rounds && cards[len(cards)-1] == "wreck" {
-		cards = cards[:len(cards)-1]
-	}
 	return cards[g.rng.Intn(len(cards))]
 }
 

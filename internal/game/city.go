@@ -7,12 +7,9 @@ import (
 )
 
 const (
-	CityMinGap     = 12
-	CityMaxGap     = 18
-	CityQuiet      = 5
-	CityRentRate   = 15
-	CityRentCap    = 8000
-	CityRentLength = 3
+	CityMinGap = 12
+	CityMaxGap = 18
+	CityQuiet  = 5
 )
 
 type CityHeadline struct {
@@ -27,7 +24,7 @@ type CityHeadline struct {
 var CityBook = []CityHeadline{
 	{"coffeeTruck", "咖啡车今天倒着收钱", "咖啡师把收款码贴成了付款码。园区索性包下这轮下午茶。", "每位在场玩家领 1.2 万。", 0, true},
 	{"market", "旧物集市开张", "抽屉里的小玩意成了展品，逛集市的人抢着买门票。", "每人领 6,000，背包每件道具再加 2,000，最高 1.8 万。道具留在原处。", 1, true},
-	{"lanterns", "巷口灯会连开三晚", "一盏兔子灯引来了整条街的夜市摊，沿街住宅跟着热闹起来。", "未来 3 期，抽中街道的住宅按等级基础租金加收 15%，每笔最多多收 8,000。", 2, true},
+	{"lanterns", "巷口灯会送灯笼", "兔子灯供不应求，主办方请全园帮忙，沿街住户还把自家门廊借作摊位。", "全员各领 6,000，灯会所在街道的住宅业主额外领一次 6,000，不叠加，不改变租金。", 2, true},
 	{"liftoff", "样品搭上了火箭", "一家公司把样品送进太空，地球上的订单先到了。", "一只股票收涨 4%–5%，仅影响本期收盘。", 3, true},
 	{"relay", "全员接力拔河", "绳子断成两截，两边都拿到了冠军。裁判决定照发双份奖牌。", "所有在场玩家各得 2 道具点。", 4, true},
 	{"shelter", "末班车等你一分钟", "班车司机从后视镜里看见了还在赶路的伙伴，捎上了大家。", "每人领 8,000，总资产最低者多领 8,000。", 5, true},
@@ -40,6 +37,7 @@ var CityBook = []CityHeadline{
 }
 
 type CityStory struct {
+	Duel   *Duel  `json:"duel,omitempty"`
 	ID     string `json:"id"`
 	Round  int    `json:"round"`
 	Serial int    `json:"serial"`
@@ -92,7 +90,7 @@ func (g *Game) validCityHistory() bool {
 		}
 		previous = s.Round
 		if s.ID == "lanterns" {
-			if s.Street == "" || s.Until != s.Round+CityRentLength || !slices.ContainsFunc(Streets, func(v Street) bool { return v.Name == s.Street }) {
+			if s.Street == "" || (s.Until != 0 && s.Until != s.Round+3) || !slices.ContainsFunc(Streets, func(v Street) bool { return v.Name == s.Street }) {
 				return false
 			}
 		} else if s.Street != "" || s.Until != 0 {
@@ -100,18 +98,6 @@ func (g *Game) validCityHistory() bool {
 		}
 	}
 	return true
-}
-
-func (g *Game) cityRent(i int) int {
-	if len(g.City) == 0 || Sites[i].Kind != "small" {
-		return 0
-	}
-	e := g.City[len(g.City)-1]
-	b := g.Plots[i]
-	if e.ID != "lanterns" || g.Round <= e.Round || g.Round > e.Until || e.Street != Sites[i].Street || b.Owner >= 0 && g.Players[b.Owner].Wait > 0 {
-		return 0
-	}
-	return min(CityRentCap, Sites[i].Base*rentRates[max(b.Level, 1)]*CityRentRate/10000)
 }
 
 // Use the quote already set for this close. Replace it once with a capped
@@ -201,6 +187,11 @@ func (g *Game) cityAvailable(id string, ids []int) bool {
 	case "equalizer":
 		return g.cityTax(ids) > 0
 	case "lanterns":
+		for _, i := range ids {
+			if !g.canCredit(g.Players[i], 12000) {
+				return false
+			}
+		}
 		return len(g.cityStreets()) > 0
 	case "typo", "liftoff":
 		return len(g.cityTickers(id == "liftoff")) > 0
@@ -260,8 +251,18 @@ func (g *Game) applyCity(id string, ids []int) CityStory {
 	case "lanterns":
 		streets := g.cityStreets()
 		e.Street = streets[g.rng.Intn(len(streets))]
-		e.Until = g.Round + CityRentLength
-		e.Result = fmt.Sprintf("第 %d–%d 期 · %s住宅加租 %d%%，每笔最多 +8,000", g.Round+1, e.Until, e.Street, CityRentRate)
+		for _, i := range ids {
+			prize := 6000
+			for j, b := range g.Plots {
+				if b.Owner == i && b.Level > 0 && Sites[j].Street == e.Street {
+					prize += 6000
+					break
+				}
+			}
+			g.change(i, prize, "园区新闻 · %s · %s", title, e.Street)
+			lines = append(lines, fmt.Sprintf("%s +%d", g.Players[i].Name, prize))
+		}
+		e.Result = e.Street + " · " + strings.Join(lines, " · ")
 	case "typo", "liftoff":
 		up := id == "liftoff"
 		i := g.pickEventTarget(g.cityTickers(up))
@@ -274,6 +275,7 @@ func (g *Game) applyCity(id string, ids []int) CityStory {
 		g.Prices[i], h[len(h)-1], g.ShockRound[i] = old+move, old+move, g.Round
 		e.Result = fmt.Sprintf("%s %d → %d（%+.2f%%），下期恢复常规波动", Stocks[i], old, old+move, float64(move)*100/float64(old))
 	case "equalizer":
+		e.Duel = &Duel{Winner: last, Loser: first}
 		amount := g.cityTax(ids)
 		g.change(first, -amount, "限富令 · 支付给%s", g.Players[last].Name)
 		g.change(last, amount, "限富令 · 来自%s", g.Players[first].Name)

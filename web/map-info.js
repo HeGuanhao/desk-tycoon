@@ -1,3 +1,4 @@
+import { facilityOutput, fuelRange } from './tariffs.js'
 import { at, num, roadNote, colors } from './ui.js'
 import { tiers, structure } from './architecture.js'
 import { road } from './plan-data.js'
@@ -39,7 +40,6 @@ export function mapHint(pos, parcel, g, cat, who = 0) {
   const owner = b.owner >= 0 ? g.players[b.owner].name : ''
   const name = site.name + ' · ' + (big ? '大地 3 格' : '小地')
   const p = road[id].plot
-  const hot = !big && site.zone === g.hot
   if (!owner || !b.level) {
     const price = b.asking || site.price
     const count = site.street
@@ -47,29 +47,31 @@ export function mapHint(pos, parcel, g, cat, who = 0) {
       : 0
     const extra = [
       price > site.price ? '地价 +30%' : '',
-      hot ? '热点 +30%' : '',
+
       b.parkBonus ? '公园 +' + b.parkBonus + '%' : '',
-      b.cityRent ? '灯会 +' + num(b.cityRent) : '',
+
       count ? '买入可享同街 +' + count * 20 + '%' : '',
     ].filter(Boolean)
     return {
       name,
-      detail: '购地 ' + num(price) + (big ? '　可建三类项目' : '　参考租金 ' + num(b.rent)),
-      foot: big ? '宾馆示意 · 可选宾馆、公园或加油站' : extra.join(' · ') || '建成后从 1 级住宅开始',
+      detail: '购地 ' + num(price) + (big ? '　可建四类项目' : '　参考租金 ' + num(b.rent)),
+      foot: big ? '可建宾馆、公园、加油站、研究中心' : extra.join(' · ') || '建成后从 1 级住宅开始',
       preview: { id, owner: who, type: big ? '宾馆' : '住宅' },
     }
   }
   const tags = [
     tiers[p.type]?.[b.level - 1],
-    hot ? '热点 +30%' : '',
+
     b.parkBonus ? '公园 +' + b.parkBonus + '%' : '',
-    b.cityRent ? '灯会 +' + num(b.cityRent) : '',
+
     b.bonus ? '同街 +' + b.bonus + '%' : '',
     b.due ? '第 ' + b.due + ' 期末待拆' : '',
     b.parkFee ? '分给公园 ' + num(b.parkFee) : '',
-    g.players[b.owner].wait && b.building !== 'park' ? '暂停收租' : '',
+    g.players[b.owner].wait && !['park', 'lab'].includes(b.building) ? '暂停收租' : '',
   ]
-  if (b.building === 'gas') tags.push('转盘 1–6 点 · 同等天数禁用载具')
+  if (b.building === 'gas' || b.building === 'lab')
+    tags.push('每 10 期送' + facilityOutput(b.building, b.level))
+  if (b.building === 'house' && b.rent === cat.rentCaps?.[b.level]) tags.push('本级租金已封顶')
   if (b.building === 'hotel') tags.push('转盘住 1–3 天，逐日付款')
   if (b.building === 'park')
     tags.push((cat.neighbors?.[id]?.join('、') || '邻街') + ' +' + cat.parkRate * b.level + '%')
@@ -79,9 +81,11 @@ export function mapHint(pos, parcel, g, cat, who = 0) {
       owner +
       ' · ' +
       at(site, b) +
-      (b.building === 'park'
+      (b.building === 'park' || b.building === 'lab'
         ? '　落脚无效果'
-        : (b.building === 'gas' ? '　每点 ' : b.building === 'hotel' ? '　每天 ' : '　租金 ') + num(b.rent)),
+        : b.building === 'gas'
+          ? '　油费 ' + fuelRange(cat, b.rent)
+          : (b.building === 'hotel' ? '　每天 ' : '　租金 ') + num(b.rent)),
     foot: tags.filter(Boolean).join(' · '),
   }
 }
@@ -93,13 +97,16 @@ export function preview({ id, owner, type }) {
   return `<g transform="translate(${x - ox} ${y - oy})"><g class="preview-building">${structure(type, 1, colors[owner])}</g></g>`
 }
 
-export function lotChanges(before, current) {
+export function lotChanges(before, current, changed = []) {
   if (!before) return []
   const changes = []
   for (const p of current) {
     const prev = before.get(p.id)
     if (!prev) continue
-    if (p.level !== prev.level) changes.push({ id: p.id, effect: p.level > prev.level ? 'built' : 'damaged' })
+    if (!p.level && prev.level && changed?.some((c) => c.pos === p.id && c.demolished))
+      changes.push({ id: p.id, effect: 'demolished' })
+    else if (p.level !== prev.level)
+      changes.push({ id: p.id, effect: p.level > prev.level ? 'built' : 'damaged' })
     else if (p.owner !== prev.owner) changes.push({ id: p.id, effect: 'transferred' })
   }
   return changes

@@ -137,28 +137,28 @@ func TestCityCardSetAndCaps(t *testing.T) {
 	}
 }
 
-func TestCityRentIsTemporaryAndDoesNotEnrichParks(t *testing.T) {
+func TestLanternsPayOnceAndNeverChangeRents(t *testing.T) {
 	g := fresh()
 	owned(g, 1, 1, 5, "house")
 	owned(g, 2, 1, 1, "house")
 	owned(g, 9, 2, 3, "park")
-	owned(g, 12, 0, 1, "house")
-	a, b, other, dividend := g.rent(1), g.rent(2), g.rent(12), g.Plots[1].ParkFee
-	g.City = []CityStory{{Round: 12, Until: 15, ID: "lanterns", Street: Sites[1].Street}}
-	for n := 12; n <= 16; n++ {
-		g.Round = n
-		g.revalue()
-		high, low := 0, 0
-		if n > 12 && n <= 15 {
-			high, low = 8000, Sites[2].Base*15/100
-		}
-		var receipt TurnResult
-		receipt.estate(g, 1)
-		if receipt.CityRent != high || receipt.Rent != a+high {
-			t.Fatal("missing historic lantern surcharge", n, receipt)
-		}
-		if g.rent(1) != a+high || g.rent(2) != b+low || g.Plots[1].CityRent != high || g.rent(12) != other || dividend != g.Plots[1].ParkFee {
-			t.Fatal(n, g.Plots[1], g.Plots[2])
+	a, b, dividend := g.rent(1), g.rent(2), g.Plots[1].ParkFee
+	g.Round = 12
+	e := g.applyCity("lanterns", g.cityOrder())
+	if e.Until != 0 || e.Street != Sites[1].Street || g.Players[1].Cash != StartCash+12000 || g.Players[0].Cash != StartCash+6000 || g.Players[2].Cash != StartCash+6000 {
+		t.Fatal(e, g.Players)
+	}
+	for _, until := range []int{0, 15} { // including a legacy, unexpired receipt
+		e.Until = until
+		g.City = []CityStory{e}
+		for n := 13; n <= 26; n++ {
+			g.Round = n
+			g.revalue()
+			var receipt TurnResult
+			receipt.estate(g, 1)
+			if receipt.Hot || receipt.CityRent != 0 || receipt.Rent != a || g.rent(1) != a || g.rent(2) != b || g.Plots[1].ParkFee != dividend {
+				t.Fatal(n, receipt, g.Plots[1])
+			}
 		}
 	}
 }
@@ -179,7 +179,7 @@ func TestCityNewsAloneCannotWin(t *testing.T) {
 	}
 }
 
-func TestMonthlyProfitTracksTitlePurchasesAndNoAward(t *testing.T) {
+func TestMonthlyReportFreezesBeforeSharedAward(t *testing.T) {
 	g := New([]string{"甲", "乙", "丙"}, 120, 29)
 	g.Players[0].Hand = []string{"plan"}
 	for i := range g.Plots {
@@ -199,15 +199,15 @@ func TestMonthlyProfitTracksTitlePurchasesAndNoAward(t *testing.T) {
 	g.Round = 30
 	g.Players[2].Cash += 7000
 	g.revalue()
-	before, _ := json.Marshal(g.Players)
+	before := append([]Player(nil), g.Players...)
 	g.closeMonth()
-	after, _ := json.Marshal(g.Players)
+	g.closeMonth()
 	r := g.Months[0]
-	if string(before) != string(after) || r.From != 1 || r.Round != 30 || r.Rows[0].Who != 2 || r.Rows[0].Profit != 7000 || g.clock.From != 31 || g.clock.Accounts[0].Small != 0 {
-		t.Fatal("report gave a prize or wrong rank", r)
+	if len(g.Months) != 1 || before[2].Cash != g.Players[2].Cash || r.From != 1 || r.Round != 30 || r.Rows[0].Who != 2 || r.Rows[0].Profit != 7000 || g.clock.From != 31 || g.clock.Accounts[0].Small != 0 {
+		t.Fatal("incorrect monthly standings", r)
 	}
 	for _, v := range r.Rows[1:] {
-		if v.Profit != 0 || v.Delta >= 0 || v.Large+v.Small != 1 {
+		if v.Profit != 0 || v.Delta >= 0 || v.Large+v.Small != 1 || v.Bonus != 25000 || before[v.Who].Cash+v.Bonus != g.Players[v.Who].Cash || g.clock.Accounts[v.Who].Cash != g.Players[v.Who].Cash {
 			t.Fatal("investment counted as income", v)
 		}
 	}
@@ -260,5 +260,55 @@ func TestNewsAndMonthlyReportSurviveRestart(t *testing.T) {
 	clone.closeMonth()
 	if !clone.Months[0].Partial || clone.Months[0].Rows[0].Profit != 0 {
 		t.Fatal("invented old profit")
+	}
+}
+
+func TestMonthlyEncouragementOnceOnCloseAndReload(t *testing.T) {
+	g := fresh()
+	g.Rounds = 120
+	for g.Round < 30 {
+		g.Current = 2
+		g.endTurn()
+	}
+	for i := range g.Players {
+		g.Players[i].Cash = StartCash
+	}
+	g.Current = 2
+	g.Players[0].Cash -= 150_000
+	g.Players[1].Cash += 100_000
+	g.endTurn()
+	m := g.Months[0]
+	r := m.Rows[2]
+	if r.Who != 0 || r.Bonus != 50_000 || r.Worth != StartCash-150_000+Stipend || r.Cash+r.Bonus != g.Players[0].Cash || r.Worth+r.Bonus != g.Players[0].Worth || m.Rows[0].Bonus != 0 {
+		t.Fatal(m, g.Players)
+	}
+	before := g.Players[0].Cash
+	g = continueGame(t, g)
+	if g.Players[0].Cash != before || g.Months[0].Rows[2].Bonus != 50_000 {
+		t.Fatal("replay changed award")
+	}
+	g.Round = 60
+	g.closeMonth()
+	for _, r := range g.Months[1].Rows {
+		if r.Profit != 0 || r.Delta != 0 {
+			t.Fatal("award counted as earnings", r)
+		}
+	}
+	all := fresh()
+	all.Round = 30
+	all.closeMonth()
+	for _, r := range all.Months[0].Rows {
+		if r.Bonus != 0 {
+			t.Fatal("all tied", r)
+		}
+	}
+	out := fresh()
+	out.Players[2].Out = true
+	out.Players[2].Cash = 0
+	out.Players[0].Cash += 100_000
+	out.Round = 30
+	out.closeMonth()
+	if out.Players[2].Cash != 0 || out.Players[1].Cash != StartCash+50_000 {
+		t.Fatal("eliminated paid")
 	}
 }

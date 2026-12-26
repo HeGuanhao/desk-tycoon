@@ -1,5 +1,5 @@
 import { issueLink } from './newspaper.js'
-import { landingCardReady } from './targeting.js'
+import { landingCardReady, directTool } from './targeting.js'
 import { briefing } from './holdings.js'
 import { rideTip, rideForecast, drawReceipt } from './commerce.js'
 import {
@@ -102,7 +102,7 @@ export function panel() {
     <section class="members">
       ${r.saveFailed ? '<div class="callout warn">本机存档写入失败。请提醒房主检查存档目录和可用空间。</div>' : ''}
       <div class="between period"><h3>第 ${pad(g.round)} <span>/ ${g.rounds} 期</span></h3>
-      ${button('hot', '热点 · ' + S.cat.districts[g.hot] + ' ' + icon('info', 13), 'hot')}</div>
+      ${button('briefing', icon('time', 14) + ' 园区动态 ' + icon('right', 12), 'brief-open')}</div>
       ${g.rules.wealthGoal ? goalProgress(g, r.you) : ''}
       ${g.rules.cityNews || g.rounds >= 30 ? issueLink(g) : ''}
       <div class="people head"><span>${g.rules.drawFirst ? '本期行动顺序' : '参与成员'}</span><span>现金</span><span>总资产</span></div>
@@ -194,16 +194,20 @@ function choose(g, s, p) {
     case 'roll':
       if (S.aim)
         return (
-          '<div class="callout">在地图中选择高亮目标，确认后使用' +
-          S.cat.tools[S.aim].name +
-          '。</div>' +
+          '<div class="callout">' +
+          (directTool(S.aim)
+            ? (S.aim === 'wreck'
+                ? '点扳手或对手建筑立即拆除。'
+                : '点数字或路面立即放置。绿色向前，蓝色向后。') + '右键取消，不消耗道具。'
+            : '在地图中选择高亮目标，确认后使用' + S.cat.tools[S.aim].name + '。') +
+          '</div>' +
           button('aimOff', '取消选择', 'outline aim-launch')
         )
       return transport(g, r)
     case 'buy':
       if (s.kind === 'large')
         return `<p class="caption">购入连续三格并建造 · ${netFee(g.cost)}</p>${risk}
-        <div class="big-choice">${S.cat.buildings.map((a, i) => button('accept:' + i, miniature('large', { owner: r.you, level: 1, building: a.id }) + '<b>' + a.name + '</b><small>' + ['住 1–3 天', '邻街加租', '转盘加油'][i] + '</small>', 'outline', `title="${esc(a.effect)}" ${p.cash < g.cost ? 'disabled' : ''}`)).join('')}</div>
+        <div class="big-choice">${S.cat.buildings.map((a, i) => button('accept:' + i, miniature('large', { owner: r.you, level: 1, building: a.id }) + '<b>' + a.name + '</b><small>' + ['按天收房费', '持续加租', '收油费 · 送车', '生产道具点'][i] + '</small>', 'outline', `title="${esc(a.effect)}" ${p.cash < g.cost ? 'disabled' : ''}`)).join('')}</div>
         <div class="between">${button('property:' + p.pos, '查看不同建筑收益', 'green')}${cancel}</div>`
       return decide(
         `<div class="hint-strip">${miniature('small', { owner: r.you, building: 'house', level: 1 })}<span>购入并新建独栋平房<br><small>${s.street} · 基准租金 ${num(s.base)}</small></span></div>`,
@@ -224,7 +228,7 @@ function choose(g, s, p) {
     case 'take': {
       const spin = b.building === 'hotel' || b.building === 'gas'
       const decline = spin && b.rent ? '照常转盘' : b.rent ? '照常结算' : '免费通行'
-      return `<div class="hint-strip">${miniature(s.kind, b)}<span>${esc(g.players[b.owner].name)} · ${displayLevel(b)}<br><small>用强制收购卡买下此地，免本次费用</small></span></div>${risk}
+      return `<div class="hint-strip">${miniature(s.kind, b)}<span>${esc(g.players[b.owner].name)} · ${displayLevel(b)}<br><small>强制收购 · 保留 ${b.level} 级，免本次费用<br>地价 150% ${netFee(g.cost - (b.level - 1) * b.upgradeCost)}${b.level > 1 ? ' ＋ 升级费 ' + netFee((b.level - 1) * b.upgradeCost) : ''}</small></span></div>${risk}
         <div class="decide">${main('use:take:' + s.anchor, '收购 ' + netFee(g.cost), !landingCardReady('take'))}${button('skip', decline, 'outline')}</div>`
     }
     case 'spin':
@@ -311,7 +315,7 @@ function decisions(g, p) {
     ${urgent}${control}
     <div class="point-line"><span>我的道具点 <b>${g.players[r.you].points}</b></span><span>到店 +3 · 每 10 期 +3</span></div>
     <div class="utilities" style="grid-template-columns:repeat(${tools.length},1fr)">${tools.map(([a, k, t, title]) => button(a, icon(k, 18) + t, '', title ? 'title="' + esc(title) + '"' : '')).join('')}</div>
-    ${S.rules.lottery && g.drawResult?.round === g.round - 1 ? button('ticket', icon('ticket', 14) + drawReceipt(g, r.you), 'draw-news') : ''}
+    ${S.rules.lottery && g.drawResult?.round === g.round - 1 ? button(g.draws?.length ? 'replayDraw:' + g.drawResult.round : 'ticket', icon('ticket', 14) + drawReceipt(g, r.you) + (g.draws?.length ? '<b>回看</b>' : ''), 'draw-news') : ''}
     ${last}`
 }
 export function feed(g) {
@@ -328,7 +332,7 @@ export function feed(g) {
   // Filter the retained journal before limiting the feed to 18 entries.
   const events = comments
     ? ''
-    : (seat < 0 ? g.log : g.log.filter((e) => e.who === seat))
+    : (seat < 0 ? g.log || [] : (g.log || []).filter((e) => e.who === seat))
         .slice(-18)
         .reverse()
         .map(

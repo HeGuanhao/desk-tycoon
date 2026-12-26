@@ -23,6 +23,7 @@ export const tiers = {
   宾馆: ['庭院旅店', '商务宾馆', '云顶酒店'],
   公园: ['街心花园', '喷泉公园', '湖景公园'],
   加油站: ['单泵油站', '双泵油站', '综合服务站'],
+  研究中心: ['天穹实验室', '双塔研究院', '量子观测中心'],
 }
 const cream = '#fdfaf0',
   white = '#f7fafa',
@@ -449,12 +450,47 @@ function gas(c, n) {
   )
 }
 
+function laboratory(c, n) {
+  let out = top(-0.77, -0.77, 1.54, 1.54, 1, '#cfdee1')
+  const x = n === 1 ? 0 : -0.169
+  if (n >= 2) {
+    const h = n === 2 ? 33 : 54
+    out += box(0.34, -0.6, 0.39, 0.92, h, white, 1) + trim(0.33, -0.603, 0.414, 0.928, h, c)
+    out += row(0.369, 0.322, 0.356, 3, h - 10, 5, glass)
+    out += sideRow(0.731, -0.551, 0.841, 5, h - 10, 5)
+    for (let i = 0; i < 3; i++) out += top(0.38, -0.52 + i * 0.247, 0.3, 0.231, h + 4, '#41688e')
+  }
+  for (let j = 0; j < n; j++) {
+    const z = 3 + j * 22
+    out += box(x - 0.467, -0.61, 0.934, 1.011, 20, stone, z)
+    out +=
+      row(x - 0.446, 0.405, 0.91, 6, 14, z + 3, '#6aa8bc') + sideRow(x + 0.471, -0.56, 0.93, 5, 14, z + 3)
+    out += trim(x - 0.482, -0.63, 0.966, 1.06, z + 17, c) + ledge(x - 0.49, -0.64, 0.98, 1.09, z + 20, white)
+  }
+  out += box(x - 0.119, 0.41, 0.238, 0.149, 17, dark, 2) + top(x - 0.192, 0.4, 0.384, 0.229, 21, c)
+  for (const d of [-1, 1]) out += shrub(d * 0.493 - 0.145, 0.58, 0.29, 0.131, 3)
+  const [u, v] = xy(x, -0.119, 6 + n * 22)
+  out += oval(u, v, 32, 15, steel) + oval(u, v - 2, 29, 13, '#7ddce2')
+  if (n < 3)
+    return (
+      out +
+      oval(u, v - 9, 23, 16, '#53a5be') +
+      oval(u - 5, v - 14, 13, 8, '#bce7eb') +
+      oval(u, v - 24, 7, 3, c)
+    )
+  out += oval(u, v - 26, 12, 12, '#54bfd3') + oval(u - 4, v - 31, 4, 4, white)
+  for (const a of [-59, 0, 59]) {
+    out += `<g transform="rotate(${a} ${u} ${v - 26})">${oval(u, v - 26, 31, 12, 'none', `stroke="${a === 0 ? c : '#437996'}" stroke-width="2.8"`)}${oval(u + 31, v - 26, 4, 4, a === 0 ? '#ffab45' : c)}</g>`
+  }
+  return out
+}
 export function structure(type, n, c) {
   if (!n) return ''
   if (type === '住宅') return [cottage, terrace, apartment, office, tower][n - 1](c)
   if (type === '宾馆') return hotel(c, n)
   if (type === '公园') return park(c, n)
   if (type === '加油站') return gas(c, n)
+  if (type === '研究中心') return laboratory(c, n)
   return ''
 }
 function vacant(big) {

@@ -63,8 +63,8 @@ func TestParkSplitIsLimitedToUpliftAndPaidOnce(t *testing.T) {
 				g.Players[0].Cash = 8050
 			}
 			owned(g, 9, who, 1, "park")
-			expected := 525 // 35,000 x 15% x 10%
-			paid := 40250
+			expected := 210 // 14,000 x 15% x 10%
+			paid := 16100
 			switch mode {
 			case "waived", "closed":
 				expected, paid = 0, 0
@@ -100,20 +100,20 @@ func TestOverlappingParksShareOneCap(t *testing.T) {
 	owned(g, 29, 2, 1, "park")
 	owned(g, 34, 0, 3, "park")
 	b := g.Plots[19]
-	if b.ParkBonus != 60 || b.ParkFee != ParkShareCap {
+	if b.ParkBonus != 60 || b.ParkFee != 1620 || b.ParkFee > ParkShareCap {
 		t.Fatal("missing overlapping parks", b, parkNeighbors)
 	}
 	g.Players[0].Pos = 18
 	g.Players[0].Hand = []string{"plan"}
 	check(t, g, Action{Type: "card", Card: "plan", Arg: 1})
 	r := g.Activity[len(g.Activity)-1]
-	if len(r.ParkShares) != 2 || r.ParkShares[0].Amount != 500 || r.ParkShares[1].Amount != 1500 || r.Paid != b.Rent || r.Cash != [4]int{-b.Rent + 1500, b.Rent - 2000, 500, 0} {
+	if len(r.ParkShares) != 2 || r.ParkShares[0].Amount != 405 || r.ParkShares[1].Amount != 1215 || r.Paid != b.Rent || r.Cash != [4]int{-b.Rent + 1215, b.Rent - 1620, 405, 0} {
 		t.Fatal("cap/split mismatch", r)
 	}
 	g.damage(29, true, "测试")
 	g.damage(34, true, "测试")
 	g.revalue()
-	if g.Plots[19].ParkBonus != 0 || g.Plots[19].ParkFee != 0 || g.rent(19) != Sites[19].Base*580/100 {
+	if g.Plots[19].ParkBonus != 0 || g.Plots[19].ParkFee != 0 || g.rent(19) != Sites[19].Base*180/100 {
 		t.Fatal("stale bonus or share")
 	}
 }

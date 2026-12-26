@@ -102,7 +102,7 @@ const menus = () => [
         ['tab:summary', '部门汇总', 'chart'],
         ['export', '导出 CSV', 'download'],
       ]
-    : [...filterOptions(), ['-'], ['hot', '片区动态', 'chart'], ['gallery', '建筑等级对照', 'build']],
+    : [...filterOptions(), ['-'], ['briefing', '园区动态', 'chart'], ['gallery', '建筑等级对照', 'build']],
   S.report
     ? [['reportHelp', '使用说明', 'help']]
     : [

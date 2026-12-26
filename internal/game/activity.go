@@ -12,30 +12,32 @@ import (
 const activityLimit = 48
 
 type TurnResult struct {
-	ID         int          `json:"id"`
-	Round      int          `json:"round"`
-	Serial     int          `json:"serial"`
-	Turn       bool         `json:"turn,omitempty"`
-	Who        int          `json:"who"`
-	Pos        int          `json:"pos"`
-	Kind       string       `json:"kind"`
-	Other      int          `json:"other"`
-	Text       string       `json:"text"`
-	Card       string       `json:"card,omitempty"`
-	Event      string       `json:"event,omitempty"`
-	Picks      []int        `json:"picks,omitempty"`
-	Paid       int          `json:"paid,omitempty"`
-	Cash       [4]int       `json:"cash"`
-	Dice       []int        `json:"dice,omitempty"`
-	Steps      int          `json:"steps,omitempty"`
-	Blocked    bool         `json:"blocked,omitempty"`
-	Building   string       `json:"building,omitempty"`
-	Before     int          `json:"before,omitempty"`
-	Level      int          `json:"level,omitempty"`
-	PriorRent  int          `json:"priorRent,omitempty"`
-	Rent       int          `json:"rent,omitempty"`
-	Street     int          `json:"street,omitempty"`
-	Park       int          `json:"park,omitempty"`
+	ID        int      `json:"id"`
+	Round     int      `json:"round"`
+	Serial    int      `json:"serial"`
+	Turn      bool     `json:"turn,omitempty"`
+	Who       int      `json:"who"`
+	Pos       int      `json:"pos"`
+	Kind      string   `json:"kind"`
+	Other     int      `json:"other"`
+	Text      string   `json:"text"`
+	Card      string   `json:"card,omitempty"`
+	Event     string   `json:"event,omitempty"`
+	Picks     []int    `json:"picks,omitempty"`
+	Paid      int      `json:"paid,omitempty"`
+	Cash      [4]int   `json:"cash"`
+	Dice      []int    `json:"dice,omitempty"`
+	Steps     int      `json:"steps,omitempty"`
+	Trap      *TrapHit `json:"trap,omitempty"`
+	Blocked   bool     `json:"blocked,omitempty"`
+	Building  string   `json:"building,omitempty"`
+	Before    int      `json:"before,omitempty"`
+	Level     int      `json:"level,omitempty"`
+	PriorRent int      `json:"priorRent,omitempty"`
+	Rent      int      `json:"rent,omitempty"`
+	Street    int      `json:"street,omitempty"`
+	Park      int      `json:"park,omitempty"`
+	// These two fields only describe receipts saved before fixed rents.
 	CityRent   int          `json:"cityRent,omitempty"`
 	Hot        bool         `json:"hot,omitempty"`
 	Linked     []int        `json:"linked,omitempty"`
@@ -43,18 +45,21 @@ type TurnResult struct {
 	After      []Record     `json:"after,omitempty"`
 	StaySteps  []StayStep   `json:"staySteps,omitempty"`
 	ParkShares []ParkShare  `json:"parkShares,omitempty"`
+	Purchases  []string     `json:"purchases,omitempty"`
+	Spent      int          `json:"spent,omitempty"`
 	StayDays   int          `json:"stayDays,omitempty"`
 	Changes    []PlotChange `json:"changes,omitempty"`
 }
 
 // Snapshot changes by anchor so one three-cell project produces one marker.
 type PlotChange struct {
-	Pos      int    `json:"pos"`
-	From     int    `json:"from"`
-	Owner    int    `json:"owner"`
-	Before   int    `json:"before"`
-	Level    int    `json:"level"`
-	Building string `json:"building"`
+	Demolished bool   `json:"demolished,omitempty"`
+	Pos        int    `json:"pos"`
+	From       int    `json:"from"`
+	Owner      int    `json:"owner"`
+	Before     int    `json:"before"`
+	Level      int    `json:"level"`
+	Building   string `json:"building"`
 }
 
 type actionTrace struct {
@@ -64,6 +69,9 @@ type actionTrace struct {
 	budgets                   []int
 	shares                    []ParkShare
 	stays                     []StayStep
+	purchases                 []string
+	spent                     int
+	demolished                []int
 	settled                   bool
 }
 
@@ -97,7 +105,7 @@ func (g *Game) recordChanges() {
 		if !canonical(i) || (b.Owner == before.Owner && b.Building == before.Building && b.Level == before.Level) {
 			continue
 		}
-		r.Changes = append(r.Changes, PlotChange{Pos: i, From: before.Owner, Owner: b.Owner, Before: before.Level, Level: b.Level, Building: b.Building})
+		r.Changes = append(r.Changes, PlotChange{Demolished: slices.Contains(g.tracking.demolished, i), Pos: i, From: before.Owner, Owner: b.Owner, Before: before.Level, Level: b.Level, Building: b.Building})
 	}
 }
 
@@ -111,7 +119,7 @@ func (g *Game) settleAction() {
 	}
 	t.settled = true
 	r := TurnResult{Round: g.Round, Serial: m.Serial, Turn: true, Who: m.Who, Pos: m.To, Other: -1,
-		Kind: "move", Card: t.card, Dice: m.Dice, Steps: m.Steps, Blocked: m.Blocked}
+		Kind: "move", Card: t.card, Dice: m.Dice, Steps: m.Steps, Blocked: m.Blocked, Trap: m.Trap}
 	start := t.start
 	r.collect(g.Log[start:])
 	t.start = len(g.Log)
@@ -145,7 +153,7 @@ func (g *Game) settleAction() {
 		v := g.Visit
 		r.Kind, r.Other, r.Paid = v.Kind, v.Owner, v.Paid
 		if v.Kind == "gas" {
-			r.Text = fmt.Sprintf("%s转到 %d 点，付加油费 %d，载具停用 %d 天", s.Name, v.Roll, v.Paid, v.Roll)
+			r.Text = fmt.Sprintf("%s转到 %d 点，付加油费 %d，不限行", s.Name, v.Roll, v.Paid)
 		} else {
 			r.StayDays = v.Roll
 			r.Text = fmt.Sprintf("%s强制入住 %d 天，首日房费 %d", s.Name, v.Roll, v.Paid)
@@ -160,7 +168,7 @@ func (g *Game) settleAction() {
 		r.Kind, r.Text = "skip", "跳过"+s.Name+"的操作"
 	case t.phase == "buy" || t.phase == "take" || t.phase == "upgrade":
 		r.Kind, r.Paid, r.Before, r.PriorRent = t.phase, -r.Cash[r.Who], before.Level, before.Rent
-		label := map[string]string{"house": "住宅", "park": "公园", "gas": "加油站", "hotel": "宾馆"}[b.Building]
+		label := buildingLabel(b.Building)
 		switch r.Kind {
 		case "buy":
 			r.Text = fmt.Sprintf("买下%s，建成%s · %d", s.Name, label, r.Paid)
@@ -184,7 +192,12 @@ func (g *Game) settleAction() {
 	case t.phase == "shop" || t.phase == "supply":
 		r.Kind = t.phase
 		if t.phase == "shop" {
-			r.Text = "到店购买" + Tools[r.Card].Name
+			r.Purchases, r.Spent = t.purchases, t.spent
+			var labels []string
+			for _, id := range t.purchases {
+				labels = append(labels, Tools[id].Name)
+			}
+			r.Text = fmt.Sprintf("到店购买%s，合计 %d 道具点", strings.Join(labels, "、"), r.Spent)
 		} else {
 			r.Text = "领取" + Tools[r.Card].Name
 		}
@@ -218,8 +231,7 @@ func (r *TurnResult) estate(g *Game, i int) {
 	if s.Street == "" || b.Owner < 0 {
 		return
 	}
-	r.Street, r.Park, r.Hot = g.streetBonus(i), g.parkBonus(i), s.Zone == g.Hot
-	r.CityRent = g.cityRent(i)
+	r.Street, r.Park = g.streetBonus(i), g.parkBonus(i)
 	if r.Street > 0 {
 		for j, site := range Sites {
 			if site.Street == s.Street && g.Plots[j].Owner == b.Owner {
@@ -283,6 +295,17 @@ func (g *Game) finishAction() {
 		} else if canonical(t.arg) {
 			r.Pos = t.arg
 			r.Other = t.before[t.arg].Owner
+			if t.card == "wreck" || t.card == "lower" {
+				r.Text += " · " + Sites[t.arg].Name
+				switch level := g.Plots[t.arg].Level; {
+				case level == t.before[t.arg].Level:
+					r.Text += "被防拆盾保护"
+				case level == 0:
+					r.Text += "已拆除，地块重新待售"
+				default:
+					r.Text += fmt.Sprintf("降至 %d 级", level)
+				}
+			}
 		}
 	} else if t.op == "defend" || t.op == "sell" {
 		r.Pos = t.arg

@@ -1,3 +1,4 @@
+import { blossomWalk, pavilion, flowerBeds, pocketTrees, stools, studs } from './gardens.js'
 import { lampSites } from './lamps.js'
 import { T, PI, TAU, Batch, part, group, ink, mix, brass, graphite, white, ivory } from './solid.js'
 import { tree, bench, lamp, parked, blooms } from './little-city.js'
@@ -203,7 +204,179 @@ function sports(b) {
   })
 }
 
+// All small details share the terrain draw call. Only the canopy and tall
+// objects get separate depth-aware meshes so a nearby pawn can reveal itself.
+export function gardenFloor(b) {
+  const sand = '#f7edcf',
+    moss = '#91c487',
+    edge = '#d6d1bc',
+    earth = '#689c72'
+  // West pocket garden with stepping stones, raked gravel and a rock island.
+  const x = 2.313,
+    z = 11.841
+  for (const [r, y, color] of [
+    [0.736, 0.014, moss],
+    [0.64, 0.025, edge],
+    [0.592, 0.036, sand],
+    [0.459, 0.043, edge],
+    [0.433, 0.048, sand],
+    [0.32, 0.055, edge],
+    [0.299, 0.06, sand],
+    [0.218, 0.07, earth],
+  ]) {
+    b.drum(x, y, z, r, 0.012, color, 27)
+  }
+  for (const [dx, dz, h, tint] of [
+    [-0.101, 0.042, 0.148, '#9aa09e'],
+    [0.018, -0.057, 0.28, '#667f83'],
+    [0.134, 0.071, 0.101, '#bbad94'],
+  ]) {
+    b.ball(x + dx, h * 0.75 + 0.066, z + dz, 0.112, h, 0.105, tint, 7)
+  }
+  for (let j = 0; j < 12; j++) {
+    const q = j / 11
+    b.drum(
+      2.166 + 0.858 * Math.sin(q * PI),
+      0.028,
+      10.042 + q * 3.404,
+      0.112,
+      0.044,
+      j % 2 ? '#f7f3e3' : '#e8d9bb',
+      7,
+    )
+  }
+  for (const [a, d] of [
+    [2.108, 10.633],
+    [2.245, 13.097],
+    [11.08, 11.181],
+    [11.925, 14.202],
+  ]) {
+    b.drum(a, 0.027, d, 0.386, 0.044, earth, 13)
+    for (let j = 0; j < 4; j++) {
+      const l = j * 1.692
+      b.ball(
+        a + Math.cos(l) * 0.267,
+        0.122,
+        d + Math.sin(l) * 0.257,
+        0.13,
+        0.143,
+        0.124,
+        j % 2 ? moss : '#75ac78',
+        7,
+      )
+    }
+  }
+  // Café terrace with an inlaid stone border, stepping path and two tables.
+  walkingPath(
+    b,
+    [
+      [11.798, 10.65],
+      [11.721, 11.67],
+      [11.481, 12.857],
+      [11.376, 13.753],
+      [11.521, 14.558],
+    ],
+    0.293,
+    sand,
+  )
+  for (const [a, d, size] of stools) {
+    b.drum(a, 0.025, d, 0.661 * size, 0.047, edge, 16)
+    b.drum(a, 0.054, d, 0.617 * size, 0.018, '#eedebf', 16)
+    b.drum(a, 0.07, d, 0.472 * size, 0.014, '#e5c79d', 16)
+  }
+  // East garden path and the shady promenade by the tennis court.
+  walkingPath(b, blossomWalk, 0.533, '#c4deaf')
+  walkingPath(b, blossomWalk, 0.247, sand, 0.023)
+  b.box(18.333, 0.01, 14.791, 10.847, 0.021, 0.393, edge)
+  b.box(18.333, 0.023, 14.791, 10.854, 0.008, 0.296, sand)
+  for (let i = 0; i < 31; i++) b.box(13.079 + i * 0.35, 0.029, 14.791, 0.016, 0.004, 0.313, '#e5ddc5')
+  for (const a of [13.821, 17.94, 19.022, 23.572]) b.box(a, 0.019, 14.403, 0.239, 0.022, 0.488, sand)
+  const petals = ['#fff4d3', '#ffad83', '#e6a9d1', '#ffcf65', '#b0c5fb']
+  flowerBeds.forEach(([a, d, w, theta], i) =>
+    b.at(a, 0, d, theta, () => {
+      b.box(0, 0.056, 0, w, 0.109, 0.218, '#e5d8be', 0.023)
+      b.box(0, 0.126, 0, w - 0.062, 0.091, 0.188, earth, 0.034)
+      const n = Math.floor(w * 7)
+      for (let j = 0; j < n; j++) {
+        const u = ((j + 0.5) / n - 0.5) * (w - 0.082)
+        b.ball(u, 0.161, 0, 0.096, 0.084, 0.096, j % 2 ? moss : '#84bb73', 6)
+        b.ball(
+          u,
+          0.222 + (j % 3) * 0.008,
+          j % 2 ? 0.028 : -0.028,
+          0.068,
+          0.055,
+          0.072,
+          petals[(i + (j % 3 === 0 ? 1 : 0)) % petals.length],
+          6,
+        )
+      }
+    }),
+  )
+  for (const [u, v] of studs) {
+    b.drum(u, 0.086, v, 0.047, 0.171, graphite, 8)
+    b.lit(3, () => b.drum(u, 0.181, v, 0.051, 0.071, '#fff0b5', 8))
+    b.drum(u, 0.225, v, 0.052, 0.023, brass, 8)
+    b.glow(u, 0.171, v, 0.544, 0xffbe69)
+  }
+}
+function cafe(b, x, z, s, color) {
+  b.at(
+    x,
+    0.067,
+    z,
+    0,
+    () => {
+      for (let j = 0; j < 4; j++) {
+        b.at(0, 0, 0, ((j + 0.5) * PI) / 2, () => {
+          b.drum(0, 0.094, 0.377, 0.045, 0.17, graphite, 7)
+          b.box(0, 0.186, 0.377, 0.171, 0.042, 0.153, '#cc874a', 0.018)
+          b.box(0, 0.271, 0.448, 0.179, 0.171, 0.035, color, 0.014)
+        })
+      }
+      b.drum(0, 0.135, 0, 0.042, 0.271, graphite, 8)
+      b.drum(0, 0.284, 0, 0.238, 0.047, ivory, 16)
+      b.drum(0, 0.576, 0, 0.019, 0.652, brass, 7)
+      b.drum(0.12, 0.354, 0, 0.031, 0.092, '#fc8c64', 8)
+      const point = (i, y) => [Math.cos((i * PI) / 5) * 0.443, y, Math.sin((i * PI) / 5) * 0.443]
+      for (let j = 0; j < 10; j++) {
+        const c = j % 2 ? ivory : color,
+          a = point(j, 0.764),
+          d = point(j + 1, 0.764)
+        b.face([d, a, [0, 0.931, 0]], c)
+        b.face([a, d, point(j + 1, 0.707), point(j, 0.707)], c)
+      }
+      b.ball(0, 0.943, 0, 0.047, 0.042, 0.047, brass, 7)
+      b.glow(0, 0.508, 0, 0.67, 0xffb965)
+    },
+    s,
+  )
+}
+export function gardenPieces(add) {
+  for (const [x, z, size, k] of pocketTrees) add((b) => tree(b, x, 0.021, z, size, k))
+  stools.forEach((p, i) => add((b) => cafe(b, ...p, i ? '#3fae9e' : '#f4915e')))
+  add((b) =>
+    b.at(pavilion[0], 0, pavilion[1], 0, () => {
+      for (const side of [-1, 1]) {
+        for (const d of [-1, 1]) {
+          b.box(0.423 * side, 0.381, d * 0.32, 0.052, 0.763, 0.056, '#ab7654')
+          b.drum(0.423 * side, 0.106, 0.32 * d, 0.111, 0.174, '#e6bf8d', 9)
+          b.ball(0.423 * side, 0.243, 0.32 * d, 0.14, 0.147, 0.126, '#7ba66c', 7)
+        }
+        b.box(0, 0.772, 0.32 * side, 1.174, 0.069, 0.069, '#925833')
+      }
+      for (let j = -3; j <= 3; j++) {
+        b.box(j * 0.158, 0.841, 0, 0.067, 0.077, 0.936, '#c99766')
+        const v = 0.119 * Math.sin(j * 1.32)
+        b.ball(j * 0.158, 0.886, v - 0.157, 0.142, 0.086, 0.207, '#87b26c', 7)
+        b.ball(j * 0.158, 0.859, v + 0.02, 0.101, 0.102, 0.119, j % 2 ? '#bd9ed6' : '#f6e7ff', 7)
+      }
+      for (const k of [-1, 1]) b.glow(k * 0.317, 0.643, 0.318, 0.59, 0xffaf54)
+    }),
+  )
+}
 function landscape(b) {
+  gardenFloor(b)
   walkingPath(
     b,
     [
@@ -297,6 +470,7 @@ function landscape(b) {
 }
 function greenbelt(s, world) {
   const add = (draw) => (part(world, s.mat, draw).userData.obstacle = true)
+  gardenPieces(add)
   for (const [x, z] of lampSites) add((b) => lamp(b, x, 0.008, z, 0.901))
   const trees = [
     [3.968, 7.37],

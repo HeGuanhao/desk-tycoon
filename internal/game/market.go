@@ -3,21 +3,24 @@ package game
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 )
 
 const (
 	StartPoints = 6
 	ShopBonus   = 3
+	ShopLimit   = 3
 )
 
 // Values are the full periods to skip after using either vehicle.
 var RideRest = map[string]int{"bike": 2, "car": 3}
 
 // A shop visit pays three points before the player chooses an item.
-// These are the final prices, shared by clients, bots and settlement.
+// The second and third slots cost one and two additional points.
 var PointPrices = map[string]int{
-	"reverse": 2, "bike": 2, "proof": 3, "meet": 3, "guard": 3, "build": 3,
-	"pass": 4, "car": 4, "plan": 4, "pit": 5, "lower": 6, "take": 6, "wreck": 9,
+	"reverse": 2, "bike": 2, "proof": 3, "meet": 4, "guard": 3, "build": 3,
+	"pass": 4, "car": 4, "plan": 4, "pit": 5, "lower": 6, "take": 8, "wreck": 9,
 }
 
 func (g *Game) arriveShop() {
@@ -28,31 +31,47 @@ func (g *Game) arriveShop() {
 	g.Phase, g.Cost, g.Offered = "shop", 0, g.cards()
 }
 
-func (g *Game) purchase(card string) error {
+// Validate the whole basket before mutating anything. Arg keeps single
+// purchases compatible with existing clients and saved rooms.
+func (g *Game) checkoutShop(a Action) error {
 	p := &g.Players[g.Current]
 	if g.Phase != "shop" || p.Pos < 0 || p.Pos >= Loop || g.site(p.Pos).Kind != "shop" {
 		return errors.New("只有停在道具商店才能购买")
 	}
-	if len(p.Hand) >= HandLimit {
-		return errors.New("背包已满，请先使用或丢弃道具")
+	picks := a.Picks
+	if picks == nil {
+		picks = []int{a.Arg}
 	}
-	available := false
-	for _, id := range g.cards() {
-		if card == id {
-			available = true
-			break
+	if len(picks) < 1 || len(picks) > ShopLimit {
+		return errors.New("每次到店限购 1–3 件道具")
+	}
+	if len(p.Hand)+len(picks) > HandLimit {
+		return errors.New("背包空间不足，请减少件数或先整理背包")
+	}
+	var basket, labels []string
+	total := 0
+	allowed := g.cards()
+	for slot, i := range picks {
+		if i < 0 || i >= len(g.Offered) {
+			return errors.New("道具编号无效")
 		}
+		card := g.Offered[i]
+		if !slices.Contains(allowed, card) || PointPrices[card] <= 0 {
+			return errors.New("本局未出售该道具")
+		}
+		basket = append(basket, card)
+		labels = append(labels, Tools[card].Name)
+		total += PointPrices[card] + slot
 	}
-	price := PointPrices[card]
-	if !available || price <= 0 {
-		return errors.New("本局未出售该道具")
-	}
-	if p.Points < price {
+	if p.Points < total {
 		return errors.New("道具点不足")
 	}
-	p.Points -= price
-	p.Hand = append(p.Hand, card)
-	g.notice(g.Current, 0, "用 %d 道具点购买%s，剩余 %d 点", price, Tools[card].Name, p.Points)
+	p.Points -= total
+	p.Hand = append(p.Hand, basket...)
+	g.notice(g.Current, 0, "用 %d 道具点购买%s，剩余 %d 点", total, strings.Join(labels, "、"), p.Points)
+	if t := g.tracking; t != nil {
+		t.card, t.purchases, t.spent = basket[0], basket, total
+	}
 	return nil
 }
 
@@ -137,9 +156,6 @@ func (g *Game) reprice() {
 		}
 		// Rates are in basis points. Cap after rounding to whole units.
 		extra := min(110, absRate(g.development[i])*28)
-		if i == g.Hot {
-			extra += 30
-		}
 		rate := 30 + g.rng.Intn(241+extra)
 		change := min(old*PriceLimit/100, max(1, (old*rate+5000)/10000))
 		if up&(1<<i) == 0 {
