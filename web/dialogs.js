@@ -37,6 +37,9 @@ import {
   pathChoices,
   landChoices,
   aimChoices,
+  nearbyRoad,
+  toolReady,
+  directionLabel,
   stopText,
 } from './targeting.js'
 import { mountCatalogue, releaseCatalogue } from './catalogue.js'
@@ -187,7 +190,7 @@ function person(i) {
                 icon('right', 14),
               'open-bag',
             )
-          : totals.items + ' 件　' + totals.points + ' 点',
+          : totals.items + ' 件　道具点 ' + totals.points,
       ) +
       (S.rules.lottery
         ? row(
@@ -227,6 +230,7 @@ function property(i) {
       note('暂停 3 天，期间不能收租。再次中招最多补至 3 天，系统自动跳过不能行动的回合。') +
         row('并入主路', medical ? '第 026 格' : '第 105 格') +
         row('从此处还需', remaining + ' 步') +
+        (g.returnRoad?.[i] ? row('路况', esc(instructions(i))) : '') +
         note('先走四格单向支路，第五步并入主路。若本次还有步数，继续沿主路前进。') +
         end(btn('locatePos:' + i, '查看位置')),
     ]
@@ -249,6 +253,8 @@ function property(i) {
       (s.kind === 'large' && b.owner < 0
         ? row('参考房费', netFee(S.cat.hotelRates[1]) + ' / 天')
         : row(b.owner < 0 ? '参考租金' : '落脚费用', estateRate(b)))
+    if (b.level < (s.kind === 'large' ? 3 : 5)) body += row('升级费用', netFee(b.upgradeCost))
+    if (b.invested && b.owner >= 0) body += row('购地及升级实付', netFee(b.invested))
     if (b.parkBonus) body += row('公园加租', '+' + b.parkBonus + '%')
     if (s.kind === 'large') body += row(b.building === 'park' ? '公园影响街道' : '相邻街道', neighbors(a))
     if (b.owner >= 0) body += row('地产估值', netFee(b.value))
@@ -274,7 +280,7 @@ function property(i) {
         )
         .join('')
     if (b.due)
-      body += `<div class="callout warn">拆楼卡将在第 ${b.due} 期末生效。持有防拆盾可自动抵挡，或花费 ${netFee(s.price / 2)} 和一次主动道具机会申诉。</div>`
+      body += `<div class="callout warn">拆楼卡将在第 ${b.due} 期末生效，拆除后退还 ${netFee(b.invested)}，地块重新开放购买。持有防拆盾可自动抵挡，或花费 ${netFee(s.price / 2)} 和一次主动道具机会申诉。</div>`
     if (isOwner) {
       if (b.due)
         body += end(
@@ -285,13 +291,17 @@ function property(i) {
           ),
         )
       if (b.level < (s.kind === 'small' ? 5 : 3) && !currentProperty(a))
-        body += note('再次停在这里才能升级或重建，路过不触发。')
+        body += toolReady('build')
+          ? end(btn('target:build:' + a, '指定升级卡 · ' + netFee(b.upgradeCost), me().cash >= b.upgradeCost))
+          : note('停在这里可付费升级。持有指定升级卡时，自己回合也可远程办理。')
       if (rollable())
         body += end(btn('confirmSell:' + a, '出售 · ' + netFee(salePrice(b.value)), true, 'outline'))
     }
     if (currentProperty(a)) body += end(btn('showLanding', '处理本次落点'))
   }
-  if (!s.price || b.hazard || b.meeting) body += `<div class="callout">${instructions(i)}</div>`
+  if (!s.price || g.plots[i].hazard || g.plots[i].meeting) body += `<div class="callout">${esc(instructions(i))}</div>`
+  if (s.kind === 'shop' && S.room?.game)
+    body += end(btn('store', mine() && g.phase === 'supply' ? '领取补给' : mine() && g.phase === 'shop' ? '进入道具商店' : '查看道具价目表', true, 'outline'))
   body += end(
     btn('locatePos:' + i, '地图定位', true, 'outline') +
       btn(s.price ? 'gallery:' + a : 'gallery', s.price ? '查看模型与租金' : '建筑图鉴', true, 'outline'),
@@ -306,7 +316,8 @@ function buildings() {
   )
   return [
     '我的房产',
-    note('选择地块查看租金与估值。只有停在自己的地块才能升级或重建，一次一级，费用为基础地价的 25%。') +
+    note('停在自有地可升级或重建。持指定升级卡时，自己回合可另选一宗自有地，照常付费。' +
+        (g.landVersion === 0 ? '本局沿用旧价格，升级费为基础地价的 25%。' : '升级费按基础地价计算，小地 25%，大地 40%。')) +
       (list.length
         ? list
             .map((i) => {
@@ -325,19 +336,30 @@ function buildings() {
       end(btn('gallery', '查看建筑等级对照', true, 'outline')),
   ]
 }
+function roadPicker(id, can) {
+  const spots = nearbyRoad(me(), game().plots, game().returnRoad)
+  return `<div class="road-picker">${[1, -1].map((dir) => {
+    const cells = spots.filter((slot) => slot.offset * dir > 0)
+    return `<section><h4>${dir === 1 ? '前方' : '后方'}</h4>${cells.map(({ pos, offset, blocked }) =>
+      button('target:' + id + ':' + pos,
+        `<b>${Math.abs(offset)}</b><span>${esc(posName(pos))}<small>${blocked || (pos < 120 ? '第 ' + posCode(pos) + ' 格' : '支路第 ' + (pos % 5) + ' 格')}</small></span>`,
+        'outline', can && !blocked ? '' : 'disabled')).join('') || note('后方没有回程路格')}</section>`
+  }).join('')}</div>`
+}
+
 function tool(id) {
   const g = game(),
     t = S.cat.tools[id],
     p = me(),
     cooldown = S.cat.rideRest[id] && rideTip(p, g.round),
-    can = rollable() && !g.used && !cooldown
+    can = toolReady(id) && !cooldown
   let body = itemInfo(id)
   if (cooldown) body += note(cooldown)
   if (can && S.cat.rideRest[id]) body += note(rideForecast(id, g))
   if (can && aimChoices(id).length)
     body += button(
       'aim:' + id,
-      icon('map', 16) + (id === 'plan' ? '在地图上选落点' : '在地图上选地块'),
+      icon('map', 16) + (id === 'plan' ? '在地图上选落点' : t.target === 'road' ? '在地图上选路格' : '在地图上选地块'),
       'aim-launch outline',
     )
   if (t.target === 'landing') {
@@ -346,16 +368,18 @@ function tool(id) {
       body += end(
         btn(
           'use:' + id + ':' + S.cat.sites[p.pos].anchor,
-          id === 'take' ? '确认收购 · ' + netFee(g.cost) : '使用免费升级卡',
+          '确认收购 · ' + netFee(g.cost),
         ),
       )
     } else body += note('到达符合条件的地块后，协作面板会出现用卡选项。该卡不能在地图上指定其他地块。')
+  } else if (t.target === 'road') {
+    body += roadPicker(id, can)
   } else if (t.target === 'player') {
     body += title('选择反向对象') + reversalTargets(g, S.room.you, can)
   } else if (t.target === 'steps') {
-    for (const { pos, arg } of pathChoices(p, S.room.you, g.plots)) {
+    for (const { pos, arg } of pathChoices(p, S.room.you, g.plots, 6, g.returnRoad)) {
       body += action(
-        'use:' + id + ':' + arg,
+        'step:' + arg,
         `${arg} 格　${posName(pos)}<small>${esc(stopText(pos))}</small>`,
         'arrow',
         !can,
@@ -364,13 +388,21 @@ function tool(id) {
   } else if (!t.target) body += end(btn('use:' + id + ':0', '使用并立即移动', can))
   else if (t.target !== 'passive') {
     const targets = landChoices(id)
-    body += title('选择目标')
+    if (id === 'build' && mine() && g.phase === 'upgrade')
+      body += end(btn('showLanding', '当前落点直接升级 · 不消耗卡片', true, 'outline'))
+    body += title(id === 'build' ? '选择自有地产 · 现金 ' + netFee(p.cash) : '选择目标')
     if (id === 'wreck' && g.round === g.rounds) body += note('最后一期无法再发起拆除。')
     else
       body +=
         targets
           .map(({ pos: i }) => {
             const b = g.plots[i]
+            if (id === 'build') {
+              const short = b.upgradeCost > p.cash
+              return action('target:build:' + i,
+                `${posName(i)} · ${b.level} → ${b.level + 1} 级<small>${displayLevel(b)}　${netFee(b.upgradeCost)}${short ? ' · 资金不足' : ''}</small>`,
+                'right', !can || short)
+            }
             return action(
               'target:' + id + ':' + i,
               `${posName(i)} · ${esc(g.players[b.owner].name)}<small>${displayLevel(b)} · ${b.level} 级</small>`,
@@ -381,13 +413,14 @@ function tool(id) {
           .join('') || note('目前没有符合条件的地块。')
   }
   if (!can && !cooldown && t.target !== 'passive' && t.target !== 'landing')
-    body += note('请在自己的掷骰阶段、尚未使用主动道具时操作。')
+    body += note(id === 'build' ? (mine() && g.upgradeUsed ? '本回合已使用指定升级卡。' : '轮到你时可以指定升级。')
+      : id === 'plan' ? '请在自己的掷骰阶段使用。' : '请在自己的掷骰阶段、尚未使用主动道具时操作。')
   return [
     t.name,
     body +
       end(
         btn('hand', '返回背包', true, 'outline') +
-          btn('discardCheck:' + id, '丢弃', rollable(), 'outline danger'),
+          btn('discardCheck:' + id, '丢弃', rollable() || (mine() && g.phase === 'shop'), 'outline danger'),
       ),
   ]
 }
@@ -397,6 +430,15 @@ function target(id, i) {
     s = S.cat.sites[i],
     item = S.cat.tools[id]
   if (item.target === 'landing') return tool(id)
+  if (item.target === 'road') {
+    const slot = aimChoices(id).find((c) => c.pos === i)
+    if (!slot) return tool(id)
+    return ['放置' + item.name, itemInfo(id) +
+      row('相对位置', directionLabel(slot.offset)) +
+      row('目标路格', esc(posName(i)) + ' · ' + (i < 120 ? posCode(i) : '支路 ' + (i % 5))) +
+      row('当前路况', esc(stopText(i))) +
+      end(btn('tool:' + id, '重新选择', true, 'outline') + btn('use:' + id + ':' + i, '确认放置'))]
+  }
   if (item.target === 'player') {
     const q = g.players[i]
     if (!q || q.out) return tool(id)
@@ -412,6 +454,15 @@ function target(id, i) {
     ]
   }
   let body = note(item.help) + row('目标地块', s.name) + row('当前持有人', esc(g.players[b.owner]?.name))
+  if (id === 'build') {
+    if (!aimChoices(id).some((x) => x.pos === i)) return tool(id)
+    const next = { ...b, level: b.level + 1 }
+    body += `<div class="compare"><div>${miniature(s.kind, b)}<small>${b.level} 级</small></div>${icon('arrow', 21)}<div>${miniature(s.kind, next)}<small>${next.level} 级</small></div></div>`
+    body += row('升级费用', netFee(b.upgradeCost)) + row('支付后现金', netFee(me().cash - b.upgradeCost))
+    if (['buy', 'take', 'upgrade'].includes(g.phase) && me().cash - b.upgradeCost < g.cost)
+      body += note('本次升级后现金将不足以支付当前落点的操作。')
+  }
+  if (id === 'wreck') body += row('预计退给原业主', netFee(b.invested)) + row('拆除后', '无主待售')
   if (['lower', 'wreck'].includes(id)) {
     const level = id === 'wreck' ? 0 : Math.max(0, b.level - 1)
     body += `<div class="compare"><div>${miniature(s.kind, b)}<small>${b.level} 级</small></div>${icon('arrow', 21)}<div>${miniature(s.kind, { ...b, level })}<small>${level ? level + ' 级' : '空地'}</small></div></div>`
@@ -421,7 +472,7 @@ function target(id, i) {
     body +
       end(
         btn('tool:' + id, '重新选择', true, 'outline') +
-          btn('use:' + id + ':' + i, '确认使用', rollable() && !g.used),
+          btn('use:' + id + ':' + i, id === 'build' ? '支付并升级' : '确认使用', toolReady(id)),
       ),
   ]
 }
@@ -456,16 +507,19 @@ function guide() {
     <h4>同事联机，或者单人开始</h4>
     <p>一台电脑运行服务，房主创建房间，把邀请链接发给同一局域网的同事。总人数 2 至 4 人，未坐满的席位在开始时由人机补上。</p>
     <h4>推进与等待</h4>
-    <p>轮到自己时，先决定是否交易、购买道具或使用道具，再掷骰。步行掷一颗，自行车两颗，汽车三颗，载具仅用一次。落定后从正上方读取骰子顶面，点数相加就是步数。自行车和汽车共享冷却，用完分别休息两期、三期。移动后按面板提示结算。每个人行动一次为一期。</p>
+    <p>轮到自己时，可交易或先用一件主动道具，再掷骰或使用指定步数卡。步行掷一颗，自行车两颗，汽车三颗，载具仅用一次。落定后从正上方读取骰子顶面，点数相加就是步数。自行车和汽车共享冷却，用完分别休息两期、三期。移动后按面板提示结算。每个人行动一次为一期。默认依座次轮流，选用抽先手时会避开刚行动的玩家。</p>
     <p>点「房间明细」查看席位、玩家资产及道具。房主可调整人机和托管的行动速度。个人动画可在棋盘或个人设置中调速，不会催促其他玩家。</p>
     <p>真人一直保留回合。面板显示已等待多久，时间不会耗尽。点击时长旁的复制图标可复制私聊提醒，需要自己发送。临时离开可在右上角「…」中托管，自己可以随时收回。关掉网页不会自动托管。主动退出会把席位永久交给人机。</p>
     <h4>地产与收益</h4>
     <p>小地占一格，最高五级。同一街区每多持有一宗小地，各宗租金增加 20%。热点片区小地再加 30%，每三期轮换。转角大地占三格，只算一份产权，独立计租，最高三级。落在对手宾馆转盘住 1–3 天，每天支付一次房费。公园免费，两边最近的住宅街每级加租 15%。加油站转盘抽 1–6 点，按点数付费并禁用同等天数载具，经过免费。</p>
-    <p>停在待售地才能买地，停在自有地才能升级或重建，一次一级，收取基础地价的 25%。路过不触发。免费升级卡和强制收购卡仅在本次落点可用，和掷骰前使用的主动道具共用一次机会。拆成空地后保留产权，重建前不收租。拆楼卡到期前，可用一次主动道具机会加半价地款申诉。防拆盾自动抵挡一次拆除或降层。</p>
+    <p>停在待售地才能买地。停在自有地可升级或重建一级，小地付基础地价的 25%，新局大地付 40%。指定升级卡每回合可独立使用一次，任选自己的地产，照常付费。强制收购卡仅可用于本次落点，须留有主动道具次数。</p>
+    <p>降级或灾害可让建筑变为空地，保留产权。拆楼卡在下一期末执行，拆除后退还购地及付费升级款，地块重新开放购买。可提前花半价地款和一次主动道具机会申诉。防拆盾自动抵挡一次拆除或降层。</p>
+    <h4>道具与商店</h4>
+    <p>开局 6 道具点。停在商店先领 3 点，可买一件或保留点数。每满 10 期市长给每人 3 点，随机事件也能送点。路障、地雷可放在前后 1–6 格的空闲路面，不限产权。路障拦停对手，地雷只在停下时触发，也会伤到自己。</p>
     <h4>主路与支路</h4>
     <p>主路 120 格。礼盒每 5 期换一批，避开人物、路障和上一批未领取的位置。正向经过财务中心领 16 万、2 道具点和随机道具，正好停下多领 6 万。反向路牌和反向卡都会切换行进方向，直到下次反向。反向卡可指定自己或对手，用完仍能掷骰。出院、出狱后先走四个单向格，第五步汇入主路。急诊入口和稽查岗各一格。住院或服刑暂停 3 天，期间不能收租，重复中招最多补满 3 天。指定事件可选对手，街区事件可同时影响站在同一街上的所有人。</p>
     <h4>资金与胜负</h4>
-    <p>起始资金 120 万。非最后一期结算后补充预算 8 万。每期掷骰前最多买卖一笔股票，新买入后总仓位不能超过总资产的 15%。每期有涨有跌，常规涨跌不超过 3%。突发消息会让一只股票立即涨或跌 6%–8%，本期不再重复结价，下期恢复常规波动。</p>
+    <p>起始资金 120 万。非最后一期结算后补充预算 8 万。每满 5 期，发放预算后现金与股票合计不足 70 万的玩家可再获差额补贴，最多 25 万。每期掷骰前最多买卖一笔股票，新买入后总仓位不能超过总资产的 15%。每期有涨有跌，常规涨跌不超过 3%。突发消息会让一只股票立即涨或跌 6%–8%，本期不再重复结价，下期恢复常规波动。</p>
     <p>只有停在彩票站才能购买 01–99 号独占彩票。一次最多 3 注，依次 1 万、2 万、3 万，下次到站重新计价。每 15 期末开奖，保底 10 万加全体票款。无人中奖则号码与票款顺延，保底再加 10 万。中奖后清空所有号码，保底重置。最后一次开奖后停止售票。</p>
     <p>付不起费用会依次自动卖出股票和七折出售较便宜的地块，仍不足则破产。到期按现金、地产估值、股票市值之和排名，仅剩一人则提前结束。</p>
     <h4>立体棋盘</h4>
@@ -485,7 +539,7 @@ function roadInfo() {
   const lines = [
     ['pay', '正向路过发薪，停留有额外奖励'],
     ['chance', '随机消息、奖励或街区事件'],
-    ['shop', '用道具点选购一件，到店比随身商店便宜 2 点'],
+    ['shop', '停在此处先领 3 道具点，再选购一件或攒点离开'],
     ['gift', '礼盒 · 随机获得一件道具，每 5 期换一批位置'],
     ['supply', '固定补给点 · 三件道具中免费选一件'],
     ['cash', '拾取红包，增加 8 万资金'],

@@ -1,4 +1,4 @@
-import { S, colors, game } from './ui.js'
+import { S, colors, game, buildingName } from './ui.js'
 import { sites, streets, marks, large } from './plan-data.js'
 import { branches } from './facilities.js'
 import { stopXZ } from './table-view.js'
@@ -115,7 +115,7 @@ export function pins(root) {
           [x + size, y],
           [x - size, y],
         ],
-        size,
+        point.label.length > 1 ? 32 : size,
         size,
         point.label,
         point.c,
@@ -220,7 +220,10 @@ export function pins(root) {
         for (const p of large) {
           if (dimmed(p.id)) continue
           const [x, y] = project(p.x, p.y, 0.054)
-          const label = p.level ? p.type + ' ' + p.level + '级' : p.type + ' · 3格'
+          const lot = g.plots[p.id]
+          const label = lot.level
+            ? buildingName[lot.building] + ' ' + lot.level + '级'
+            : (lot.owner >= 0 ? '空地' : '待开发') + ' · 3格'
           const gap = Math.min(frame.ppu * 0.78, 148)
           add(
             'parcel' + p.id,
@@ -228,11 +231,13 @@ export function pins(root) {
               [x, y + gap],
               [x - gap * 0.51, y + gap],
               [x + gap * 0.51, y + gap],
+              [x, y + gap + 19],
+              [x, y - gap - 12],
             ],
             69,
             17,
             label,
-            colors[p.owner] || '#546b60',
+            colors[lot.owner] || '#546b60',
             'place-pin',
             'plot',
             p.id,

@@ -67,7 +67,11 @@ func (g *Game) applyEvent(id string, t *eventTargets) string {
 		x, y := pick(t.titles[t.owners[a]]), pick(t.titles[t.owners[b]])
 		first, second := &g.Plots[x], &g.Plots[y]
 		first.Owner, second.Owner = second.Owner, first.Owner
-		first.Meeting, second.Meeting = false, false
+		for i, site := range Sites {
+			if site.Anchor == x || site.Anchor == y {
+				g.clearBlock(i)
+			}
+		}
 		return fmt.Sprintf("%s 的%s与 %s 的%s互换，等级保留", g.Players[second.Owner].Name, Sites[x].Name, g.Players[first.Owner].Name, Sites[y].Name)
 	case "fire", "wind", "quake":
 		plots := t.plots
@@ -192,14 +196,18 @@ func (g *Game) applyEvent(id string, t *eventTargets) string {
 		return p.Name + " 的" + Sites[i].Name + " 撤销拆楼令，免费保住建筑"
 	case "defuse":
 		i := pick(t.mines)
-		g.Plots[i].Hazard, g.Plots[i].Placed = "", false
+		if i < Loop {
+			g.Plots[i].Hazard, g.Plots[i].Placed = "", false
+		} else {
+			delete(g.ReturnRoad, i)
+		}
 		p.Points += 2
-		return fmt.Sprintf("%s的地雷已清除 · %s 获得 2 道具点", Sites[i].Name, p.Name)
+		return fmt.Sprintf("%s的地雷已清除 · %s 获得 2 道具点", g.roadName(i), p.Name)
 	case "cleanup":
 		i, _ := g.closest(t.blocks, false)
-		g.Plots[i].Meeting = false
+		g.clearBlock(i)
 		g.change(who, 20000, title)
-		return fmt.Sprintf("%s路障已清除 · %s 获得 2 万", Sites[i].Name, p.Name)
+		return fmt.Sprintf("%s路障已清除 · %s 获得 2 万", g.roadName(i), p.Name)
 	case "sanctuary", "lawyer":
 		ids, place, fee := t.patients, "住院", 30000
 		if id == "lawyer" {

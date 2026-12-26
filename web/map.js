@@ -1,5 +1,6 @@
+import { clearConstruction, startConstruction, positionConstruction, constructionTime } from './construction.js'
 import { showDice } from './toss.js'
-import { effect } from './sound.js'
+import { effect, setNightMusic } from './sound.js'
 import { showRoute, showResult, positionMarkers, clearMarkers } from './markers.js'
 import { focusSeat } from './holdings.js'
 import {
@@ -226,6 +227,7 @@ export function displayModes() {
 }
 export function toggleNight() {
   evening = !evening
+  setNightMusic(evening)
   put('night', evening ? '1' : '0')
   displayModes()
 }
@@ -547,7 +549,7 @@ function markTargets(els) {
     ? aimLabel(active)
     : S.aim === 'plan'
       ? '点数字选落点'
-      : '可选 ' + items.length + ' 宗地'
+      : items[0].offset ? '绿色向前 · 蓝色向后' : '可选 ' + items.length + ' 宗地'
   const detail = active && S.aim === 'plan' ? stopText(active.pos) : ''
   bar.innerHTML = `<b>${S.cat.tools[S.aim].name}</b>
      ${ib('aimMove:-1', 'left', '上一个可选位置', 16)}
@@ -562,13 +564,19 @@ function markTargets(els) {
     const choice = active === item
     const [mx, my] = coordinates(pos)
     miniMarks.push(
-      `<circle cx="${mx}" cy="${my}" r="${choice ? 62 : 33}" stroke="#fff" stroke-width="10" fill="#0d7556"/>`,
+      `<circle cx="${mx}" cy="${my}" r="${choice ? 62 : 33}" stroke="#fff" stroke-width="10" fill="${item.offset < 0 ? '#3667ae' : '#0d7556'}"/>`,
     )
     map
-      .querySelectorAll(`[data-road="${pos}"],.plan-lot[data-plot="${lot?.id}"]`)
+      .querySelectorAll(item.offset ? `[data-road="${pos}"]` : `[data-road="${pos}"],.plan-lot[data-plot="${lot?.id}"]`)
       .forEach((el) => el.classList.add('possible'))
     if (S.aim === 'plan') continue
     const [x, y] = screen(pos)
+    if (item.offset) {
+      els.push(`<g data-road="${pos}" transform="translate(${x} ${y})" pointer-events="visiblePainted">
+        <circle r="${choice ? 31 : 25}" stroke="#fff" stroke-width="4" fill="${item.offset > 0 ? '#126f54' : '#3667ae'}"/>
+        <text text-anchor="middle" y="8" font-size="23" font-weight="700" fill="#fff">${item.offset > 0 ? '前' : '后'}${Math.abs(item.offset)}</text></g>`)
+      continue
+    }
     els.push(`<g transform="translate(${x} ${y})">
       <circle r="${choice ? 31 : 23}" stroke="#fff" stroke-width="4" fill="#126f54"/>
       <path d="M-9 0 -3 7 11-8" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
@@ -588,7 +596,7 @@ export function showGuides(steps = 0) {
     if (table)
       table.guide(
         g,
-        rollable() ? pathChoices(target, g.current, g.plots, steps) : [],
+        rollable() ? pathChoices(target, g.current, g.plots, steps, g.returnRoad) : [],
         S.aim ? aimChoices() : [],
       )
     return
@@ -601,7 +609,7 @@ export function showGuides(steps = 0) {
     const [x, y] = screen(target.pos)
     els.push(ring(x, y, 51, colors[g.current], 6, 'stroke-dasharray="11 7"'))
     if (rollable()) {
-      for (const { pos, arg: i } of pathChoices(target, g.current, g.plots, steps)) {
+      for (const { pos, arg: i } of pathChoices(target, g.current, g.plots, steps, g.returnRoad)) {
         const [u, v] = screen(pos)
         const [x, y] =
           marks[pos] || pos >= 120
@@ -616,7 +624,7 @@ export function showGuides(steps = 0) {
         if (active) els.push(ring(u, v - 3, 42, '#0c6655', 5))
         const badge = S.aim ? `data-road="${pos}" pointer-events="visiblePainted"` : ''
         const color =
-          g.plots[pos]?.hazard && ['audit', 'pit'].includes(g.plots[pos].hazard)
+          ['audit', 'pit'].includes((g.plots[pos] ?? g.returnRoad?.[pos])?.hazard)
             ? '#a45538'
             : colors[g.current]
         els.push(`<g ${badge} class="route-step">
@@ -664,11 +672,13 @@ export function onArrival(fn) {
 }
 function markerFrame() {
   if (!map?.isConnected) return
-  positionMarkers((point, height) => {
+  const projectAt = (point, height) => {
     const [u, v] = angle.place(point, height)
     return [map.clientWidth / 2 + fx + (u - W / 2) * scale,
       map.clientHeight / 2 + fy + (v - H / 2) * scale]
-  }, scale)
+  }
+  positionMarkers(projectAt, scale)
+  positionConstruction(projectAt, scale, !!table && (angle.tilt < 8 || angle.tilt > 93))
 }
 export function markResult(row, manual = false) {
   const g = game()
@@ -680,8 +690,8 @@ export function markResult(row, manual = false) {
   }
   markerFrame()
 }
-export function markRoute(route) {
-  showRoute(map, game(), route, S.room.you)
+export function markRoute(route, kind) {
+  showRoute(map, game(), route, S.room.you, kind)
   markerFrame()
 }
 // A bot can finish a turn before a long drive has been painted. Compress
@@ -861,7 +871,10 @@ export function drawMap(onPick) {
       withProjection(painted, () => patchGraphics($('#design'), delta))
       showGuides()
     }
-    if (S.movement && !document.hidden) {
+    if (animate && changes.length) {
+      map.style.setProperty('--build-time', constructionTime() + 'ms')
+      startConstruction(map, changes)
+      markerFrame()
       for (const { id, effect } of changes) $('.plan-lot[data-plot="' + id + '"]')?.classList.add(effect)
     }
   } else {
@@ -1024,6 +1037,7 @@ export function reuseMap(newGame) {
     clearNotice()
     lastSerial = game().serial || 0
     switchingGame = true
+    clearConstruction()
     table.clearTurn()
     resetMap()
     if (S.room?.game && map.clientWidth < 640 && map.clientWidth < map.clientHeight)
@@ -1032,6 +1046,7 @@ export function reuseMap(newGame) {
   return true
 }
 export function disposeMap(reset = false) {
+  clearConstruction()
   clearMarkers()
   queuedLocation = null
   focusSeat()

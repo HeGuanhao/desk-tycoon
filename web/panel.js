@@ -155,16 +155,22 @@ function transport(g, r) {
     })
     .join('')}</div>
     ${cooldown ? '<div class="cooldown">' + icon('time', 13) + cooldown + '</div>' : S.modeTravel !== 'walk' ? '<div class="cooldown">' + icon('time', 13) + rideForecast(S.modeTravel, g) + '</div>' : ''}
-    ${button('roll', icon('arrow', 19) + `掷 ${count} 颗骰子　${count}–${count * 6} 格 <kbd>空格</kbd>`, 'primary main-op roll-now', S.connected ? '' : 'disabled')}`
+    <div class="roll-options">${button('roll', icon('arrow', 19) + `掷 ${count} 颗骰子　${count}–${count * 6} 格 <kbd>空格</kbd>`, 'primary main-op roll-now', S.connected ? '' : 'disabled')}
+      ${r.hand?.includes('plan') ? button('tool:plan', '指定步数', 'outline plan-now', 'title="用指定步数卡代替掷骰，可选 1–6 格"') : ''}</div>`
 }
 function choose(g, s, p) {
   const r = S.room,
     b = g.plots[s?.anchor ?? p.pos]
   const cancel = button('skip', '跳过', 'outline')
+  const cashLeft = p.cash - g.cost
+  const warning = cashLeft < 0
+    ? '现金还差 ' + netFee(-cashLeft) + '，可跳过本次办理'
+    : cashLeft < 150000 ? '支付后只剩 ' + netFee(cashLeft) + ' 现金，请留意后续租金' : ''
+  const risk = warning ? '<p class="cash-warning">' + warning + '</p>' : ''
   const decide = (body, label, cost) => {
     const no = g.cost > p.cash
     return (
-      body +
+      body + risk +
       `<div class="decide">${main('accept:0', label + (cost ? ' ' + netFee(g.cost) : ''), no)}${cancel}</div>`
     )
   }
@@ -180,8 +186,8 @@ function choose(g, s, p) {
       return transport(g, r)
     case 'buy':
       if (s.kind === 'large')
-        return `<p class="caption">购入连续三格并建造 · ${netFee(g.cost)}</p>
-        <div class="big-choice">${S.cat.buildings.map((a, i) => button('accept:' + i, miniature('large', { owner: r.you, level: 1, building: a.id }) + '<b>' + a.name + '</b><small>' + ['住 1–3 天', '邻街加租', '转盘加油'][i] + '</small>', 'outline', `title="${esc(a.effect)}"`)).join('')}</div>
+        return `<p class="caption">购入连续三格并建造 · ${netFee(g.cost)}</p>${risk}
+        <div class="big-choice">${S.cat.buildings.map((a, i) => button('accept:' + i, miniature('large', { owner: r.you, level: 1, building: a.id }) + '<b>' + a.name + '</b><small>' + ['住 1–3 天', '邻街加租', '转盘加油'][i] + '</small>', 'outline', `title="${esc(a.effect)}" ${p.cash < g.cost ? 'disabled' : ''}`)).join('')}</div>
         <div class="between">${button('property:' + p.pos, '查看不同建筑收益', 'green')}${cancel}</div>`
       return decide(
         `<div class="hint-strip">${miniature('small', { owner: r.you, building: 'house', level: 1 })}<span>购入并新建独栋平房<br><small>${s.street} · 基准租金 ${num(s.base)}</small></span></div>`,
@@ -190,20 +196,19 @@ function choose(g, s, p) {
       )
     case 'upgrade': {
       const to = { ...b, level: b.level + 1 }
-      const free = landingCardReady('build')
       const label = b.level ? '升级' : '重建'
       return (
         decide(
-          `<div class="hint-strip">${miniature(s.kind, to)}<span>${displayLevel(b)} → ${displayLevel(to)}<br><small>本次落点 · 基础地价的 25%</small></span></div>`,
+          `<div class="hint-strip">${miniature(s.kind, to)}<span>${displayLevel(b)} ${b.level} → ${to.level} 级<br><small>本次落点 · 基础地价的 ${Math.round(g.cost / s.price * 100)}%</small></span></div>`,
           label,
           true,
-        ) + (free ? button('use:build:' + s.anchor, '用免费升级卡' + label, 'outline landing-card') : '')
+        )
       )
     }
     case 'take': {
       const spin = b.building === 'hotel' || b.building === 'gas'
       const decline = spin && b.rent ? '照常转盘' : b.rent ? '照常结算' : '免费通行'
-      return `<div class="hint-strip">${miniature(s.kind, b)}<span>${esc(g.players[b.owner].name)} · ${displayLevel(b)}<br><small>用强制收购卡买下此地，免本次费用</small></span></div>
+      return `<div class="hint-strip">${miniature(s.kind, b)}<span>${esc(g.players[b.owner].name)} · ${displayLevel(b)}<br><small>用强制收购卡买下此地，免本次费用</small></span></div>${risk}
         <div class="decide">${main('use:take:' + s.anchor, '收购 ' + netFee(g.cost), !landingCardReady('take'))}${button('skip', decline, 'outline')}</div>`
     }
     case 'spin':
@@ -217,7 +222,7 @@ function choose(g, s, p) {
       return `<div class="decide">${main('ticket', '到站选号 · 最多 3 注')}${cancel}</div>`
     case 'shop':
     case 'supply':
-      return `<div class="decide">${main('store', g.phase === 'shop' ? '到店选购 · 省 2 点' : '免费选一件道具')}${cancel}</div>`
+      return `<div class="decide">${main('store', g.phase === 'shop' ? '到店选购 · 已领 3 道具点' : '免费选一件道具')}${cancel}</div>`
   }
   return ''
 }
@@ -265,7 +270,7 @@ function decisions(g, p) {
   const tools = [
     ['hand', 'case', '背包 ' + (r.hand?.length || 0)],
     ['properties', 'build', '房产'],
-    ['store', 'wallet', '商店'],
+    ['store', 'wallet', mine() && g.phase === 'shop' ? '商店' : mine() && g.phase === 'supply' ? '补给' : '价目表'],
   ]
   if (S.rules.lottery) {
     const info = ticketStatus(g, r.you, S.cat)
@@ -282,7 +287,7 @@ function decisions(g, p) {
     <div class="location">${icon('pin', 15)} ${posCode(p.pos)}　${locationName(p)}
     ${s ? '<span>·</span>' + kindName[s.kind] : ''} · ${p.detour ? '反向' : '正向'}</div>
     ${urgent}${control}
-    <div class="point-line"><span>我的道具点 <b>${g.players[r.you].points}</b></span><span>${mine() && g.shopped ? '本期已购' : '每期 +1 · 过起点 +2'}</span></div>
+    <div class="point-line"><span>我的道具点 <b>${g.players[r.you].points}</b></span><span>到店 +3 · 每 10 期 +3</span></div>
     <div class="utilities" style="grid-template-columns:repeat(${tools.length},1fr)">${tools.map(([a, k, t, title]) => button(a, icon(k, 18) + t, '', title ? 'title="' + esc(title) + '"' : '')).join('')}</div>
     ${S.rules.lottery && g.drawResult?.round === g.round - 1 ? button('ticket', icon('ticket', 14) + drawReceipt(g, r.you), 'draw-news') : ''}
     ${last}`

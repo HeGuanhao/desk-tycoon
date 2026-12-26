@@ -96,7 +96,7 @@ func TestLargeAndSmall(t *testing.T) {
 			}
 			g.Players[0].Pos = 7
 			g.move(level-1, nil)
-			if g.Phase != "upgrade" || g.Cost != Sites[9].Price/4 {
+			if g.Phase != "upgrade" || g.Cost != Sites[9].Price*2/5 {
 				t.Fatal("onsite price")
 			}
 			check(t, g, Action{Type: "accept"})
@@ -245,7 +245,7 @@ func TestInvalidActionIsAtomic(t *testing.T) {
 	hand := append([]string(nil), g.Players[0].Hand...)
 	for _, a := range []Action{
 		{Type: "sell", Arg: -1}, {Type: "build", Arg: 33}, {Type: "card", Card: "plan", Arg: 0},
-		{Type: "card", Card: "take", Arg: 99}, {Type: "card", Card: "pass"}, {Type: "card", Card: "pit", Arg: 2},
+		{Type: "card", Card: "take", Arg: 99}, {Type: "card", Card: "pass"}, {Type: "card", Card: "pit", Arg: 7},
 		{Type: "trade", Arg: 1, Qty: 2147483647}, {Type: "trade", Arg: 0, Qty: -10}, {Type: "ticket", Arg: 13}, {Type: "accept"},
 	} {
 		if g.Apply(0, a) == nil {

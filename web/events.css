@@ -294,3 +294,86 @@ button.turn-news {
 button.turn-news svg {
   flex-shrink: 0;
 }
+/* Card announcements leave the dice, board and open decisions usable. */
+#event-flash.compact-flash {
+  pointer-events: none;
+  padding-top: clamp(22px, 16vh, 164px);
+  align-items: start;
+  overflow: hidden;
+  background: none;
+  backdrop-filter: none;
+}
+.effect-slip {
+  position: relative;
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr);
+  align-items: center;
+  gap: 13px;
+  width: min(396px, 100%);
+  padding: 13px 16px 15px;
+  border: 1px solid #d7e3e1;
+  background: #fffffff7;
+  box-shadow:
+    0 8px 32px #18374725,
+    0 2px 7px #2945381c;
+  border-radius: 16px;
+  overflow: hidden;
+  animation: story-enter 0.18s ease-out;
+}
+.effect-art {
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  width: 54px;
+  height: 60px;
+  background: color-mix(in srgb, var(--story-edge) 10%, white);
+}
+.effect-art svg {
+  width: 48px;
+  height: 48px;
+}
+.effect-person {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #5d706c;
+  font-size: 12px;
+}
+.effect-person b {
+  color: #193530;
+  text-overflow: ellipsis;
+  max-width: 9em;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.effect-person strong {
+  color: var(--story-edge);
+  font-size: 14px;
+  flex-shrink: 0;
+}
+.effect-slip p {
+  margin: 5px 0 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: #304740;
+}
+.mayor-story .story-outcome {
+  text-align: center;
+  font-size: 18px;
+  background: #fff4d3;
+  color: #875419;
+}
+@media (max-width: 540px) {
+  #event-flash.compact-flash {
+    padding-top: 10px;
+  }
+  .effect-slip {
+    padding: 9px 11px 12px;
+    gap: 9px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .effect-slip {
+    animation: none;
+  }
+}

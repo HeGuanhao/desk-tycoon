@@ -70,9 +70,9 @@ func TestActivitySharedPropertyAndCards(t *testing.T) {
 	owned(g, 9, 0, 1, "hotel")
 	g.Players[0].Hand = []string{"build"}
 	g.move(10, nil)
-	check(t, g, Action{Type: "card", Card: "build", Arg: 9})
+	check(t, g, Action{Type: "accept"})
 	r := g.Activity[0]
-	if r.Kind != "upgrade" || r.Before != 1 || r.Level != 2 || r.Paid != 0 || r.Rent <= r.PriorRent || len(r.Changes) != 1 || r.Changes[0].Pos != 9 {
+	if r.Kind != "upgrade" || r.Before != 1 || r.Level != 2 || r.Paid != g.improvementCost(9) || r.Rent <= r.PriorRent || len(r.Changes) != 1 || r.Changes[0].Pos != 9 {
 		t.Fatalf("%+v", r)
 	}
 	g.Players[1].Hand = []string{"lower"}

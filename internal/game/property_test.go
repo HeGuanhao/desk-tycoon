@@ -29,7 +29,7 @@ func TestOnlyTheCurrentStopCanBeDeveloped(t *testing.T) {
 	p.Hand = []string{"build", "take"}
 	p.Pos = 1
 	remote := []Action{
-		{Type: "build", Arg: 1}, {Type: "card", Card: "build", Arg: 1},
+		{Type: "build", Arg: 1}, {Type: "card", Card: "build", Arg: 9},
 		{Type: "card", Card: "take", Arg: 9}, {Type: "accept", Arg: 1},
 	}
 	rejectProperty(t, g, remote...)
@@ -42,7 +42,7 @@ func TestOnlyTheCurrentStopCanBeDeveloped(t *testing.T) {
 	}
 	g.Current = 0
 	g.begin()
-	rejectProperty(t, g, Action{Type: "build", Arg: 2}, Action{Type: "card", Card: "build", Arg: 2}, Action{Type: "accept"})
+	rejectProperty(t, g, Action{Type: "build", Arg: 2}, Action{Type: "card", Card: "build", Arg: 3}, Action{Type: "accept"})
 	g = fresh()
 	g.move(2, nil)
 	rejectProperty(t, g, remote...)
@@ -61,11 +61,11 @@ func TestLandingOnEachPartOfAnEstate(t *testing.T) {
 		g.Current = 0
 		g.begin()
 		p := &g.Players[0]
-		p.Pos, p.Cash, p.Hand = 7, 1, []string{"build"}
+		p.Pos, p.Cash, p.Hand = 7, g.improvementCost(9)+1, []string{"build"}
 		g.move(pos-7, nil)
-		rejectProperty(t, g, Action{Type: "accept"}, Action{Type: "card", Card: "build", Arg: 2})
-		check(t, g, Action{Type: "card", Card: "build", Arg: 9})
-		if p.Cash != 1 || len(p.Hand) != 0 || g.Plots[9].Level != 2 || g.Plots[9].Building != Buildings[1].ID {
+		rejectProperty(t, g, Action{Type: "card", Card: "build", Arg: 9})
+		check(t, g, Action{Type: "accept"})
+		if p.Cash != 1 || len(p.Hand) != 1 || g.Plots[9].Level != 2 || g.Plots[9].Building != Buildings[1].ID {
 			t.Fatal("estate upgrade", pos)
 		}
 		g = fresh()
@@ -178,6 +178,8 @@ func TestPropertyPaymentsOnlyTransferAssets(t *testing.T) {
 	for _, pos := range []int{2, 8, 9, 10} {
 		for _, premium := range []bool{false, true} {
 			g := fresh()
+			g.Players[0].Cash = 2000000
+			g.revalue()
 			anchor := Sites[pos].Anchor
 			if premium {
 				g.Expensive, g.Until = Sites[pos].Street, 4
@@ -202,7 +204,7 @@ func TestPropertyPaymentsOnlyTransferAssets(t *testing.T) {
 				before = *p
 				fee := g.Cost
 				check(t, g, Action{Type: "accept"})
-				if fee != Sites[pos].Price/4 || p.Worth != before.Worth || p.Cash != before.Cash-fee || p.Realty != before.Realty+fee {
+				if fee != g.improvementCost(pos) || p.Worth != before.Worth || p.Cash != before.Cash-fee || p.Realty != before.Realty+fee {
 					t.Fatal("upgrade changed total", pos, level)
 				}
 			}
@@ -217,7 +219,7 @@ func TestPropertyPaymentsOnlyTransferAssets(t *testing.T) {
 			g.move(pos, nil)
 			before = *p
 			check(t, g, Action{Type: "accept"})
-			if p.Worth != before.Worth || p.Realty-before.Realty != Sites[pos].Price/4 {
+			if p.Worth != before.Worth || p.Realty-before.Realty != g.improvementCost(pos) {
 				t.Fatal("rebuild changed total")
 			}
 			g.Current = 0

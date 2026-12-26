@@ -1,6 +1,9 @@
 package game
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 // Only the actual stop can open a land decision. The center and both road
 // edges of a large estate refer to one title, even when a roadblock stopped us.
@@ -9,20 +12,18 @@ func (g *Game) propertyOffer() (phase string, cost int) {
 	if p.Pos < 0 || p.Pos >= Loop || !Sites[p.Pos].Land() || p.Out || p.Wait != 0 || p.Stay != nil {
 		return "", 0
 	}
-	s := Sites[p.Pos]
+	s := g.site(p.Pos)
 	b := g.Plots[s.Anchor]
 	switch b.Owner {
 	case -1:
-		if price := g.ask(s.Anchor); p.Cash >= price {
-			return "buy", price
-		}
+		return "buy", g.ask(s.Anchor)
 	case g.Current:
-		if price := improvementCost(s.Anchor); b.Level < s.Limit() && (p.Cash >= price || (!g.Used && p.has("build"))) {
-			return "upgrade", price
+		if b.Level < s.Limit() {
+			return "upgrade", g.improvementCost(s.Anchor)
 		}
 	default:
-		if price := s.Price * 3 / 2; b.Level == 1 && b.Due == 0 && !g.Used && p.has("take") && p.Cash >= price {
-			return "take", price
+		if b.Level == 1 && b.Due == 0 && !g.Used && p.has("take") {
+			return "take", s.Price * 3 / 2
 		}
 	}
 	return "", 0
@@ -36,7 +37,11 @@ func (g *Game) validPropertyOffer() bool {
 		return false
 	}
 	phase, cost := g.propertyOffer()
-	return phase != "" && phase == g.Phase && cost == g.Cost
+	p := &g.Players[g.Current]
+	// An intervening paid card can leave only "skip" affordable. Also
+	// allow declining a pre-v1.3.1 offer made against the old free card.
+	return phase != "" && phase == g.Phase && cost == g.Cost &&
+		(p.Cash >= cost || g.UpgradeUsed || (g.LandVersion == 0 && phase == "upgrade" && p.has("build")))
 }
 
 func (g *Game) decideProperty(a Action) error {
@@ -44,7 +49,7 @@ func (g *Game) decideProperty(a Action) error {
 		return errors.New("只能操作本次停留的地块")
 	}
 	p := &g.Players[g.Current]
-	s := Sites[p.Pos]
+	s := g.site(p.Pos)
 	b := &g.Plots[s.Anchor]
 
 	if a.Type == "skip" {
@@ -72,15 +77,16 @@ func (g *Game) decideProperty(a Action) error {
 		}
 	case "card":
 		if g.Used || !p.has(a.Card) || (a.Arg != s.Anchor && a.Arg != p.Pos) ||
-			!(g.Phase == "upgrade" && a.Card == "build" || g.Phase == "take" && a.Card == "take") {
+			g.Phase != "take" || a.Card != "take" {
 			return errors.New("本次停留无法使用这张卡")
+		}
+		if p.Cash < cost {
+			return errors.New("可用资金不足")
 		}
 		p.remove(a.Card)
 		g.Used = true
 		g.notice(g.Current, 0, "在%s使用%s", s.Name, Tools[a.Card].Name)
-		if a.Card == "build" {
-			cost = 0
-		}
+		g.cardEffect(g.Current, "take", "从%s收购%s，支付 %d", g.Players[b.Owner].Name, s.Name, cost)
 	default:
 		return errors.New("请先处理本次停留的地块")
 	}
@@ -94,27 +100,72 @@ func (g *Game) decideProperty(a Action) error {
 			}
 			building, label = Buildings[a.Arg].ID, Buildings[a.Arg].Name
 		}
-		b.Owner, b.Level, b.Building, b.Entry = g.Current, 1, building, cost
+		b.Owner, b.Level, b.Building, b.Entry, b.Invested = g.Current, 1, building, cost, cost
 		g.development[s.Zone]++
 		g.change(g.Current, -cost, "购入%s，建成%s", s.Name, label)
 	case "upgrade":
-		g.addFloor(s.Anchor)
-		g.change(g.Current, -cost, "%s 升至 %d 级", s.Name, b.Level)
+		g.paidFloor(s.Anchor)
 	case "take":
 		g.change(g.Current, -cost, "并购%s", s.Name)
 		g.change(b.Owner, cost, "转让%s", s.Name)
-		b.Owner, b.Meeting, b.Entry = g.Current, false, cost
+		b.Owner, b.Entry, b.Invested = g.Current, cost, cost
 	}
 	g.endTurn()
 	return nil
 }
 
-// The landing decision and a free, server-chosen construction event use
-// identical book values. An event never opens a remote building action.
+// The card grants the right to build remotely, never the cost of the work.
+// Preserve the pending landing decision, movement, and ordinary card budget.
+func (g *Game) upgradeWithCard(pos int) error {
+	who := g.Current
+	p := &g.Players[who]
+	if g.UpgradeUsed || !p.has("build") {
+		return errors.New("没有可用的指定升级卡，每回合限用一次")
+	}
+	if pos < 0 || pos >= Loop || !Sites[pos].Land() {
+		return errors.New("请选择自己的地产")
+	}
+	i := Sites[pos].Anchor
+	s, before := g.site(i), g.Plots[i]
+	if before.Owner != who || before.Level >= s.Limit() {
+		return errors.New("只能选择自有且未满级的地产")
+	}
+	if g.Phase == "upgrade" && p.Pos < Loop && Sites[p.Pos].Anchor == i {
+		return errors.New("当前地块可在落点直接升级，无需耗卡")
+	}
+	fee := g.improvementCost(i)
+	if p.Cash < fee {
+		return errors.New("升级资金不足，卡片已保留")
+	}
+	if g.Phase != "roll" && g.Last != nil {
+		g.Last.UpgradeLog = len(g.Log)
+	}
+	p.remove("build")
+	g.UpgradeUsed = true
+	g.paidFloor(i)
+	r := TurnResult{Kind: "upgrade", Card: "build", Who: who, Other: -1, Pos: i, Round: g.Round,
+		Serial: g.Serial, Before: before.Level, PriorRent: before.Rent, Paid: fee}
+	r.estate(g, i)
+	r.Text = fmt.Sprintf("%s %d → %d 级，支付 %d", s.Name, before.Level, r.Level, fee)
+	r.collect(g.Log[g.tracking.start:])
+	g.appendResult(r)
+	g.recordChanges()
+	g.cardEffect(who, "build", "%s", r.Text)
+	return nil
+}
+
+func (g *Game) paidFloor(i int) {
+	cost := g.improvementCost(i)
+	g.Plots[i].Invested += cost
+	g.addFloor(i)
+	g.change(g.Current, -cost, "%s 升至 %d 级", Sites[i].Name, g.Plots[i].Level)
+}
+
+// Event grants have the same book value as paid floors, but are not refundable.
 func (g *Game) addFloor(i int) {
 	b := &g.Plots[i]
 	if b.Level == 0 {
-		b.Entry = g.value(i) + improvementCost(i)
+		b.Entry = g.value(i) + g.improvementCost(i)
 	}
 	b.Level++
 	g.development[Sites[i].Zone]++

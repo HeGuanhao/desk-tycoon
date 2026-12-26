@@ -1,7 +1,7 @@
 import { lampSites } from './lamps.js'
 import { T, PI, TAU, Batch, part, group, ink, mix, brass, graphite, white, ivory } from './solid.js'
 import { tree, bench, lamp, parked, blooms } from './little-city.js'
-import { marks, road, streets, sites } from './plan-data.js'
+import { marks, road, roadCells, streets, sites } from './plan-data.js'
 import { outline, stopXZ } from './table-view.js'
 import { branches } from './facilities.js'
 
@@ -351,7 +351,7 @@ function greenbelt(s, world) {
     [7.457, 15.446, 0.76],
     [4.292, 14.413, 0.697],
     [3.677, 14.101, 1.12],
-    [3.129, 14.463, 0.87],
+    [2.35, 14.05, 0.87],
   ]
   trees.forEach(([x, z, s = 1], i) => add((b) => tree(b, x, 0, z, s, [1, 0, 2, 3, 0, 1, 2][i % 7])))
 }
@@ -611,6 +611,22 @@ export function makeRoad(s) {
   function sync(ids) {
     for (const id of ids) {
       const tile = tiles.get(id)
+      if (id >= road.length) {
+        if (tile) {
+          tile.geometry.dispose()
+          parent.remove(tile)
+          tiles.delete(id)
+        }
+        const mark = marks[id]
+        if (mark) {
+          const sign = part(parent, s.mat, (b) => b.at(0, 0.138, 0, 0, () => badge(b, mark)))
+          const [x, z] = stopXZ(id)
+          sign.position.set(x, 0, z)
+          sign.userData.pick = { road: id }
+          tiles.set(id, sign)
+        }
+        continue
+      }
       const { plot, sx, sy, corner, pos } = road[id],
         type = marks[id]
       const tone = type ? mix(markColors[type], white, 0.23) : '#95a5b2'
@@ -649,6 +665,6 @@ export function makeRoad(s) {
       tile.geometry = b.mesh(s.mat).geometry
     }
   }
-  sync(road.map((p) => p.id))
+  sync(roadCells.map((p) => p.id))
   return { parent, sync }
 }

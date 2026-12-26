@@ -1,23 +1,26 @@
-## 工位大亨 v1.3.0
+## 工位大亨 v1.3.1
 
-**[下载 Windows 64 位单文件版](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.3.0/desk-tycoon.exe)**　·　[免安装 ZIP](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.3.0/desk-tycoon-windows-x64.zip)　·　[有声实机演示](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.3.0/desk-tycoon-3d.mp4)
+**[下载 Windows 64 位单文件版](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.3.1/desk-tycoon.exe)**　·　[免安装 ZIP](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.3.1/desk-tycoon-windows-x64.zip)　·　[有声实机演示](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.3.1/desk-tycoon-3d.mp4)
 
 把程序放在可写文件夹中双击，浏览器会自动打开。房主建房后分享邀请链接，同一可信局域网内的朋友用浏览器加入即可。单人开局可由人机补位。
 
-### 刚刚轮到谁，发生了什么？
+### 放路障、用指定步数，再轮到下一位
 
-- **行动明细** 记下买地、升级、交租、用卡和购票。侧栏优先显示与你有关的收支，点开可看加租原因、定位地块或回看最近一次移动。
-- **彩票站指路** 在侧栏看还差几格。点「彩票」可以查看路线、奖池和每个人的票根。手里有指定步数卡且距离合适时，可以确认用卡到站。停在站上才可选号。
-- **声音默认关闭**。点顶部扬声器开启，音乐、音效、四个角色的普通话配音各有音量控制。按 F8 进入报表、隐藏标签页或暂停时静音。音频已打包，离线也能播放。
-- **有声演示** 新增了道具商店、反向卡、住宅升级、收租、事件插画、宾馆转盘、购买彩票等实机操作。
+- 地雷、路障可以放在自己前方或后方 1–6 格的空闲路面。看地图上的绿、蓝标记，或从列表选择。三格大地能单独选一格。
+- 使用地雷、路障、反向卡后，仍可用指定步数卡代替掷骰。自己的回合可以另用一次指定升级卡，选择远处的自有地产并按正常价格付费。使用结果会通知全桌。
+- 默认按座位轮流。可选的每期抽先手会避开刚行动的玩家。其他玩家均在休息导致再次轮到同一人时，流水会有说明。
 
-### 自动更新
+### 到店再买，经营留点现金
 
-- v1.1.0、v1.2.0 可从托盘「检查更新」或「帮助 → 版本与更新」直接升级。首次仍由旧客户端校验 SHA-256。v1.0.0 请手动更新。
-- 从本版起，主路径和备用路径都要求验证 [Ed25519 更新清单](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.3.0/desk-tycoon-update.json)。下载前再次核对确认过的版本和文件摘要，安装前验签并检查实际文件。签名缺失或不匹配会停止更新。
-- 下载期间可取消。保存对局并重启前会检查程序身份和版本。保留原 EXE 文件名与一份 `.bak` 备份，新版启动失败时尝试恢复。
-- 手动更新时先在托盘「保存并退出」，将新 EXE 放在原来的 `desk-tycoon-data` 文件夹旁，用原端口启动。**准备区、已结算房间和批注不会跨重启保留。**
+- 开局有 6 道具点。停在商店先领 3 点，再买一件或离开。价目表可随时查阅。每满 10 期，市长给全员各发 3 点。拆楼卡降至 9 点，拆除时向业主退还购地、付费升级和重建投入，地块重新待售。
+- 南园广场与三格路面相邻，大地的三格、楼房和面板同步更新等级。新对局大地 48–60 万，升级费为地价的 40%。旧局保留旧价格。没有历史实付明细的旧存档，以恢复时的房产账面价值作为此前投入。
+- 每 5 期末发完下期预算后，现金与股票市值合计低于 70 万，按差额补贴最多 25 万。最后一期不再发放下期预算和补贴。
+- 建设时能看到烟雾、扳手和钳子。切换夜景时，同一首背景乐会放慢、变轻。
 
-本次签名用于程序内更新。EXE 尚无 Windows Authenticode 签名。手动下载后可用 `Get-FileHash .\desk-tycoon.exe -Algorithm SHA256` 对照本页 `SHA256SUMS.txt`。
+### 更新和存档
 
-[完整图文说明](https://github.com/HeGuanhao/desk-tycoon/blob/v1.3.0/README.md) · [验签与发布流程](https://github.com/HeGuanhao/desk-tycoon/blob/v1.3.0/docs/development.md#验证正式版) · [游戏规则](https://github.com/HeGuanhao/desk-tycoon/blob/v1.3.0/docs/rules.md)
+v1.3.0 可在 **帮助 → 版本与更新** 或右下角托盘检查更新，确认后自动下载、验签、保存并重启。v1.1.0、v1.2.0 首次升级沿用 SHA-256 校验。v1.0.0 请先退出旧程序，再下载新版。手动替换 EXE 时保留原来的 `desk-tycoon-data` 文件夹。
+
+[签名清单](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.3.1/desk-tycoon-update.json) 用于程序内更新，EXE 未签署 Windows Authenticode。手动下载可对照 [SHA-256 校验值](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.3.1/SHA256SUMS.txt)。
+
+[完整图文说明](https://github.com/HeGuanhao/desk-tycoon/blob/v1.3.1/README.md) · [道具价格、现金规则与模拟](https://github.com/HeGuanhao/desk-tycoon/blob/v1.3.1/docs/rules.md) · [随机事件表](https://github.com/HeGuanhao/desk-tycoon/blob/v1.3.1/docs/events.md)

@@ -84,21 +84,30 @@ export function inspectTickets(id) {
 
 // Stop-only sales. Show distance to the next station, even when reaching
 // it would take several turns. A foreign roadblock breaks this turn's path.
-export function nextStation(g, who, sites) {
+export function nextStation(g, who, sites, kind = 'lottery') {
   const p = g.players[who]
-  if (!p || p.out || g.rules?.lottery === false) return null
+  if (!p || p.out || (kind === 'lottery' && g.rules?.lottery === false)) return null
   const route = []
   let pos = p.pos,
     block = null
   for (let n = 0; n < sites.length + 5; n++) {
     pos = nextStop(pos, p.detour ? -1 : 1)
     route.push(pos)
-    const b = g.plots[sites[pos]?.anchor ?? pos]
-    if (b?.meeting && b.owner !== who && !block) block = { pos, steps: n + 1 }
-    if (sites[pos]?.kind === 'lottery') return { pos, steps: route.length, route, block }
+    const b = g.plots[pos] ?? g.returnRoad?.[pos]
+    if (b?.meeting && (b.meetingBy ?? b.owner) !== who && !block) block = { pos, steps: n + 1 }
+    if (sites[pos]?.kind === kind) return { pos, steps: route.length, route, block }
   }
   return null
 }
+// A barrier right on a station stops movement there, so the visit still works.
+export function stationWarning(g, station) {
+  const { pos, block } = station
+  if (block && block.pos !== pos) return '第 ' + block.steps + ' 格有路障，遇到后这次移动会提前结束。'
+  if (g.plots[pos]?.hazard === 'pit' && !S.room.hand?.includes('proof'))
+    return '站点有地雷，踩中会先住院，无法进站。'
+  return ''
+}
+
 export function ticketStatus(g, who, cat) {
   const next = Math.ceil(g.round / cat.drawInterval) * cat.drawInterval
   const closed = g.phase === 'done' || next > g.rounds || !g.rules.lottery
@@ -126,10 +135,11 @@ function routeCard(g, p, info) {
       ${g.drawResult ? '<div class="last-draw">' + drawReceipt(g, S.room.you) + '</div>' : ''}
     </section>`
   }
-  const { steps, pos, block } = station
+  const { steps, pos } = station
   const site = S.cat.sites[pos]
   const district = S.cat.districts[site.zone]
-  const canPlan = !block && steps <= 6 && rollable() && !g.used && S.room.hand?.includes('plan')
+  const issue = stationWarning(g, station)
+  const canPlan = !issue && steps <= 6 && rollable() && S.room.hand?.includes('plan')
   const dir = p.detour ? '反向' : '正向'
   const branch = p.pos >= 120 ? '先走回程支路 · ' : ''
   const location = p.pos >= 120 ? '回程' : posCode(p.pos)
@@ -138,9 +148,7 @@ function routeCard(g, p, info) {
     : p.stay
       ? '还需住店 ' + p.stay.left + ' 天'
       : '按当前方向'
-  const warning = block
-    ? `<p class="route-block">第 ${block.steps} 格有路障，遇到后这次移动会提前结束。</p>`
-    : ''
+  const warning = issue ? `<p class="route-block">${issue}</p>` : ''
   const prior = g.activity
     ?.slice()
     .reverse()

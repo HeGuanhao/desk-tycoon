@@ -29,7 +29,8 @@ func TestFivePeriodGiftsAndThreePeriodTraffic(t *testing.T) {
 			g.Players[id].Pos = pos
 		}
 		g.Players[3].ReturnLeft = 5
-		g.Plots[4].Meeting = true
+		owner := 0
+		g.Plots[4].Meeting, g.Plots[4].MeetingBy = true, &owner
 		g.Plots[12].Placed, g.Plots[12].Hazard = true, "pit"
 		for _, i := range []int{1, 2, 3, 4} {
 			g.Plots[i].Hazard = ""

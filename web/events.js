@@ -1,5 +1,6 @@
 import { $, S, esc, icon, button, colors, game, toast } from './ui.js'
-import { soundStory } from './sound.js'
+import { effect, soundStory } from './sound.js'
+import { itemArt } from './item-art.js'
 import { portrait } from './people.js'
 
 export function reversalTargets(g, you, can) {
@@ -51,12 +52,12 @@ export function makeEventQueue(show, hide, clock = globalThis) {
     advance()
   }
   return {
-    enqueue(batch, waitForLanding) {
+    enqueue(batch, waitForLanding, hold = batch.at(-1)) {
       if (gate) arrive()
       if (!batch.length) return
       queue.push(...batch)
       if (waitForLanding) {
-        const entry = (gate = batch.at(-1))
+        const entry = (gate = hold)
         const ready = () => {
           if (entry === gate) arrive()
         }
@@ -67,7 +68,7 @@ export function makeEventQueue(show, hide, clock = globalThis) {
       advance()
     },
     resolve(report) {
-      const item = [current, ...queue].find((q) => q?.event.serial === report.serial)
+      const item = [current, ...queue].find((q) => q?.event?.serial === report.serial)
       if (!item) return false
       item.event = report
       if (item === current) show(item, true)
@@ -78,7 +79,7 @@ export function makeEventQueue(show, hide, clock = globalThis) {
       if (current || queue.length) callbacks.push(fn)
       else fn()
     },
-    busy: () => !!(current || queue.length),
+    busy: () => !!((current && !current.compact) || queue.some((item) => !item.compact)),
     clear() {
       clock.clearTimeout(timer)
       clock.clearTimeout(fallback)
@@ -108,6 +109,30 @@ export function storyMarkup({ event, info, actor, ms }) {
   </article>`
 }
 
+// Effects have their own IDs because several cards can share a move serial
+// (placing a barrier, building remotely, then rolling on the same turn).
+export function newEffects(g, prev) {
+  if (!prev || !g || prev.phase === 'done' || prev.serial > g.serial) return []
+  const last = prev.effects?.at(-1)?.id || 0
+  return (g.effects || []).filter((entry) => entry.id > last)
+}
+export function effectMarkup({ notice, actor, title, ms }) {
+  const { card, who, round, text } = notice
+  if (card === 'mayor') {
+    return `<article class="event-story lucky mayor-story" style="--story-time:${ms}ms" data-card="mayor">
+      <div class="story-scene">${artwork({ id: 'giveaway', title: '市长颁奖' })}
+        <span class="story-tag">${icon('star', 15)} 园区公告 <i></i> 第 ${round} 期</span>
+      </div>
+      <div class="story-text"><h2>市长颁发大亨奖金</h2><p>十期经营辛苦了！本次奖励已经发到每个人的道具包。</p>
+        <div class="story-outcome">全员道具点 +${S.cat.mayorPoints}</div></div>
+      <div class="story-clock" aria-hidden="true"></div></article>`
+  }
+  return `<article class="effect-slip" data-card="${esc(card)}" style="--story-time:${ms}ms;--story-edge:${colors[who]}">
+    <div class="effect-art">${itemArt(card === 'refund' ? 'wreck' : card)}</div>
+    <div><div class="effect-person">${portrait(who, 22)}<b>${esc(actor)}</b>${card === 'refund' ? '收到' : '使用'}<strong>${esc(title)}</strong></div>
+    <p>${esc(text)}</p></div><div class="story-clock" aria-hidden="true"></div></article>`
+}
+
 function showStory(item, update) {
   if (S.report) return
   const root = $('#event-flash')
@@ -115,14 +140,17 @@ function showStory(item, update) {
     root.querySelector('.story-outcome').textContent = item.event.result
     return
   }
-  root.innerHTML = storyMarkup(item)
-  soundStory(item)
+  root.classList.toggle('compact-flash', !!item.compact)
+  root.innerHTML = item.notice ? effectMarkup(item) : storyMarkup(item)
+  if (!item.notice) soundStory(item)
+  else if (!item.compact) effect('good')
   root.hidden = false
 }
 
 export const stories = makeEventQueue(showStory, () => {
   const el = $('#event-flash')
   el.hidden = true
+  el.classList.remove('compact-flash')
   el.replaceChildren()
 })
 
@@ -133,8 +161,15 @@ export function receiveStories(g, prev, landing) {
     const settled = g.events?.find((e) => e.serial === pending.serial && !e.pending)
     if (settled && !stories.resolve(settled)) toast(settled.result)
   }
-  if (g.serial === prev.serial) return
   const batch = []
+  for (const notice of newEffects(g, prev)) {
+    const actor = g.players[notice.who]?.name
+    const mayor = notice.card === 'mayor'
+    const title = notice.card === 'refund' ? '拆楼退款' : S.cat.tools[notice.card]?.name
+    if (!mayor && (!actor || !title)) continue
+    const ms = mayor ? 3000 : Math.max(1250, (notice.text.length > 35 ? 2650 : 1950) / (S.motionSpeed || 1))
+    batch.push({ notice, actor, title, compact: !mayor, ms })
+  }
   for (const event of newReports(g, prev)) {
     const info = S.cat.events?.find((e) => e.id === event.id)
     const actor = g.players[event.who]?.name
@@ -143,7 +178,12 @@ export function receiveStories(g, prev, landing) {
     image.src = '/events/' + encodeURIComponent(info.id) + '.webp'
     batch.push({ event, info, actor, image, ms: S.cat.eventMS || 3000 })
   }
-  stories.enqueue(batch, batch.at(-1)?.event.serial === g.serial ? landing : null)
+  if (!batch.length) return
+  // At equal serials, show the landing before period-end awards.
+  const order = (i) => (i.event ? i.event.serial * 3 : i.notice.serial * 3 + (i.compact ? 1 : 2))
+  batch.sort((a, b) => order(a) - order(b))
+  const hold = g.serial !== prev.serial && batch.find((i) => (i.event || i.notice).serial === g.serial)
+  stories.enqueue(batch, hold ? landing : null, hold)
 }
 
 export function eventGallery(page) {

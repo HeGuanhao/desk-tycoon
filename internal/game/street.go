@@ -19,7 +19,7 @@ func (g *Game) streetBonus(i int) int {
 	return sum
 }
 func (g *Game) ask(i int) int {
-	s := Sites[i]
+	s := g.site(i)
 	if s.Street != "" && s.Street == g.Expensive && g.Round <= g.Until {
 		return s.Price * 13 / 10
 	}
@@ -31,13 +31,36 @@ func (g *Game) bulletin(format string, args ...any) {
 	// Attribute the bulletin to the acting seat for the player filter.
 	g.notice(g.Current, 0, "%s", g.Advisory)
 }
+
+// Only a successful demolition order returns the owner's cash outlay.
+// Damage from events still leaves the title in place and is not a sale.
+func (g *Game) demolish(pos int) {
+	b := &g.Plots[pos]
+	if b.Owner < 0 || b.Level == 0 || g.shield(pos, "拆楼令") {
+		return
+	}
+	who, paid := b.Owner, b.Invested
+	b.clearTitle()
+	g.change(who, paid, "%s拆除，购地和付费升级款全额退回，地块重新开放购买", Sites[pos].Name)
+	g.cardEffect(who, "refund", "%s已拆除，退回全部购地和升级款 %d，地块重新开放购买", Sites[pos].Name, paid)
+}
+
+func (g *Game) shield(pos int, reason string) bool {
+	who := g.Plots[pos].Owner
+	if !g.Players[who].remove("guard") {
+		return false
+	}
+	g.notice(who, 0, "%s使用防拆盾，抵消%s", Sites[pos].Name, reason)
+	g.cardEffect(who, "guard", "保护了%s，抵消%s", Sites[pos].Name, reason)
+	return true
+}
+
 func (g *Game) damage(pos int, all bool, reason string) {
 	b := &g.Plots[pos]
 	if b.Owner < 0 || b.Level == 0 {
 		return
 	}
-	if g.Players[b.Owner].remove("guard") {
-		g.notice(b.Owner, 0, "%s使用防拆盾，抵消%s", Sites[pos].Name, reason)
+	if g.shield(pos, reason) {
 		return
 	}
 	b.Level--
@@ -45,7 +68,7 @@ func (g *Game) damage(pos int, all bool, reason string) {
 		b.Level = 0
 	}
 	if b.Level == 0 {
-		b.Due, b.Meeting, b.Entry = 0, false, 0
+		b.Due, b.Entry = 0, 0
 		g.notice(b.Owner, 0, "%s，%s变为空地，产权保留，可重新建设", reason, Sites[pos].Name)
 	} else {
 		g.notice(b.Owner, 0, "%s，%s降至 %d 级", reason, Sites[pos].Name, b.Level)
@@ -93,7 +116,7 @@ func (g *Game) defend(pos int) error {
 	if g.Used {
 		return errors.New("申诉需要本期的道具次数")
 	}
-	cost := Sites[pos].Price / 2
+	cost := g.site(pos).Price / 2
 	if g.Players[g.Current].Cash < cost {
 		return errors.New("申诉资金不足")
 	}

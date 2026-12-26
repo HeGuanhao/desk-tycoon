@@ -43,7 +43,7 @@ import {
   heading,
 } from './web/camera.js'
 import { holdings, salePrice } from './web/holdings.js'
-import { assetDetails } from './web/asset-sheet.js'
+import { assetDetails, budgetHint } from './web/asset-sheet.js'
 import { lampSites, curbLights } from './web/lamps.js'
 import { roomPage, bagPage, inspectItem } from './web/room-pages.js'
 import { availableNumbers, selection, updateSelection, ticketCost } from './web/lottery.js'
@@ -66,13 +66,22 @@ import {
   aimChoices,
   aimResult,
   eligible,
+  nearbyRoad,
   stopText,
 } from './web/targeting.js'
 import { elapsed, S, roadNote } from './web/ui.js'
 import { feed } from './web/panel.js'
 import { invitationURLs, invitationBlock, roomLinks } from './web/invite.js'
 import { boot, refreshInvites, openRoom, command } from './web/client.js'
-import { makeEventQueue, newReports, reversalTargets, storyMarkup, eventGallery } from './web/events.js'
+import {
+  makeEventQueue,
+  newEffects,
+  effectMarkup,
+  newReports,
+  reversalTargets,
+  storyMarkup,
+  eventGallery,
+} from './web/events.js'
 import { mergeSeats, validSeat, backupPage } from './web/backups.js'
 import { ownerOptions } from './web/book.js'
 import { matches, stockChart } from './web/sheets.js'
@@ -753,7 +762,7 @@ test('step choices stop at a rival roadblock and follow the correct return lane'
   )
 })
 
-test('remote targeting excludes onsite cards, including all three large property entrances', () => {
+test('targeting separates paid remote upgrades, physical stops and onsite-only purchases', () => {
   const before = { room: S.room, cat: S.cat, aim: S.aim }
   try {
     const plots = Array.from({ length: 120 }, () => ({ owner: -1 }))
@@ -772,7 +781,12 @@ test('remote targeting excludes onsite cards, including all three large property
     }
     S.cat = {
       sites,
-      tools: { take: { target: 'landing' }, build: { target: 'landing' }, wreck: { target: 'demolish' } },
+      tools: {
+        take: { target: 'landing' },
+        build: { target: 'upgrade' },
+        pit: { target: 'road' },
+        wreck: { target: 'demolish' },
+      },
     }
     S.room = { game: g, you: 0, members: [{}, {}], hand: ['build', 'take', 'plan', 'wreck'] }
     S.aim = 'take'
@@ -782,6 +796,7 @@ test('remote targeting excludes onsite cards, including all three large property
     assert.equal(aimChoices('build').length, 0)
     assert.ok(!aimResult(8))
     g.phase = 'take'
+    g.cost = 4500
     g.serial = 1
     g.last = { who: 0, to: 8, serial: 1 }
     g.players[0].pos = 8
@@ -789,7 +804,10 @@ test('remote targeting excludes onsite cards, including all three large property
     assert.ok(landingCardReady('take') && !landingCardReady('build'))
     assert.equal(aimChoices().length, 0)
     g.phase = 'upgrade'
-    assert.ok(landingCardReady('build') && !landingCardReady('take'))
+    assert.ok(!landingCardReady('build') && !landingCardReady('take'))
+    sites[3] = { anchor: 3, kind: 'small', price: 1500 }
+    plots[3] = { owner: 0, level: 1, upgradeCost: 375 }
+    assert.deepEqual(aimChoices('build'), [{ pos: 3, arg: 3 }])
     g.used = true
     assert.ok(!landingCardReady('build'))
     g.used = false
@@ -809,9 +827,17 @@ test('remote targeting excludes onsite cards, including all three large property
     g.round = 20
     assert.equal(aimChoices().length, 0)
     g.used = true
-    assert.equal(aimChoices('plan').length, 0)
-    assert.equal(eligible('own', 9, plots[9], 1, sites[9]), true)
-    assert.equal(eligible('empty', 9, plots[9], 0, sites[9]), false)
+    assert.equal(aimChoices('plan').length, 6)
+    assert.equal(eligible('upgrade', 9, plots[9], 1, sites[9]), true)
+    assert.equal(eligible('upgrade', 9, plots[9], 0, sites[9]), false)
+    assert.equal(aimChoices('build').length, 1)
+    g.upgradeUsed = true
+    assert.equal(aimChoices('build').length, 0)
+    g.used = false
+    S.room.hand.push('pit')
+    S.aim = 'pit'
+    assert.equal(aimResult(8).offset, 6)
+    assert.ok(!aimResult(9) && !aimResult(10) && !aimResult(9, true))
   } finally {
     Object.assign(S, before)
   }
@@ -1043,6 +1069,68 @@ test('all stops survive a perspective round trip at every orbit, pitch and zoom'
         }
     }
   }
+})
+
+test('all eight large buildings are directly inside the three adjacent stops, including 南园广场', () => {
+  const corners = sites.filter((p) => p.big)
+  assert.equal(corners.length, 8)
+  assert.ok(corners.find((p) => p.name === '南园广场'))
+  for (const p of corners) {
+    const stops = road.filter((cell) => cell.plot === p)
+    assert.deepEqual(
+      stops.map((s) => s.id),
+      [p.id - 1, p.id, p.id + 1],
+    )
+    for (const {
+      pos: [x, z],
+    } of stops)
+      assert.ok(Math.abs(Math.max(Math.abs(x - p.x), Math.abs(z - p.y)) - 1.42) < 1e-6, p.name)
+  }
+})
+
+test('placement offsets wrap, reverse, and stop behind a one-way exit', () => {
+  const plots = Array.from({ length: 120 }, () => ({}))
+  plots[118].meeting = true
+  const all = nearbyRoad({ pos: 0 }, plots)
+  assert.deepEqual(
+    all.map((s) => s.pos),
+    [1, 119, 2, 118, 3, 117, 4, 116, 5, 115, 6, 114],
+  )
+  assert.ok(all[3].blocked && !all[4].blocked)
+  assert.deepEqual(
+    nearbyRoad({ pos: 0, detour: 1 }, plots).map((s) => s.pos),
+    [119, 1, 118, 2, 117, 3, 116, 4, 115, 5, 114, 6],
+  )
+  const lane = nearbyRoad({ pos: 122, detour: 1 }, plots, { 123: { hazard: 'pit' } })
+  assert.deepEqual(
+    lane.map((s) => s.pos),
+    [123, 121, 124, 25, 24, 23, 22],
+  )
+  assert.ok(lane[0].blocked)
+  assert.deepEqual(pathChoices({ pos: 122 }, 1, plots, 6, { 123: { meeting: true, meetingBy: 0 } }), [
+    { pos: 123, arg: 1 },
+  ])
+  assert.equal(pathChoices({ pos: 122 }, 0, plots, 6, { 123: { meeting: true, meetingBy: 0 } }).length, 6)
+})
+
+test('card notices arrive without a roll, ignore history and escape player content', () => {
+  const row = { id: 2, who: 0, card: 'pit', text: '<x>放置地雷' }
+  const state = { serial: 3, effects: [{ id: 1 }, row] }
+  assert.deepEqual(newEffects(state, null), [])
+  assert.deepEqual(newEffects(state, state), [])
+  assert.deepEqual(newEffects(state, { serial: 3, effects: [{ id: 1 }] }), [row])
+  const slip = effectMarkup({ notice: row, actor: '<甲>', title: '地雷', ms: 1700 })
+  assert.ok(slip.includes('&lt;甲&gt;') && slip.includes('&lt;x&gt;') && !slip.includes('<甲>'))
+})
+
+test('night music continues the same loop at a slower rate even during a quick reversal', () => {
+  const first = musicProgress(0.6, 1, 0.84)
+  assert.ok(Math.abs(first.rate - 0.92) < 1e-8)
+  assert.ok(Math.abs(first.elapsed - 0.576) < 1e-8)
+  const second = musicProgress(12, first.rate, 1)
+  assert.equal(second.rate, 1)
+  assert.ok(Math.abs(second.elapsed - 11.952) < 1e-8)
+  assert.ok(Math.abs(musicProgress(10, 0.84, 0.84).elapsed - 8.4) < 1e-8)
 })
 
 test('the physical land tiles do not overlap roads or another foundation', () => {
@@ -1542,7 +1630,7 @@ test('desktop updates require an available local release and a separate confirma
 import { nextStation, ticketStatus, lotteryWindow } from './web/lottery.js'
 import { sinceLastTurn, premiums, shortResult, recapWindow } from './web/activity.js'
 import { markerLabel } from './web/markers.js'
-import { readMix, actionEffect } from './web/sound.js'
+import { musicProgress, readMix, actionEffect } from './web/sound.js'
 import { effects, lines } from './web/sound-cues.js'
 import { readFileSync } from 'node:fs'
 
@@ -1565,6 +1653,23 @@ function ticketFixture() {
   return { g, cat }
 }
 
+test('asset sheet estimates only this period’s capped subsidy, counting stocks and the budget', () => {
+  const rules = { reliefInterval: 5, liquidTarget: 700000, reliefCap: 250000, stipend: 80000 }
+  const g = { phase: 'roll', round: 4, rounds: 20 }
+  const total = { cash: 400000, stocks: 120000 }
+  assert.match(budgetHint(g, total, rules), /第 5 期末.*700,000.*250,000/)
+  g.round = 5
+  assert.match(budgetHint(g, total, rules), /周转补贴 \+100,000/)
+  assert.match(budgetHint(g, { cash: 0, stocks: 0 }, rules), /周转补贴 \+250,000/)
+  assert.match(budgetHint(g, { cash: 500000, stocks: 125000 }, rules), /周转补贴 \+0，/)
+  g.round = 19
+  assert.match(budgetHint(g, total, rules), /本局后续没有/)
+  g.round = 20
+  assert.doesNotMatch(budgetHint(g, total, rules), /80,000/)
+  g.phase = 'done'
+  assert.equal(budgetHint(g, total, rules), '')
+})
+
 test('lottery directions include detours and foreign roadblocks on a three-cell parcel', () => {
   const { g, cat } = ticketFixture()
   assert.deepEqual(nextStation(g, 0, cat.sites).route, [15, 16, 17, 18])
@@ -1576,7 +1681,7 @@ test('lottery directions include detours and foreign roadblocks on a three-cell 
   g.players[0].pos = 12
   g.plots[9] = { owner: 1, meeting: true }
   const behind = nextStation(g, 0, cat.sites)
-  assert.deepEqual(behind.block, { pos: 10, steps: 2 })
+  assert.deepEqual(behind.block, { pos: 9, steps: 3 })
   assert.equal(behind.pos, 115)
   g.plots[9].owner = 0
   assert.equal(nextStation(g, 0, cat.sites).block, null)
@@ -1602,8 +1707,14 @@ test('offsite tickets keep the player’s receipt and only offer legal moves', (
   g.plots[15] = { meeting: true, owner: 1 }
   assert.doesNotMatch(lotteryWindow()[1], /step:4/)
   g.plots[15].meeting = false
-  g.used = true
+  g.plots[18] = { meeting: true, meetingBy: 1 }
+  assert.match(lotteryWindow()[1], /step:4/)
+  g.plots[18] = { hazard: 'pit' }
   assert.doesNotMatch(lotteryWindow()[1], /step:4/)
+  assert.match(lotteryWindow()[1], /站点有地雷/)
+  S.room.hand.push('proof')
+  g.used = true
+  assert.match(lotteryWindow()[1], /step:4/)
   g.phase = 'lottery'
   g.players[0].pos = 18
   html = lotteryWindow('12,33,45')[1]

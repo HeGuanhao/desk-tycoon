@@ -78,7 +78,7 @@ try {
             throw "Missing event illustration: $($event.id)"
         }
     }
-    foreach ($path in @('/', '/app.js', '/vendor/three.module.min.js', '/table-renderer.js', '/lottery-crew.webp', '/updates.js', '/updates.css', '/events.js', '/events.css', '/backups.js', '/backups.css')) {
+    foreach ($path in @('/', '/app.js', '/vendor/three.module.min.js', '/table-renderer.js', '/construction.js', '/targeting.js', '/sound.js', '/lottery-crew.webp', '/updates.js', '/updates.css', '/events.js', '/events.css', '/backups.js', '/backups.css')) {
         $bytes = $client.GetByteArrayAsync($url + $path).GetAwaiter().GetResult()
         if ($bytes.Length -lt 100) { throw "Packaged resource is missing: $path" }
     }

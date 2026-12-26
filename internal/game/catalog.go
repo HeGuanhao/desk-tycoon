@@ -31,7 +31,7 @@ type Rules struct {
 }
 
 func DefaultRules() Rules {
-	return Rules{DrawFirst: true, Hospital: true, Jail: true, Stocks: true, Lottery: true, Damage: true, StreetEvents: true}
+	return Rules{Hospital: true, Jail: true, Stocks: true, Lottery: true, Damage: true, StreetEvents: true}
 }
 
 type Site struct {
@@ -58,7 +58,17 @@ var Streets = []Street{
 	{"星云路", 79, 6, 180000}, {"向阳路", 95, 3, 160000}, {"榆树巷", 99, 4, 120000},
 	{"南园路", 110, 5, 180000}, {"春和里", 116, 3, 140000},
 }
-var corners = map[int]string{9: "梧桐广场", 29: "云杉公园", 34: "金桥东站", 47: "科创中心", 66: "湖畔驿站", 87: "晴空广场", 93: "向阳西站", 108: "南园广场"}
+
+// List anchor prices explicitly. All three road cells share the same quote.
+var corners = map[int]struct {
+	Name  string
+	Price int
+}{
+	9: {"梧桐广场", 520_000}, 29: {"云杉公园", 480_000},
+	34: {"金桥东站", 560_000}, 47: {"科创中心", 600_000},
+	66: {"湖畔驿站", 560_000}, 87: {"晴空广场", 520_000},
+	93: {"向阳西站", 480_000}, 108: {"南园广场", 520_000},
+}
 var Sites = makeBoard()
 
 func makeBoard() (a [Loop]Site) {
@@ -71,7 +81,7 @@ func makeBoard() (a [Loop]Site) {
 		}
 	}
 	add("pay", "财务中心", "正向经过领薪 16 万、2 道具点和一件道具，停留再领 6 万", 0)
-	add("shop", "道具商店", "到店用道具点购买一件，比随身商店少 2 点", 7, 31, 36, 59, 78, 105)
+	add("shop", "道具商店", "停在这里先领 3 道具点，再任选一件购买，也可以攒点离开。", 7, 31, 36, 59, 78, 105)
 	add("event", "随机事件", "随机发生一条园区事件", 5, 26, 42, 52, 64, 71, 91, 98, 106)
 	add("supply", "后勤补给", "三件道具中免费领取一件", 11, 27, 69, 72, 90)
 	add("lottery", "彩票站", "到站可选 1–3 注，每 15 期末开奖，未中保留号码与购票款", 18, 53, 68, 85, 115)
@@ -89,8 +99,8 @@ func makeBoard() (a [Loop]Site) {
 				Price: price, Base: price / 4, Note: "小地占一格，同街区每多持有一宗小地，租金增加 20%"}
 		}
 	}
-	for center, name := range corners {
-		price := 280_000 + ((center/5)%5)*20_000
+	for center, corner := range corners {
+		name, price := corner.Name, corner.Price
 		for i := center - 1; i <= center+1; i++ {
 			if a[i].Kind != "road" {
 				panic("corner overlaps another site")
@@ -113,6 +123,11 @@ func (s Site) Limit() int {
 }
 func (g *Game) site(pos int) Site {
 	s := Sites[pos]
+	if s.Kind == "large" && g.LandVersion == 0 {
+		// A saved room keeps its original quotes and book values.
+		s.Price = 280_000 + (s.Anchor/5%5)*20_000
+		s.Base = s.Price / 4
+	}
 	if (!g.Rules.Hospital && s.Kind == "hospital") || (!g.Rules.Jail && s.Kind == "jail") {
 		s.Kind, s.Name, s.Note = "road", fmt.Sprintf("园区支路 %03d", pos+1), "普通路面，停留无需付费"
 	}
@@ -139,17 +154,17 @@ type Tool struct {
 }
 
 var Tools = map[string]Tool{
-	"plan":    {"指定步数卡", "指定移动 1 至 6 格，立即出发。途中仍会被路障拦下。", "steps"},
+	"plan":    {"指定步数卡", "代替掷骰，选 1–6 格立即出发。用过其他道具也能指定步数，遇到对手的路障会提前停下。", "steps"},
 	"bike":    {"自行车", "掷两颗骰子，走 2–12 格。随后两期内不能使用载具。", ""},
 	"car":     {"汽车", "掷三颗骰子，走 3–18 格。随后三期内不能使用载具。", ""},
-	"meet":    {"路障", "在自己的无特殊标记地块放路障。下一名路过的对手必须在此停下并结算。", "own"},
-	"build":   {"免费升级卡", "停在自己的地上时，免费升一级或重建。仅本次落点可用，占用本期主动道具次数。", "landing"},
+	"meet":    {"路障", "在前方或后方 1–6 格放置，不限产权。你可以通过，下一名经过的对手必须停下并结算。", "road"},
+	"build":   {"指定升级卡", "自己回合任选一宗自有地产，按正常费用升一级或重建，不用停在该地。每回合一次，不占掷骰或其他用卡次数。", "upgrade"},
 	"take":    {"强制收购卡", "停在对手未被标记拆除的一级建筑时，可按基础地价的 150% 收购，代替本次缴费或入住。占用本期主动道具次数。", "landing"},
 	"pass":    {"免租卡", "自动抵扣一次住宅租金或一天房费，不能抵扣加油费。", "passive"},
 	"reverse": {"反向卡", "切换自己或一名对手的行进方向，持续到下次反向。用卡后仍可掷骰，回程支路始终单向。", "player"},
 	"proof":   {"免处罚卡", "坐牢或住院时自动使用，免去本次停留。", "passive"},
-	"pit":     {"地雷", "在没有路况和路障的对手小地放置地雷。下一位停留者会住院，你也不例外。", "empty"},
-	"wreck":   {"拆楼卡", "指定对手一栋建筑，下一期结束时拆为空地。对手可事先解围，产权保留。", "demolish"},
+	"pit":     {"地雷", "在前方或后方 1–6 格放置，不限产权。经过安全，下一位停在该格的人住院 3 天，包括你自己。", "road"},
+	"wreck":   {"拆楼卡", "标记对手建筑，下一期末拆除，地块重新开放购买。原业主全额收回购地和付费升级款。申诉或防拆盾可阻止拆除。", "demolish"},
 	"lower":   {"降级卡", "立即让对手的一栋建筑降低一级，降至空地后停收租金。", "occupied"},
 	"guard":   {"防拆盾", "自动抵挡一次拆除、降层或街区改造，每张保护一宗地。", "passive"},
 }
@@ -200,10 +215,11 @@ var Hazards = map[string]string{"cash": "红包", "bag": "道具包", "pit": "�
 func Catalog() any {
 	return map[string]any{
 		"events": EventBook, "eventMS": EventMS,
-		"pointPrices": PointPrices, "storeDiscount": StoreDiscount, "rideRest": RideRest, "startPoints": StartPoints, "cards": allCards, "sites": Sites, "streets": Streets, "districts": Districts, "tools": Tools, "history": History, "stocks": Stocks,
+		"pointPrices": PointPrices, "shopBonus": ShopBonus, "mayorInterval": MayorInterval, "mayorPoints": MayorPoints, "rideRest": RideRest, "startPoints": StartPoints, "cards": allCards, "sites": Sites, "streets": Streets, "districts": Districts, "tools": Tools, "history": History, "stocks": Stocks,
 		"buildings": Buildings, "rentRates": rentRates, "hazards": Hazards, "ticketPrice": TicketPrice, "numbers": Numbers, "rules": DefaultRules(),
 		"ticketLimit": TicketLimit, "jackpotBase": JackpotBase, "drawInterval": DrawInterval, "shareLimit": ShareLimit, "priceLimit": PriceLimit, "shockLimit": ShockLimit,
 		"hotelRates": hotelRates, "fuelRates": fuelRates, "parkRate": ParkRate, "waitLimit": WaitLimit, "neighbors": parkNeighbors,
 		"startCash": StartCash, "handLimit": HandLimit, "lot": Lot,
+		"stipend": Stipend, "reliefInterval": ReliefInterval, "liquidTarget": LiquidTarget, "reliefCap": ReliefCap,
 	}
 }

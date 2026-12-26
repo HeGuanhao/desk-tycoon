@@ -30,7 +30,7 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 	if g == nil || len(g.Players) < 2 || len(g.Players) > 4 || len(g.Players) != len(c.Hands) ||
 		g.Current < 0 || g.Current >= len(g.Players) || g.First < 0 || g.First >= len(g.Players) ||
 		(!g.Rules.DrawFirst && g.First != 0) || g.Round < 1 || g.Round > g.Rounds ||
-		g.MarketVersion < 0 || g.MarketVersion > 1 || g.Hot < 0 || g.Hot >= len(Districts) || g.Cost < 0 || g.Players[g.Current].Out {
+		g.LandVersion < 0 || g.LandVersion > 1 || g.MarketVersion < 0 || g.MarketVersion > 1 || g.Hot < 0 || g.Hot >= len(Districts) || g.Cost < 0 || g.Players[g.Current].Out {
 		return nil, invalid
 	}
 	validPlayer := func(i int) bool { return i >= 0 && i < len(g.Players) }
@@ -92,8 +92,30 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 		p.Hand = c.Hands[i]
 		g.Ranking = append(g.Ranking, i)
 	}
+	for pos, b := range g.ReturnRoad {
+		if pos <= Hospital || pos >= Jail+5 || pos == Jail || b == nil ||
+			b.Owner != -1 || b.Meeting == (b.Hazard != "") ||
+			b.Meeting && (b.MeetingBy == nil || !validPlayer(*b.MeetingBy) || b.Placed) ||
+			!b.Meeting && (b.MeetingBy != nil || b.Hazard != "pit" || !b.Placed) {
+			return nil, invalid
+		}
+	}
 	for i, b := range g.Plots {
-		s := Sites[i]
+		s := g.site(i)
+		// Legacy large titles mirrored a single landlord's block on all
+		// three cells. Keep the first encountered edge in either direction
+		// from becoming a second independent block after migration.
+		if b.Meeting && b.MeetingBy == nil {
+			g.Plots[i].Meeting = i == s.Anchor && b.Owner >= 0
+			if g.Plots[i].Meeting {
+				owner := b.Owner
+				g.Plots[i].MeetingBy = &owner
+			}
+		}
+		if b.MeetingBy != nil && (!validPlayer(*b.MeetingBy) || !b.Meeting || b.Hazard != "") ||
+			b.Invested < 0 || b.Invested > 100_000_000 || (b.Owner < 0 && b.Invested != 0) {
+			return nil, invalid
+		}
 		if b.Owner < -1 || b.Owner >= len(g.Players) || b.Level < 0 || b.Level > s.Limit() ||
 			b.Entry < 0 || b.Entry > 2*s.Price || (b.Entry > 0 && (b.Level == 0 || b.Entry < s.Price/2)) ||
 			(b.Owner >= 0 && (!s.Land() || g.Players[b.Owner].Out)) || (b.Level > 0 && b.Owner < 0) {
@@ -104,9 +126,13 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 		if i == s.Anchor && b.Owner >= 0 && b.Level > 0 && b.Entry == 0 {
 			entry := s.Price
 			if g.FinanceVersion == 1 && b.Value == s.Price*(b.Level+1)/2 {
-				entry = b.Value - (b.Level-1)*improvementCost(i)
+				entry = b.Value - (b.Level-1)*g.improvementCost(i)
 			}
 			g.Plots[i].Entry = entry
+		}
+		if i == s.Anchor && b.Owner >= 0 && b.Invested == 0 {
+			// Older saves did not distinguish paid work from gifted floors.
+			g.Plots[i].Invested = g.value(i)
 		}
 	}
 	if m := g.Last; m != nil {
@@ -170,6 +196,13 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 	g.MarketVersion = 1
 	if g.Phase == "shop" {
 		g.Cost = 0
+		if !g.ShopAwarded {
+			offered := g.Offered
+			g.arriveShop()
+			if len(offered) > 0 {
+				g.Offered = offered
+			}
+		}
 	}
 	g.rng = rand.New(rand.NewSource(seed))
 	g.restoreActivity()

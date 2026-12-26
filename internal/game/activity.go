@@ -63,7 +63,7 @@ type actionTrace struct {
 
 func (g *Game) traceAction(a Action) *actionTrace {
 	t := &actionTrace{phase: g.Phase, op: a.Type, start: len(g.Log), arg: a.Arg}
-	if a.Type == "card" || a.Type == "shop" {
+	if a.Type == "card" {
 		t.card = a.Card
 	}
 	if (g.Phase == "supply" || g.Phase == "shop") && a.Type == "accept" && a.Arg >= 0 && a.Arg < len(g.Offered) {
@@ -110,7 +110,10 @@ func (g *Game) settleAction() {
 	r.collect(g.Log[start:])
 	t.start = len(g.Log)
 	if m.To >= Loop {
-		r.Text = fmt.Sprintf("回程支路，距主路 %d 格", g.Players[r.Who].ReturnLeft)
+		r.Text = m.Outcome
+		if r.Text == "" {
+			r.Text = fmt.Sprintf("回程支路，距主路 %d 格", g.Players[r.Who].ReturnLeft)
+		}
 		g.appendResult(r)
 		return
 	}
@@ -158,11 +161,7 @@ func (g *Game) settleAction() {
 			r.Text = fmt.Sprintf("从%s收购%s · %d", g.Players[r.Other].Name, s.Name, r.Paid)
 		case "upgrade":
 			r.Text = fmt.Sprintf("%s%s %d → %d 级", s.Name, label, r.Before, b.Level)
-			if r.Paid == 0 {
-				r.Text += " · 免费升级"
-			} else {
-				r.Text += fmt.Sprintf(" · %d", r.Paid)
-			}
+			r.Text += fmt.Sprintf(" · %d", r.Paid)
 		}
 	case t.phase == "lottery":
 		r.Kind, r.Paid = "lottery", -r.Cash[r.Who]
@@ -192,7 +191,12 @@ func (g *Game) settleAction() {
 	// entire trip in the cash flow and notes, also on a restored turn.
 	if m.LogStart > 0 && m.LogStart < start {
 		r.Cash = [4]int{}
-		r.collect(g.Log[m.LogStart:])
+		records := g.Log[m.LogStart:]
+		if i := m.UpgradeLog; i >= m.LogStart && i < start {
+			// A remote upgrade already has its own receipt.
+			records = append(slices.Clone(g.Log[m.LogStart:i]), g.Log[i+1:]...)
+		}
+		r.collect(records)
 	}
 	if t.phase != "roll" && t.phase != "target" {
 		m.Outcome = strings.TrimPrefix(strings.TrimSpace(m.Outcome+" · "+r.Text), "· ")
@@ -262,6 +266,9 @@ func (g *Game) finishAction() {
 		if t.card == "reverse" {
 			r.Other = t.arg
 			r.Pos = g.Players[t.arg].Pos
+		} else if t.card == "pit" || t.card == "meet" {
+			r.Pos = t.arg
+			r.Text = r.Notes[len(r.Notes)-1].Text
 		} else if canonical(t.arg) {
 			r.Pos = t.arg
 			r.Other = g.Plots[t.arg].Owner

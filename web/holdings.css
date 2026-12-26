@@ -276,7 +276,7 @@
     gap: 3px;
   }
   .asset-counts span:last-child {
-    display: none;
+    color: var(--green);
   }
 }
 

@@ -17,6 +17,29 @@ export function assetDetails(g, id, sites) {
   return { player, total, titles, stocks, changes }
 }
 
+// Only forecast the current close. Gifts, sales and other players' moves
+// can change the amount before the room actually settles the period.
+export function budgetHint(g, total, rules) {
+  if (!rules.reliefInterval || g.phase === 'done') return ''
+  if (g.round >= g.rounds) return '最后一期不再发下期预算和周转补贴'
+  const next = Math.ceil(g.round / rules.reliefInterval) * rules.reliefInterval
+  const budget = '期末预算 +' + num(rules.stipend)
+  if (next >= g.rounds) return budget + ' · 本局后续没有周转补贴'
+  const now = total.cash + total.stocks + rules.stipend
+  const amount = Math.min(rules.reliefCap, Math.max(0, rules.liquidTarget - now))
+  if (next === g.round)
+    return budget + ' · 按当前现金和股票试算，本期周转补贴 +' + num(amount) + '，以期末结算为准'
+  return (
+    budget +
+    ' · 第 ' +
+    next +
+    ' 期末若现金和股票合计低于 ' +
+    num(rules.liquidTarget) +
+    '，最多补 ' +
+    num(rules.reliefCap)
+  )
+}
+
 export function renderAssets({ shell, c, index, headings }) {
   const real = !!S.room?.game
   const g = game(),
@@ -52,6 +75,8 @@ export function renderAssets({ shell, c, index, headings }) {
     return c(col + n, x, sign ? signed(x) : num(x), 'figure ' + style)
   }
   const link = (action, label) => button(action, label + icon('right', 13), 'asset-link')
+  const budget = real && !player.out && budgetHint(g, total, S.cat)
+  if (budget) line('资金周转', budget, link('tab:logs', '经营流水'))
   line(
     '房产明细',
     `小地 ${total.small} · 大地 ${total.large} · 空地 ${total.vacant}　大地三格计一宗`,

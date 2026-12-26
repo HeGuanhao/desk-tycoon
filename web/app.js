@@ -33,7 +33,7 @@ import { roomLinks, selectLink } from './invite.js'
 import { dialog, dismiss } from './dialogs.js'
 import { rideTip } from './commerce.js'
 import { playbackSpeeds, playbackRate } from './camera.js'
-import { selection, updateSelection, inspectTickets, ticketStatus } from './lottery.js'
+import { selection, updateSelection, inspectTickets, ticketStatus, nextStation } from './lottery.js'
 import { aimChoices, aimResult } from './targeting.js'
 import { drawSheet, selectCell } from './sheets.js'
 import {
@@ -364,7 +364,7 @@ function render(what, old) {
     prev && g && old.comments?.length !== r.comments?.length && g.log.length === prev.log.length
   if (!commentOnly) draw()
   renderSide()
-  if (r && S.dialog && /^(share|hand|inspectItem|person)(:|$)/.test(S.dialog)) dialog(S.dialog)
+  if (r && S.dialog && /^(share|hand|inspectItem|person|property)(:|$)/.test(S.dialog)) dialog(S.dialog)
   if (S.dialog === 'recap' && g && (newTurn || g.activity?.at(-1)?.id !== prev?.activity?.at(-1)?.id))
     dialog('recap')
   if (moved && g.last.who === r.you && S.tab === 'ledger') showLast()
@@ -797,6 +797,13 @@ async function action(a, node) {
       locate(pos)
       break
     }
+    case 'shopMap': {
+      const station = nextStation(game(), S.room.you, S.cat.sites, 'shop')
+      if (!station) return toast('当前没有可前往的商店')
+      await action('locatePos:' + station.pos)
+      markRoute(station.route, 'shop')
+      break
+    }
     case 'stationMap': {
       const station = ticketStatus(game(), S.room.you, S.cat).station
       if (!station) return toast('当前没有可前往的彩票站')
@@ -829,9 +836,6 @@ async function action(a, node) {
     case 'trade':
       S.focusedStock = i
       dialog(a)
-      break
-    case 'shop':
-      if (await send('shop', { card: v })) toast('已购入' + S.cat.tools[v].name + '，可在背包中查看')
       break
     case 'stock':
       S.focusedStock = i
@@ -879,10 +883,10 @@ async function action(a, node) {
       toggleSide(true)
       break
     case 'discard':
-      await send('discard', { card: v })
+      if (await send('discard', { card: v }) && mine() && game().phase === 'shop') dialog('store')
       break
     case 'use':
-      await send('card', { card: v, arg: +x })
+      if (await send('card', { card: v, arg: +x }) && v === 'build' && mine() && game().phase === 'shop') dialog('store')
       break
     default:
       dialog(a)

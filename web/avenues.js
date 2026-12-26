@@ -23,7 +23,7 @@ import {
 import { outline } from './table-view.js'
 import { lot } from './architecture.js'
 import { facilities } from './facilities.js'
-import { road, turns, large, streets, sites, marks, symbolName } from './plan-data.js'
+import { road, roadCells, turns, large, streets, sites, marks, symbolName } from './plan-data.js'
 import { team } from './people.js'
 
 const badgeColors = {
@@ -372,7 +372,9 @@ function drawTown(rules) {
     })
     .join('')
   out += `<g class="curb-lights" pointer-events="none">${studs}</g>`
-  return out + large.map(parcelLabel).join('') + '<g class="road-items">' + road.map(symbol).join('') + '</g>'
+  return (
+    out + large.map(parcelLabel).join('') + '<g class="road-items">' + roadCells.map(symbol).join('') + '</g>'
+  )
 }
 function parcelLabel(p) {
   const ink = team[p.owner]?.ink || '#657970'
@@ -381,7 +383,7 @@ function parcelLabel(p) {
 function symbol(p) {
   const type = marks[p.id]
   if (!type) return ''
-  return `<g class="road-icon" data-road="${p.id}"><title>${symbolName[type]} · 第 ${p.id + 1} 格</title>${streetIcon(type, ...xy(...p.pos), 0.93)}</g>`
+  return `<g class="road-icon" data-road="${p.id}"><title>${symbolName[type]} · ${p.id >= 120 ? '支路第 ' + (p.id % 5) : '第 ' + (p.id + 1)} 格</title>${streetIcon(type, ...xy(...p.pos), 0.93)}</g>`
 }
 
 // Keep the terrain, scenery and unaffected parcels in the DOM. All changed
@@ -393,8 +395,9 @@ export function patchGraphics(root, { lots, tiles, icons }) {
       parts.push(['.plan-lot[data-plot="' + p.id + '"]', lot(p)])
       if (p.big) parts.push(['.parcel-label[data-plot="' + p.id + '"]', parcelLabel(p)])
     }
-    for (const id of tiles) parts.push(['.road-tile[data-road="' + id + '"]', roadTile(road[id])])
-    return { parts, markers: icons ? road.map(symbol).join('') : null }
+    for (const id of tiles)
+      if (id < road.length) parts.push(['.road-tile[data-road="' + id + '"]', roadTile(road[id])])
+    return { parts, markers: icons ? roadCells.map(symbol).join('') : null }
   })
   const bank = root.querySelector('defs')
   const extra = [...defs]

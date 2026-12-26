@@ -509,6 +509,25 @@ h3.turn-title {
   box-shadow: 0 0 0 3px #d4ece1;
   border: 1px solid #0e7958;
 }
+.roll-options {
+  display: flex;
+  align-items: stretch;
+  gap: 9px;
+}
+.roll-options .roll-now {
+  flex: 1;
+  min-width: 0;
+  padding: 0 10px;
+  gap: 6px;
+}
+.roll-options .plan-now {
+  height: auto;
+  color: var(--green);
+  border-color: #80b8a6;
+  background: #f3faf7;
+  font-weight: 600;
+}
+.roll-options .roll-now:not(:only-child) kbd { display: none }
 .roll-now kbd {
   margin-left: auto;
 }
@@ -522,6 +541,12 @@ h3.turn-title {
   color: var(--green);
   height: 36px;
   background: #f2f9f6;
+}
+.cash-warning {
+  margin: 7px 0;
+  color: #98500b;
+  font-size: 12px;
+  line-height: 1.6;
 }
 .operation > .caption {
   margin-top: 6px;

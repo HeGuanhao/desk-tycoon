@@ -112,10 +112,20 @@ func (g *Game) billNight(id, owner int, s HotelStay) bool {
 	label := fmt.Sprintf("%s宾馆房费 · 第 %d/%d 天", Sites[s.Anchor].Name, s.Days-s.Left+1, s.Days)
 	if g.Players[id].remove("pass") {
 		g.notice(id, 0, "使用免租卡，免去%s", label)
+		g.cardEffect(id, "pass", "免去%s，节省 %d", label, s.Rate)
 		return true
 	}
 	g.pay(id, owner, s.Rate, label)
 	return false
+}
+
+func (g *Game) hotelOpenFor(id int) bool {
+	s := g.Players[id].Stay
+	if s == nil {
+		return false
+	}
+	b := g.Plots[s.Anchor]
+	return b.Level > 0 && b.Owner >= 0 && b.Owner != id && b.Building == "hotel" && g.Players[b.Owner].Wait == 0
 }
 
 // No human input or timeout is required for a day with no available move.
@@ -141,8 +151,7 @@ func (g *Game) restDay() bool {
 		return false
 	}
 	s := p.Stay
-	b := g.Plots[s.Anchor]
-	if b.Level <= 0 || b.Owner < 0 || b.Owner == id || b.Building != "hotel" || g.Players[b.Owner].Wait > 0 {
+	if !g.hotelOpenFor(id) {
 		p.Stay = nil
 		g.notice(id, 0, "宾馆停止收费，提前退房")
 		return false
@@ -152,7 +161,7 @@ func (g *Game) restDay() bool {
 		p.Stay = nil
 		g.notice(id, 0, "%s住满 %d 天，下次行动离店", Sites[s.Anchor].Name, s.Days)
 	} else {
-		g.billNight(id, b.Owner, *s)
+		g.billNight(id, g.Plots[s.Anchor].Owner, *s)
 	}
 	return true
 }

@@ -161,8 +161,13 @@ export function roadNote(hazard, g) {
 }
 export const instructions = (i) => {
   const site = S.cat.sites[i],
-    b = game().plots[i]
-  return b.hazard ? roadNote(b.hazard, game()) : b.meeting ? '下一名路过的对手必须在此停下' : site.note
+    b = game().plots[i] ?? game().returnRoad?.[i]
+  if (b?.hazard) return roadNote(b.hazard, game())
+  if (b?.meeting) {
+    const owner = game().players[b.meetingBy ?? b.owner]
+    return '路障 · ' + (owner ? owner.name + ' 可通过，' : '') + '下一位对手必须停下'
+  }
+  return site?.note || '单向回程'
 }
 export function badge(p, i) {
   return `<span class="initial" style="--ink:${colors[i]}" title="${esc(p.name)}">${nameMark(p.name)}</span>`
@@ -198,7 +203,7 @@ export const settingsLabels = [
   ['lottery', '彩票', '到站购买，每 15 期开奖，关闭时改为补给点'],
   ['damage', '建筑攻防', '允许拆楼、降层、申诉与加固'],
   ['streetEvents', '街区事件', '临时涨价，开启攻防时也会集体降级'],
-  ['drawFirst', '每期抽先手', '从第 2 期起随机抽一人先走，仍按座次各行动一次'],
+  ['drawFirst', '每期抽先手', '第 2 期起随机换先手，优先选择其他可行动玩家，之后依座次轮流'],
 ]
 export function setRules(r) {
   S.rules = { ...r }
@@ -229,7 +234,9 @@ export function setRules(r) {
         }
       : !r.lottery && s.kind === 'lottery'
         ? { ...s, name: '后勤补给', kind: 'supply', note: '三件道具中免费领取一件' }
-        : s,
+        : s.kind === 'large' && S.room?.game?.landVersion === 0
+          ? { ...s, price: S.room.game.plots[s.anchor].asking }
+          : s,
   )
   if (!r.stocks && S.tab === 'stocks') S.tab = 'ledger'
 }

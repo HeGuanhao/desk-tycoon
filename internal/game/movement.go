@@ -55,20 +55,15 @@ func (g *Game) move(steps int, dice []int) {
 		if old >= Loop {
 			p.ReturnLeft--
 		}
-		if p.Pos >= Loop {
-			continue
-		}
-		anchor := Sites[p.Pos].Anchor
 		if p.Pos == 0 && dir > 0 {
 			p.Points += 2
 			g.change(g.Current, Salary, "经过财务中心，发放薪资及 2 道具点")
 			g.gift(g.randomCard())
 		}
-		b := &g.Plots[anchor]
-		if b.Meeting && b.Owner != g.Current {
-			b.Meeting = false
+		if g.roadAt(p.Pos).blocks(g.Current) {
+			g.clearBlock(p.Pos)
 			m.Blocked = true
-			g.notice(g.Current, 0, "遇到路障，提前停在%s", Sites[anchor].Name)
+			g.notice(g.Current, 0, "遇到路障，提前停在%s", g.roadName(p.Pos))
 			break
 		}
 	}
@@ -81,10 +76,9 @@ func (g *Game) move(steps int, dice []int) {
 	}
 	if p.Pos >= Loop {
 		g.notice(g.Current, 0, "%s · 沿回程支路移动 %d 格，距主路 %d 格", roll, len(m.Path), p.ReturnLeft)
-		g.endTurn()
-		return
+	} else {
+		g.notice(g.Current, 0, "%s · %s %d 格，到达%s", roll, verb, len(m.Path), g.site(p.Pos).Name)
 	}
-	g.notice(g.Current, 0, "%s · %s %d 格，到达%s", roll, verb, len(m.Path), g.site(p.Pos).Name)
 	g.land(dir)
 }
 
@@ -95,7 +89,7 @@ func (g *Game) land(direction int) {
 	// Snapshot only this landing. Closing a period can generate unrelated
 	// payroll, market and draw entries before a browser ever sees the move.
 	if m := g.Last; m != nil && m.Who == g.Current && m.To == pos {
-		if g.site(pos).Kind == "event" {
+		if pos < Loop && g.site(pos).Kind == "event" && len(g.Events) > 0 && g.Events[len(g.Events)-1].Serial == m.Serial {
 			m.Outcome = g.Advisory
 		} else {
 			var notes []string
@@ -123,11 +117,12 @@ func (g *Game) land(direction int) {
 // A purchase or choice keeps the player's turn open.
 func (g *Game) resolveLanding(direction int) (pending bool) {
 	p := &g.Players[g.Current]
-	s := g.site(p.Pos)
-	b := &g.Plots[s.Anchor]
-	if b.Hazard != "" {
+	if b := g.roadAt(p.Pos); b != nil && b.Hazard != "" {
 		k := b.Hazard
 		b.Hazard, b.Placed = "", false
+		if p.Pos >= Loop {
+			delete(g.ReturnRoad, p.Pos)
+		}
 		switch k {
 		case "detour":
 			g.detour()
@@ -147,6 +142,11 @@ func (g *Game) resolveLanding(direction int) (pending bool) {
 			}
 		}
 	}
+	if p.Pos >= Loop {
+		return false
+	}
+	s := g.site(p.Pos)
+	b := &g.Plots[s.Anchor]
 	switch s.Kind {
 	case "pay":
 		if direction > 0 {
@@ -170,28 +170,29 @@ func (g *Game) resolveLanding(direction int) (pending bool) {
 		}
 		g.Phase = "lottery"
 		return true
-	case "supply", "shop":
+	case "shop":
+		g.arriveShop()
+		return true
+	case "supply":
 		if len(p.Hand) >= HandLimit {
 			p.Points += 2
 			g.notice(g.Current, 0, "背包已满，改领 2 道具点")
 		} else {
 			g.Phase, g.Cost = s.Kind, 0
 			options := g.cards()
-			if s.Kind == "supply" {
-				g.rng.Shuffle(len(options), func(i, j int) { options[i], options[j] = options[j], options[i] })
-				options = options[:3]
-			}
-			g.Offered = options
+			g.rng.Shuffle(len(options), func(i, j int) { options[i], options[j] = options[j], options[i] })
+			g.Offered = options[:3]
 			return true
 		}
 	case "small", "large":
-		if phase, cost := g.propertyOffer(); phase != "" {
+		if phase, cost := g.propertyOffer(); phase != "" && p.Cash >= cost {
 			g.Phase, g.Cost = phase, cost
 			return true
 		}
 		switch b.Owner {
 		case -1:
-			g.notice(g.Current, 0, "预算不足，未能购入%s", s.Name)
+			price := g.ask(s.Anchor)
+			g.notice(g.Current, 0, "预算不足，未能购入%s，价格 %d，现金还差 %d", s.Name, price, price-p.Cash)
 		case g.Current:
 			g.change(g.Current, 30000, "巡视自有项目，收到补贴")
 		default:
@@ -210,6 +211,7 @@ func (g *Game) detainAt(who int, status, reason string) bool {
 	}
 	p := &g.Players[who]
 	if p.remove("proof") {
+		g.cardEffect(who, "proof", "%s，免于本次停留", reason)
 		g.notice(who, 0, "%s，使用免处罚卡，免于停留", reason)
 		return false
 	}
@@ -334,11 +336,15 @@ func (g *Game) flipDirection(who int) string {
 }
 func (g *Game) useTool(card string, arg int) error {
 	p := &g.Players[g.Current]
-	if g.Used {
-		return fmt.Errorf("本期已使用主动道具")
+	// A planned move replaces the roll. It never grants another move.
+	if g.Used && card != "plan" {
+		return fmt.Errorf("本期已使用主动道具，还可以步行或指定步数")
 	}
 	if !p.has(card) {
 		return fmt.Errorf("你没有这件道具")
+	}
+	if card == "pit" || card == "meet" {
+		return g.placeObstacle(card, arg)
 	}
 	if arg < 0 || arg >= Loop {
 		return fmt.Errorf("目标无效")
@@ -346,7 +352,7 @@ func (g *Game) useTool(card string, arg int) error {
 	if Tools[card].Target != "steps" && Tools[card].Target != "player" && !canonical(arg) {
 		return fmt.Errorf("请选择产权的主地块")
 	}
-	b, s := &g.Plots[arg], Sites[arg]
+	b := &g.Plots[arg]
 	switch card {
 	case "plan":
 		if arg < 1 || arg > 6 {
@@ -360,16 +366,8 @@ func (g *Game) useTool(card string, arg int) error {
 		if arg >= len(g.Players) || g.Players[arg].Out {
 			return fmt.Errorf("请选择仍在经营的玩家")
 		}
-	case "meet":
-		if b.Owner != g.Current || b.Meeting || b.Hazard != "" || b.Level == 0 {
-			return fmt.Errorf("需要没有路障和路况的自有建筑")
-		}
-	case "build", "take":
+	case "take":
 		return fmt.Errorf("这张卡只能在本次停留的地块使用")
-	case "pit":
-		if !g.Rules.Hospital || s.Kind != "small" || b.Owner < 0 || b.Owner == g.Current || b.Meeting || b.Hazard != "" {
-			return fmt.Errorf("请选择没有路障和路况的对手小地")
-		}
 	case "lower", "wreck":
 		if !g.Rules.Damage || b.Owner < 0 || b.Owner == g.Current || b.Level < 1 || (card == "wreck" && b.Due > 0) {
 			return fmt.Errorf("请选择对手的一处有效建筑")
@@ -388,28 +386,33 @@ func (g *Game) useTool(card string, arg int) error {
 	g.notice(g.Current, 0, "使用%s", Tools[card].Name)
 	switch card {
 	case "plan":
+		g.cardEffect(g.Current, card, "指定前进 %d 格，遇到对手的路障会提前停下", arg)
 		g.move(arg, nil)
 	case "car":
+		g.cardEffect(g.Current, card, "开车出发，掷 3 颗骰子，随后 3 期不能使用载具")
 		g.dice(3, 1)
 	case "bike":
+		g.cardEffect(g.Current, card, "骑车出发，掷 2 颗骰子，随后 2 期不能使用载具")
 		g.dice(2, 1)
 	case "reverse":
 		target := g.Players[arg].Name
 		if arg == g.Current {
 			target = "自己"
 		}
-		g.bulletin("%s 使用反向卡，%s%s行进，保持至下次反向", p.Name, target, g.flipDirection(arg))
-	case "meet":
-		b.Meeting = true
-		g.notice(g.Current, 0, "在%s放置路障", s.Name)
-	case "pit":
-		b.Hazard, b.Placed = "pit", true
-		g.notice(g.Current, 0, "%s埋下地雷", s.Name)
+		direction := g.flipDirection(arg)
+		g.cardEffect(g.Current, card, "%s%s行进，保持至下次反向", target, direction)
+		g.bulletin("%s 使用反向卡，%s%s行进，保持至下次反向", p.Name, target, direction)
 	case "lower":
+		if g.Players[b.Owner].has("guard") {
+			g.cardEffect(g.Current, card, "对%s的%s使用降级卡，触发防拆盾", g.Players[b.Owner].Name, Sites[arg].Name)
+		} else {
+			g.cardEffect(g.Current, card, "%s的%s从 %d 级降至 %d 级", g.Players[b.Owner].Name, Sites[arg].Name, b.Level, b.Level-1)
+		}
 		g.damage(arg, false, "降级卡")
 	case "wreck":
 		b.Due = g.Round + 1
-		g.bulletin("%s的%s将在第 %d 期末拆除，可在持有人回合申诉", g.Players[b.Owner].Name, s.Name, b.Due)
+		g.bulletin("%s的%s将在第 %d 期末拆除，可申诉或用防拆盾抵消。拆除后全额退还购地和升级款", g.Players[b.Owner].Name, Sites[arg].Name, b.Due)
+		g.cardEffect(g.Current, card, "%s", g.Advisory)
 	}
 	return nil
 }

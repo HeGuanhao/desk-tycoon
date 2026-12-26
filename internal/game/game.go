@@ -45,14 +45,17 @@ type Plot struct {
 	Building  string `json:"building"`
 	Rent      int    `json:"rent"`
 	// Entry is the level-one value, including any acquisition premium.
-	Entry   int    `json:"entry,omitempty"`
-	Value   int    `json:"value"`
-	Asking  int    `json:"asking"`
-	Due     int    `json:"due"`
-	Bonus   int    `json:"bonus"`
-	Meeting bool   `json:"meeting"`
-	Hazard  string `json:"hazard"`
-	Placed  bool   `json:"placed"`
+	Entry       int    `json:"entry,omitempty"`
+	Invested    int    `json:"invested,omitempty"` // Actual purchase + paid building costs, even after damage.
+	UpgradeCost int    `json:"upgradeCost,omitempty"`
+	Value       int    `json:"value"`
+	Asking      int    `json:"asking"`
+	Due         int    `json:"due"`
+	Bonus       int    `json:"bonus"`
+	Meeting     bool   `json:"meeting"`
+	MeetingBy   *int   `json:"meetingBy,omitempty"`
+	Hazard      string `json:"hazard"`
+	Placed      bool   `json:"placed"`
 }
 
 type Record struct {
@@ -70,18 +73,19 @@ type MovePace struct {
 }
 
 type Move struct {
-	LogStart int       `json:"logStart,omitempty"`
-	Card     string    `json:"card,omitempty"`
-	Pace     *MovePace `json:"pace,omitempty"`
-	Outcome  string    `json:"outcome,omitempty"`
-	Blocked  bool      `json:"blocked,omitempty"`
-	Who      int       `json:"who"`
-	From     int       `json:"from"`
-	To       int       `json:"to"`
-	Steps    int       `json:"steps"`
-	Serial   int       `json:"serial"`
-	Path     []int     `json:"path"`
-	Dice     []int     `json:"dice"`
+	LogStart   int       `json:"logStart,omitempty"`
+	UpgradeLog int       `json:"upgradeLog,omitempty"`
+	Card       string    `json:"card,omitempty"`
+	Pace       *MovePace `json:"pace,omitempty"`
+	Outcome    string    `json:"outcome,omitempty"`
+	Blocked    bool      `json:"blocked,omitempty"`
+	Who        int       `json:"who"`
+	From       int       `json:"from"`
+	To         int       `json:"to"`
+	Steps      int       `json:"steps"`
+	Serial     int       `json:"serial"`
+	Path       []int     `json:"path"`
+	Dice       []int     `json:"dice"`
 }
 
 // DrawResult records only settled wins. It never exposes a future draw.
@@ -102,7 +106,10 @@ type Game struct {
 	DrawResult     *DrawResult      `json:"drawResult,omitempty"`
 	First          int              `json:"first"`
 	MarketVersion  int              `json:"marketVersion"`
-	Shopped        bool             `json:"shopped"`
+	LandVersion    int              `json:"landVersion"`
+	UpgradeUsed    bool             `json:"upgradeUsed,omitempty"`
+	ShopAwarded    bool             `json:"shopAwarded,omitempty"`
+	Effects        []CardEffect     `json:"effects,omitempty"`
 	LastEvent      string           `json:"lastEvent"`
 	Events         []EventReport    `json:"events,omitempty"`
 	Rules          Rules            `json:"rules"`
@@ -118,6 +125,7 @@ type Game struct {
 	Hot            int              `json:"hot"`
 	Players        []Player         `json:"players"`
 	Plots          [len(Sites)]Plot `json:"plots"`
+	ReturnRoad     map[int]*Plot    `json:"returnRoad,omitempty"`
 	History        [4][]int         `json:"history"`
 	ShockRound     [4]int           `json:"shockRound"`
 	Prices         [4]int           `json:"prices"`
@@ -138,7 +146,7 @@ func New(names []string, rounds int, seed int64) *Game {
 	return NewWithRules(names, rounds, seed, DefaultRules())
 }
 func NewWithRules(names []string, rounds int, seed int64, rules Rules) *Game {
-	g := &Game{MarketVersion: 1, Rules: rules, Rounds: rounds, Round: 1, FinanceVersion: 1, Pot: JackpotBase, Guarantee: JackpotBase, rng: rand.New(rand.NewSource(seed))}
+	g := &Game{LandVersion: 1, MarketVersion: 1, Rules: rules, Rounds: rounds, Round: 1, FinanceVersion: 1, Pot: JackpotBase, Guarantee: JackpotBase, rng: rand.New(rand.NewSource(seed))}
 	g.Hot = g.rng.Intn(4)
 	for i, h := range History {
 		g.History[i] = append([]int(nil), h...)
@@ -164,7 +172,7 @@ func (g *Game) notice(who, delta int, format string, args ...any) {
 
 func (g *Game) begin() {
 	g.Phase = "roll"
-	g.Shopped = false
+	g.UpgradeUsed, g.ShopAwarded = false, false
 	g.Used, g.Traded = false, false
 	g.Offered = nil
 	g.Cost = 0
@@ -180,6 +188,22 @@ func (g *Game) Apply(who int, a Action) error {
 	g.tracking = g.traceAction(a)
 	defer func() { g.tracking = nil }()
 	var err error
+	if a.Type == "card" && a.Card == "build" {
+		if err := g.upgradeWithCard(a.Arg); err != nil {
+			return err
+		}
+		g.revalue()
+		return nil
+	}
+	if a.Type == "discard" && (g.Phase == "roll" || g.Phase == "shop") {
+		if !g.Players[who].remove(a.Card) {
+			return errors.New("背包里没有这件道具")
+		}
+		g.notice(who, 0, "丢弃了%s", Tools[a.Card].Name)
+		g.finishAction()
+		g.revalue()
+		return nil
+	}
 	switch g.Phase {
 	case "roll":
 		switch a.Type {
@@ -188,16 +212,11 @@ func (g *Game) Apply(who int, a Action) error {
 		case "card":
 			err = g.useTool(a.Card, a.Arg)
 		case "shop":
-			err = g.purchase(a.Card, false)
+			return errors.New("只有停在道具商店才能购买")
 		case "trade":
 			err = g.trade(a.Arg, a.Qty)
 		case "defend":
 			err = g.defend(a.Arg)
-		case "discard":
-			if !g.Players[who].remove(a.Card) {
-				return errors.New("背包里没有这件道具")
-			}
-			g.notice(who, 0, "丢弃了%s", Tools[a.Card].Name)
 		case "sell":
 			err = g.sell(a.Arg)
 		case "build":
@@ -256,7 +275,7 @@ func (g *Game) decide(a Action) error {
 		}
 		card := g.Offered[a.Arg]
 		if g.Phase == "shop" {
-			if err := g.purchase(card, true); err != nil {
+			if err := g.purchase(card); err != nil {
 				return err
 			}
 		} else {
@@ -286,6 +305,7 @@ func (g *Game) activeCount() int {
 
 func (g *Game) endTurn() {
 	g.settleAction()
+	previous := g.Current
 	g.Choice = ""
 	g.Offered = nil
 	g.Cost = 0
@@ -303,16 +323,8 @@ func (g *Game) endTurn() {
 			}
 			g.Round++
 			if g.Rules.DrawFirst {
-				// The period boundary is a seat, even if its owner went out
-				// mid-period. Only active seats take part in the next draw.
-				seats := make([]int, 0, len(g.Players))
-				for i, p := range g.Players {
-					if !p.Out {
-						seats = append(seats, i)
-					}
-				}
-				g.First = seats[g.rng.Intn(len(seats))]
-				g.notice(-1, 0, "抽取本期先手 · %s 先行动", g.Players[g.First].Name)
+				g.First = g.drawFirst(previous)
+				g.notice(-1, 0, "本期从 %s 的座位开始轮转", g.Players[g.First].Name)
 			}
 			g.Current = g.First
 			if g.Round > g.Until {
@@ -337,9 +349,33 @@ func (g *Game) endTurn() {
 			}
 			continue
 		}
+		if g.Current == previous {
+			g.notice(-1, 0, "其他玩家均未能行动，轮到 %s 继续", g.Players[g.Current].Name)
+		}
 		break
 	}
 	g.begin()
+}
+
+// Keep the last mover out of the draw whenever a different seat can act.
+// Day counters and bills are still settled only by restDay, in seat order.
+func (g *Game) drawFirst(previous int) int {
+	var ready, resting []int
+	for i, p := range g.Players {
+		if i == previous || p.Out {
+			continue
+		}
+		if p.Wait > 0 || g.hotelOpenFor(i) {
+			resting = append(resting, i)
+		} else {
+			ready = append(ready, i)
+		}
+	}
+	if len(ready) == 0 {
+		ready = resting
+	}
+	// endTurn only starts a new period with at least two active seats.
+	return ready[g.rng.Intn(len(ready))]
 }
 
 func (g *Game) finish() {
@@ -363,6 +399,7 @@ func (g *Game) revalue() {
 		}
 		b := &g.Plots[i]
 		b.Asking = g.ask(i)
+		b.UpgradeCost = g.improvementCost(i)
 		b.Bonus = g.streetBonus(i)
 		b.ParkBonus = g.parkBonus(i)
 		b.Rent = g.rent(i)
@@ -375,10 +412,14 @@ func (g *Game) revalue() {
 		p.Realty += b.Value
 		p.Worth += b.Value
 	}
-	// Three road slots share a single title. Aliases are read-only views.
+	// Share title data but never copy obstacles between road squares.
 	for i, s := range Sites {
 		if s.Anchor != i {
-			g.Plots[i] = g.Plots[s.Anchor]
+			slot := g.Plots[i]
+			view := g.Plots[s.Anchor]
+			view.Meeting, view.MeetingBy = slot.Meeting, slot.MeetingBy
+			view.Hazard, view.Placed = slot.Hazard, slot.Placed
+			g.Plots[i] = view
 		}
 	}
 	sort.Slice(g.Ranking, func(i, j int) bool {

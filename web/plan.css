@@ -353,6 +353,11 @@
     transform-origin: center bottom;
     animation: construct 0.38s cubic-bezier(0.21, 0.82, 0.3, 1.25);
   }
+  .plan-lot.built .structure {
+    animation-delay: calc(var(--build-time) * 0.34);
+    animation-duration: calc(var(--build-time) * 0.48);
+    animation-fill-mode: backwards;
+  }
   .preview-building {
     animation-duration: 0.18s;
   }

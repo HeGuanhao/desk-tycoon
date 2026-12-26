@@ -1,6 +1,7 @@
 import { boardDice } from './board-throw.js'
 import { releaseTime } from './throw-path.js'
 import { S, $, esc, game, rollable, colors, icon } from './ui.js'
+import { constructionTime } from './construction.js'
 import { road, sites, marks } from './plan-data.js'
 import { makeStudio, T, PI, TAU, group, part, Batch, disposeGeo, clamp } from './solid.js'
 import { nightLighting } from './night.js'
@@ -209,11 +210,20 @@ export function createTable(map, handlers) {
     }
     if (mapNight && (delta?.lots.length || delta?.tiles.size)) sight.clear()
     for (const p of delta?.lots ?? sites) {
+      lifted.delete(p.id)
       buildLot(p)
       paint = true
     }
-    if (moving())
-      for (const c of changes || []) lifted.set(c.id, { time: performance.now(), effect: c.effect })
+    if (moving()) {
+      for (const c of changes || []) {
+        const built = c.effect === 'built'
+        lifted.set(c.id, {
+          time: performance.now(),
+          effect: c.effect,
+          duration: built ? constructionTime() : 438 / S.motionSpeed,
+        })
+      }
+    }
     if (paint) {
       lights.refresh()
       refreshTargets()
@@ -376,17 +386,20 @@ export function createTable(map, handlers) {
         const [x, z] = positionOf(pos)
         const p = road[pos]?.plot
         const selected = active === item
-        const c = selected ? '#ffb11f' : '#0b9863'
+        const c = selected ? '#ffb11f' : item.offset < 0 ? '#3667ae' : '#0b9863'
         rimMark(b, x, z, 0.865, c, 0.164)
-        if (p) rimMark(b, p.x, p.y, p.big ? 1.731 : 0.997, c, 0.131)
-        choices.push({ pos, label: '✓', active: selected, c })
+        if (p && !item.offset) rimMark(b, p.x, p.y, p.big ? 1.731 : 0.997, c, 0.131)
+        const label = item.offset ? (item.offset > 0 ? '前' : '后') + Math.abs(item.offset) : '✓'
+        choices.push({ pos, label, active: selected, c })
       }
     } else {
       for (const item of path) {
         const { pos, arg } = item
         const [x, z] = positionOf(pos)
         const selected = active?.pos === pos
-        const c = ['audit', 'pit'].includes(g.plots[pos]?.hazard) ? '#a45538' : colors[g.current]
+        const c = ['audit', 'pit'].includes((g.plots[pos] ?? g.returnRoad?.[pos])?.hazard)
+          ? '#a45538'
+          : colors[g.current]
         rimMark(b, x, z, 0.879, selected ? '#fcb637' : c, 0.16)
         choices.push({ pos, label: String(arg), active: selected, c })
       }
@@ -678,10 +691,12 @@ export function createTable(map, handlers) {
     }
     for (const [id, anim] of lifted) {
       const m = blocks.get(id)
-      const k = moving() ? clamp((now - anim.time) / 438, 0, 1) : 1
+      const k = moving() ? clamp((now - anim.time) / anim.duration, 0, 1) : 1
       const progress = Math.sin(k * PI)
-      if (anim.effect === 'built') m.scale.y = 0.48 + 0.52 * ease(k) + 0.214 * progress
-      else if (anim.effect === 'damaged') m.rotation.z = 0.069 * Math.sin(5 * k * PI) * progress
+      if (anim.effect === 'built') {
+        const rise = clamp((k - 0.36) / 0.47, 0, 1)
+        m.scale.y = 0.39 + 0.61 * ease(rise) + 0.1 * Math.sin(rise * PI)
+      } else if (anim.effect === 'damaged') m.rotation.z = 0.069 * Math.sin(5 * k * PI) * progress
       else m.position.y = progress * 0.143
       if (k < 1) again = true
       else {

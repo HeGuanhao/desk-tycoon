@@ -81,7 +81,7 @@ export function briefing(g, id, peek = false) {
    <div class="asset-head">${portrait(id, 23)}<b title="${esc(p.name)}">${esc(p.name)}</b><small>${tag}</small><span>总资产 <strong>${netFee(totals.worth)}</strong></span></div>
    ${status ? '<div class="holding-rest">' + status + '</div>' : ''}
     ${moneyItems(totals)}
-   <div class="asset-counts"><span>小房子 <b>${totals.small}</b></span><span>大房子 <b>${totals.large}</b></span>${totals.vacant ? `<span>空地 <b>${totals.vacant}</b></span>` : ''}<span>道具 <b>${totals.items}</b> 件</span><span>${totals.points} 点</span></div>
+   <div class="asset-counts"><span>小房子 <b>${totals.small}</b></span><span>大房子 <b>${totals.large}</b></span>${totals.vacant ? `<span>空地 <b>${totals.vacant}</b></span>` : ''}<span>道具 <b>${totals.items}</b> 件</span><span>道具点 <b>${totals.points}</b></span></div>
    ${S.rules.lottery ? `<div class="asset-tickets"><small>彩票${totals.tickets.length ? ' · ' + totals.tickets.length + ' 注' : ''}</small><div title="${labels}">${numbers(totals.tickets)}</div></div>` : ''}
  </div>`
 }

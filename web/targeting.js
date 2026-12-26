@@ -20,16 +20,13 @@ export function currentProperty(anchor) {
 export function landingCardReady(id) {
   const anchor = S.cat.sites[me()?.pos]?.anchor
   if (anchor == null || !currentProperty(anchor) || game().used || !S.room.hand?.includes(id)) return false
-  return (id === 'build' && game().phase === 'upgrade') || (id === 'take' && game().phase === 'take')
+  return id === 'take' && game().phase === 'take' && me().cash >= game().cost
 }
 
 export function eligible(type, i, b, who, s) {
   if (!s || i !== s.anchor || b.owner < 0) return false
-  if (b.owner === who) {
-    if (type === 'own') return b.level && !b.meeting && !b.hazard
-    return false
-  }
-  if (type === 'empty') return s.kind === 'small' && !b.meeting && !b.hazard
+  if (type === 'upgrade') return b.owner === who && b.level < (s.kind === 'large' ? 3 : 5)
+  if (b.owner === who) return false
   if (type === 'occupied') return b.level > 0
   if (type === 'demolish') return b.level > 0 && !b.due
   return false
@@ -37,21 +34,57 @@ export function eligible(type, i, b, who, s) {
 
 // Enumerate actual steps, including mandatory detours and the first
 // opponent roadblock. Each of a large parcel's three stops is distinct.
-export function pathChoices(player, who, plots, limit = 6) {
+export function pathChoices(player, who, plots, limit = 6, returnRoad = {}) {
   const route = []
   let pos = player.pos
   for (let step = 1; step <= limit; step++) {
     pos = nextStop(pos, player.detour ? -1 : 1)
-    const b = plots[pos]
+    const b = plots[pos] ?? returnRoad[pos]
     route.push({ pos, arg: step })
-    if (b?.meeting && b.owner !== who) break
+    if (b?.meeting && (b.meetingBy ?? b.owner) !== who) break
   }
   return route
 }
+// Choose physical road cells, not property anchors. The two return
+// lanes start at the first road after the building and end on the loop.
+export function nearbyRoad(player, plots, returnRoad = {}) {
+  const result = []
+  const dir = player.detour ? -1 : 1
+  let front = player.pos,
+    back = player.pos
+  function add(pos, offset) {
+    const b = plots[pos] ?? returnRoad[pos]
+    const blocked = b?.meeting ? '已有路障' : b?.hazard === 'pit' ? '已有地雷' : b?.hazard ? '已有路况' : ''
+    result.push({ pos, arg: pos, offset, blocked })
+  }
+  for (let step = 1; step <= 6; step++) {
+    front = nextStop(front, dir)
+    add(front, step)
+    if (back < 120) back = nextStop(back, -dir)
+    else if (back % 5 > 1) back--
+    else continue
+    add(back, -step)
+  }
+  return result
+}
+export const directionLabel = (offset) => (offset > 0 ? '前方 ' : '后方 ') + Math.abs(offset) + ' 格'
+export function toolReady(id) {
+  if (!mine() || !S.room.hand?.includes(id)) return false
+  const g = game()
+  if (id === 'build') return !g.upgradeUsed
+  if (id === 'take') return landingCardReady(id)
+  return rollable() && (id === 'plan' || !g.used)
+}
+
 export function stopText(pos) {
   const b = game().plots[pos],
     site = S.cat.sites[pos]
-  if (!site) return '回程还需 ' + (5 - (pos % 5)) + ' 步'
+  if (!site) {
+    const lane = game().returnRoad?.[pos]
+    return (
+      '回程还需 ' + (5 - (pos % 5)) + ' 步' + (lane?.meeting || lane?.hazard ? ' · ' + instructions(pos) : '')
+    )
+  }
   let info = kindName[site.kind]
   if (site.price) {
     if (b.owner < 0) info = '可购买 ' + netFee(b.asking)
@@ -65,20 +98,23 @@ export function landChoices(id) {
   const type = S.cat.tools[id]?.target,
     p = me()
   if (!type || type === 'landing' || !p) return []
+  if (type === 'road') return nearbyRoad(p, game().plots, game().returnRoad).filter((x) => !x.blocked)
   return game().plots.flatMap((b, pos) => {
     const s = S.cat.sites[pos]
     if (!eligible(type, pos, b, S.room.you, s)) return []
+    if (id === 'build' && currentProperty(pos)) return []
     return [{ pos, arg: pos }]
   })
 }
 export function aimChoices(id = S.aim) {
-  if (!id || !rollable() || game().used || !S.room.hand?.includes(id)) return []
-  if (id === 'plan') return pathChoices(me(), S.room.you, game().plots)
+  if (!id || !toolReady(id)) return []
+  if (id === 'plan') return pathChoices(me(), S.room.you, game().plots, 6, game().returnRoad)
   if (id === 'wreck' && game().round >= game().rounds) return []
-  return landChoices(id)
+  return landChoices(id).filter(({ pos }) => id !== 'build' || game().plots[pos].upgradeCost <= me().cash)
 }
 export function aimResult(pos, isLot = false) {
   const list = aimChoices()
+  if (S.aim === 'pit' || S.aim === 'meet') return isLot ? null : list.find((c) => c.pos === pos)
   const anchor = S.cat.sites[pos]?.anchor
   return (
     list.find((c) => c.pos === pos) ||
@@ -88,5 +124,6 @@ export function aimResult(pos, isLot = false) {
   )
 }
 export function aimLabel(target) {
+  if (target.offset) return directionLabel(target.offset) + ' · ' + posName(target.pos)
   return (S.aim === 'plan' ? target.arg + ' 格 · ' : '') + posName(target.pos)
 }

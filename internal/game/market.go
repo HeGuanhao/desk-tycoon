@@ -6,29 +6,32 @@ import (
 )
 
 const (
-	StartPoints   = 6
-	StoreDiscount = 2
+	StartPoints = 6
+	ShopBonus   = 3
 )
 
 // Values are the full periods to skip after using either vehicle.
 var RideRest = map[string]int{"bike": 2, "car": 3}
+
+// A shop visit pays three points before the player chooses an item.
+// These are the final prices, shared by clients, bots and settlement.
 var PointPrices = map[string]int{
-	"reverse": 3, "bike": 4, "proof": 4, "meet": 5, "pass": 5, "guard": 5,
-	"plan": 6, "pit": 6, "car": 7, "lower": 7, "build": 8, "take": 9, "wreck": 12,
+	"reverse": 2, "bike": 2, "proof": 3, "meet": 3, "guard": 3, "build": 3,
+	"pass": 4, "car": 4, "plan": 4, "pit": 5, "lower": 6, "take": 6, "wreck": 9,
 }
 
-func itemPrice(card string, onSite bool) int {
-	price := PointPrices[card]
-	if onSite {
-		price -= StoreDiscount
-	}
-	return price
-}
-
-func (g *Game) purchase(card string, onSite bool) error {
+func (g *Game) arriveShop() {
 	p := &g.Players[g.Current]
-	if !onSite && g.Shopped {
-		return errors.New("本期已在随身商店购买过道具")
+	p.Points += ShopBonus
+	g.ShopAwarded = true
+	g.notice(g.Current, 0, "到达道具商店，获得 %d 道具点，现有 %d 点", ShopBonus, p.Points)
+	g.Phase, g.Cost, g.Offered = "shop", 0, g.cards()
+}
+
+func (g *Game) purchase(card string) error {
+	p := &g.Players[g.Current]
+	if g.Phase != "shop" || p.Pos < 0 || p.Pos >= Loop || g.site(p.Pos).Kind != "shop" {
+		return errors.New("只有停在道具商店才能购买")
 	}
 	if len(p.Hand) >= HandLimit {
 		return errors.New("背包已满，请先使用或丢弃道具")
@@ -40,7 +43,7 @@ func (g *Game) purchase(card string, onSite bool) error {
 			break
 		}
 	}
-	price := itemPrice(card, onSite)
+	price := PointPrices[card]
 	if !available || price <= 0 {
 		return errors.New("本局未出售该道具")
 	}
@@ -49,9 +52,6 @@ func (g *Game) purchase(card string, onSite bool) error {
 	}
 	p.Points -= price
 	p.Hand = append(p.Hand, card)
-	if !onSite {
-		g.Shopped = true
-	}
 	g.notice(g.Current, 0, "用 %d 道具点购买%s，剩余 %d 点", price, Tools[card].Name, p.Points)
 	return nil
 }

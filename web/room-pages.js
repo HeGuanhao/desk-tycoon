@@ -98,7 +98,15 @@ export function roomPage() {
 
 function timing(id) {
   const target = S.cat.tools[id].target
-  return target === 'passive' ? '自动生效' : target === 'landing' ? '停下时用' : '掷骰前用'
+  return target === 'passive'
+    ? '自动生效'
+    : target === 'landing'
+      ? '停下时用'
+      : target === 'upgrade'
+        ? '自己回合'
+        : id === 'plan'
+          ? '代替掷骰'
+          : '掷骰前用'
 }
 
 function readiness(id, p) {
@@ -107,7 +115,12 @@ function readiness(id, p) {
   if (p.out || g.phase === 'done') return '已结束'
   if (t.target === 'passive') return timing(id)
   if (S.cat.rideRest[id] && rideTip(p, g.round)) return '第 ' + p.rideReady + ' 期可用'
-  if (mine() && g.used) return '本期已用卡'
+  if (id === 'build') {
+    if (!mine()) return '等待自己回合'
+    if (g.upgradeUsed) return '本回合已升级'
+    return aimChoices(id).length ? '可使用' : '查看可升级地产'
+  }
+  if (id !== 'plan' && mine() && g.used) return '本期已用卡'
   if (t.target === 'landing') return landingCardReady(id) ? '可使用' : timing(id)
   if (!rollable()) return '等待掷骰阶段'
   if (id === 'wreck' && g.round === g.rounds) return '已到末期'
@@ -150,12 +163,16 @@ export function bagPage(i) {
   const tiles = (list) => `<div class="bag-grid">${list.map((id) => bagTile(i, id, p)).join('')}</div>`
   const note = own
     ? g.used && mine()
-      ? '本期已用过主动道具，自动道具仍可触发。'
-      : '每期可用一件主动道具，点卡片查看用法。'
+      ? '已用主动道具，仍可指定步数或使用指定升级卡。'
+      : '掷骰前可用一件主动道具。指定步数代替掷骰，指定升级独立计次。'
     : '仅供查看，不能使用或丢弃其他人的道具。'
   const more =
     own && !p.out && g.phase !== 'done'
-      ? button('store', '逛商店 · ' + p.points + ' 点', 'primary')
+      ? button(
+          'store',
+          (g.phase === 'shop' && mine() ? '返回商店' : '道具价目表') + ' · 道具点 ' + p.points,
+          'outline',
+        )
       : button('person:' + i, '查看资产', 'outline')
   return [
     name + '的道具包',

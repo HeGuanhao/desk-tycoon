@@ -495,3 +495,59 @@
     font-size: 11px;
   }
 }
+.road-picker {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.road-picker h4 {
+  margin: 12px 0 5px;
+  color: var(--green);
+}
+.road-picker button {
+  width: 100%;
+  height: auto;
+  padding: 6px 7px;
+  gap: 7px;
+  text-align: left;
+  margin: 0 0 5px;
+  justify-content: flex-start;
+}
+.road-picker b {
+  display: grid;
+  place-items: center;
+  flex: 0 0 24px;
+  height: 24px;
+  background: #dff2ec;
+  color: #107456;
+  border-radius: 7px;
+}
+.road-picker section + section b {
+  background: #e5effb;
+  color: #3362a1;
+}
+.road-picker span {
+  white-space: normal;
+  font-size: 12px;
+  line-height: 1.35;
+}
+.road-picker small {
+  display: block;
+  font-size: 11px;
+  color: #667786;
+}
+.road-picker :disabled {
+  opacity: 0.56;
+}
+.road-picker :disabled small {
+  color: #915332;
+}
+@media (max-width: 380px) {
+  .road-picker {
+    gap: 6px;
+  }
+  .road-picker button {
+    padding: 5px;
+    gap: 5px;
+  }
+}

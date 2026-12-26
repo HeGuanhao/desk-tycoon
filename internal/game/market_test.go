@@ -39,13 +39,9 @@ func TestStoreCurrencyAndRestore(t *testing.T) {
 	p := &g.Players[0]
 	p.Hand = nil
 	p.Cash = 0
-	check(t, g, Action{Type: "shop", Card: "bike"})
-	if p.Cash != 0 || p.Points != 2 || g.Used || !g.Shopped {
+	rejectProperty(t, g, Action{Type: "shop", Card: "bike"})
+	if p.Points != 6 || g.Used {
 		t.Fatal(p)
-	}
-	p.Points = 20
-	if g.Apply(0, Action{Type: "shop", Card: "car"}) == nil {
-		t.Fatal("second order")
 	}
 	p.Pos = 7
 	g.land(1)
@@ -58,15 +54,14 @@ func TestStoreCurrencyAndRestore(t *testing.T) {
 		t.Fatal("invalid checkpoint")
 	}
 	restored, err := cp.Restore(1)
-	if err != nil || !restored.Shopped {
+	if err != nil || !restored.ShopAwarded || restored.Players[0].Points != 9 {
 		t.Fatal(err)
 	}
-	check(t, restored, Action{Type: "accept", Arg: 2})
-	if restored.Players[0].Cash != 0 || restored.Players[0].Points != 15 {
-		t.Fatal("discount")
+	check(t, restored, Action{Type: "accept", Arg: len(restored.Offered) - 1})
+	if restored.Players[0].Cash != 0 || restored.Players[0].Points != 0 || !restored.Players[0].has("wreck") {
+		t.Fatal("incorrect store debit")
 	}
 	g.Rules.Damage = false
-	g.Shopped = false
 	if g.Apply(0, Action{Type: "accept", Arg: len(g.Offered) - 1}) == nil {
 		t.Fatal("rule bypass")
 	}
@@ -74,7 +69,7 @@ func TestStoreCurrencyAndRestore(t *testing.T) {
 func TestNoFreeOrOverBudgetItems(t *testing.T) {
 	g := NewWithRules([]string{"甲", "乙"}, 20, 1, Rules{})
 	for _, k := range allCards {
-		if PointPrices[k] <= StoreDiscount {
+		if PointPrices[k] <= 0 {
 			t.Fatal(k)
 		}
 	}
@@ -191,7 +186,7 @@ func TestFirstSeatAndSave(t *testing.T) {
 					g.endTurn()
 				}
 			}
-			if g.Phase != "done" || draw && len(seen) < 2 {
+			if g.Phase != "done" || draw && seats > 2 && len(seen) < 2 {
 				t.Fatal(draw, seats, seen)
 			}
 		}
@@ -228,11 +223,11 @@ func TestLegacyMarketMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if restored.Players[0].Points != StartPoints || restored.Players[0].Basis[1] != 20*g.Prices[1] || restored.Cost != 0 || restored.First != 0 {
+	if restored.Players[0].Points != StartPoints+ShopBonus || restored.Players[0].Basis[1] != 20*g.Prices[1] || restored.Cost != 0 || restored.First != 0 {
 		t.Fatal("incorrect migration")
 	}
 	check(t, restored, Action{Type: "accept"})
-	if restored.Players[0].Points != StartPoints-itemPrice("car", true) || restored.Players[0].Cash != StartCash {
+	if restored.Players[0].Points != StartPoints+ShopBonus-PointPrices["car"] || restored.Players[0].Cash != StartCash {
 		t.Fatal("stale cash price")
 	}
 }
@@ -277,7 +272,7 @@ func TestShieldBlocksOnlyOneAttack(t *testing.T) {
 	}
 	g.Round = 2
 	g.closePeriod()
-	if g.Plots[1].Due != 0 || g.Plots[1].Level != 0 || g.Plots[1].Owner != 1 {
+	if g.Plots[1].Due != 0 || g.Plots[1].Level != 0 || g.Plots[1].Owner != -1 {
 		t.Fatal("demolition failed")
 	}
 }

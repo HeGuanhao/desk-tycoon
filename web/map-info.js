@@ -6,12 +6,19 @@ import { xy } from './town.js'
 // Property quotes always come from the authoritative board. A hovered
 // footprint is only a sketch, and never issues a command to the room.
 export function mapHint(pos, parcel, g, cat, who = 0) {
+  const barrier = g?.plots?.[pos] ?? g?.returnRoad?.[pos]
+  const placement = barrier?.meeting
+    ? (g.players[barrier.meetingBy ?? barrier.owner]?.name || '放置人') + ' 可通过 · 其他人经过即停'
+    : barrier?.hazard
+      ? roadNote(barrier.hazard, g)
+      : ''
   if (pos >= 120) {
     const hospital = pos < 125,
       step = pos % 5
     return {
       name: (hospital ? '中心医院' : '园区监狱') + (step ? ' · 回程支路' : ''),
-      detail: step ? '单向通行，剩余 ' + (5 - step) + ' 步并入主路' : '停留 3 天，期间暂停收租',
+      detail:
+        placement || (step ? '单向通行，剩余 ' + (5 - step) + ' 步并入主路' : '停留 3 天，期间暂停收租'),
       foot: step ? '出口 · 第 ' + (hospital ? '026' : '105') + ' 格' : '自动休息 · 离开后走 5 步回主路',
     }
   }
@@ -20,7 +27,7 @@ export function mapHint(pos, parcel, g, cat, who = 0) {
   if (!parcel && (plot.meeting || plot.hazard)) {
     return {
       name: tile.name,
-      detail: plot.meeting ? '路障 · 截停下一位经过的对手' : roadNote(plot.hazard, g),
+      detail: plot.meeting ? '路障 · ' + placement : placement,
       foot: '第 ' + (pos + 1) + ' 格',
     }
   }

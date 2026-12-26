@@ -54,6 +54,10 @@ export function outline(hospital = true, jail = true) {
         ]
       : []),
     [0.377, 17.623],
+    [0.377, 15.623],
+    [-0.623, 15.623],
+    [-0.623, 10.377],
+    [0.377, 10.377],
   ]
 }
 export function boardView(turn = homeTurn, tilt = homePitch) {

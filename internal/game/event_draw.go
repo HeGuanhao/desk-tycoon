@@ -40,6 +40,15 @@ func (g *Game) eventTargets() eventTargets {
 		}
 	}
 	var highest int
+	for i := 0; i < Jail+5; i++ {
+		b := g.roadAt(i)
+		if b.blocks(g.Current) {
+			t.blocks = append(t.blocks, i)
+		}
+		if b != nil && b.Hazard == "pit" {
+			t.mines = append(t.mines, i)
+		}
+	}
 	for i, b := range g.Plots {
 		if !canonical(i) || b.Owner < 0 || g.Players[b.Owner].Out {
 			continue
@@ -48,9 +57,6 @@ func (g *Game) eventTargets() eventTargets {
 		if b.Owner == g.Current {
 			if s.Kind == "small" {
 				t.ownedSmall++
-			}
-			if b.Hazard == "pit" {
-				t.mines = append(t.mines, i)
 			}
 			if b.Due > 0 {
 				t.due = append(t.due, i)
@@ -68,8 +74,6 @@ func (g *Game) eventTargets() eventTargets {
 					}
 				}
 			}
-		} else if b.Meeting {
-			t.blocks = append(t.blocks, i)
 		}
 		if b.Level == 0 {
 			continue

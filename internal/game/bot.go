@@ -49,7 +49,7 @@ func (g *Game) BotAction() Action {
 		}
 		best := -1
 		for j, c := range g.Offered {
-			if g.Phase == "shop" && p.Points < itemPrice(c, true) {
+			if g.Phase == "shop" && p.Points < PointPrices[c] {
 				continue
 			}
 			score := map[string]int{"build": 9, "pass": 8, "plan": 7, "meet": 6, "take": 4, "bike": 5, "car": 6, "reverse": 2, "proof": 3, "pit": 3, "lower": 6, "wreck": 7, "guard": 5}[c]
@@ -73,14 +73,17 @@ func (g *Game) BotAction() Action {
 		}
 		return Action{Type: "card", Card: "take", Arg: Sites[p.Pos].Anchor}
 	case "upgrade":
-		if !g.Used && p.has("build") {
-			return Action{Type: "card", Card: "build", Arg: Sites[p.Pos].Anchor}
+		if p.Cash < g.Cost {
+			return skip
 		}
 		if p.Cash-g.Cost < 30000 && left > 1 {
 			return skip
 		}
 		return accept
 	case "buy":
+		if p.Cash < g.Cost {
+			return skip
+		}
 		if p.Cash-g.Cost < reserve && left > 1 && p.Count >= 3 {
 			return skip
 		}
@@ -99,18 +102,16 @@ func (g *Game) BotAction() Action {
 	default:
 		return skip
 	}
-	if !g.Shopped && len(p.Hand) < 3 && p.Points >= 6 && left > 0 {
-		// Buy only when it fits the same budget and cooldown as a human.
-		for _, k := range []string{"plan", "pass", "car", "bike", "build"} {
-			if p.has(k) || p.Points < itemPrice(k, false) || k == "build" && p.Count < 3 || RideRest[k] > 0 && p.RideReady > g.Round {
-				continue
+	if !g.UpgradeUsed && p.has("build") {
+		for j, b := range g.Plots {
+			if canonical(j) && b.Owner == id && b.Due == 0 && b.Level < Sites[j].Limit() && p.Cash >= g.improvementCost(j)+reserve {
+				return Action{Type: "card", Card: "build", Arg: j}
 			}
-			return Action{Type: "shop", Card: k}
 		}
 	}
 	if !g.Used {
 		for j, b := range g.Plots {
-			if canonical(j) && b.Owner == id && b.Due > 0 && b.Level >= 2 && p.Cash > Sites[j].Price/2+45000 && !p.has("guard") {
+			if canonical(j) && b.Owner == id && b.Due > 0 && b.Level >= 2 && p.Cash > g.site(j).Price/2+45000 && !p.has("guard") {
 				return Action{Type: "defend", Arg: j}
 			}
 		}
@@ -122,15 +123,14 @@ func (g *Game) BotAction() Action {
 					direction = -1
 				}
 				pos := (p.Pos + direction*d + len(Sites)) % len(Sites)
-				b, s := g.Plots[pos], Sites[pos]
+				b, s := g.Plots[pos], g.site(pos)
 				score := 0
 				if pos <= p.Pos && direction > 0 {
 					score += Salary
 				}
 				switch {
 				case b.Owner == id:
-					if b.Level < s.Limit() && p.Cash >= s.Price/4+reserve {
-						// A return visit is the only chance to add a floor.
+					if b.Level < s.Limit() && p.Cash >= g.improvementCost(pos)+reserve {
 						score += s.Base + 42000
 					}
 				case b.Owner >= 0:
@@ -145,6 +145,8 @@ func (g *Game) BotAction() Action {
 					}
 				case s.Kind == "pay" && direction > 0:
 					score += 60000
+				case s.Kind == "shop":
+					score += 34000
 				case s.Kind == "supply":
 					score += 38000
 				case (s.Kind == "jail" && g.Rules.Jail) || (s.Kind == "hospital" && g.Rules.Hospital):
@@ -161,7 +163,7 @@ func (g *Game) BotAction() Action {
 				if score > best {
 					best, steps = score, d
 				}
-				if b.Meeting && b.Owner != id {
+				if b.blocks(id) {
 					break
 				}
 			}
@@ -209,6 +211,34 @@ func (g *Game) BotAction() Action {
 func (g *Game) botTarget(card string) int {
 	id, left := g.Current, g.Rounds-g.Round
 	best, highest := -1, -1
+	if card == "meet" || card == "pit" {
+		if card == "pit" && !g.Rules.Hospital {
+			return -1
+		}
+		for _, spot := range g.Players[id].nearbyRoad() {
+			if !g.clearRoad(spot.pos) || card == "pit" && spot.offset > 0 {
+				continue
+			}
+			score := 0
+			if b := g.roadAt(spot.pos); card == "meet" && b != nil && b.Owner == id {
+				score = b.Rent
+			}
+			for i, q := range g.Players {
+				if i == id || q.Out {
+					continue
+				}
+				for _, arrival := range q.nearbyRoad() {
+					if arrival.offset > 0 && arrival.pos == spot.pos {
+						score += (7 - arrival.offset) * 15000
+					}
+				}
+			}
+			if score > highest && (score > 0 || card == "pit") {
+				highest, best = score, spot.pos
+			}
+		}
+		return best
+	}
 	for j, b := range g.Plots {
 		if !canonical(j) || b.Owner < 0 || b.Level < 1 {
 			continue
@@ -221,37 +251,10 @@ func (g *Game) botTarget(card string) int {
 		if b.Building == "gas" {
 			score += b.Level * 12000
 		}
-		switch card {
-		case "meet":
-			if !own || b.Meeting || b.Hazard != "" {
-				continue
-			}
-		case "pit":
-			if own || Sites[j].Kind != "small" || b.Meeting || b.Hazard != "" {
-				continue
-			}
-		case "wreck", "lower":
-			if own || b.Due > 0 || (card == "wreck" && (left < 1 || b.Level < 2)) {
-				continue
-			}
-			score += g.Players[b.Owner].Worth / 50
-		default:
+		if card != "wreck" && card != "lower" || own || b.Due > 0 || (card == "wreck" && (left < 1 || b.Level < 2)) {
 			continue
 		}
-		if card == "meet" || card == "pit" {
-			for i, q := range g.Players {
-				if i == id || q.Out || q.Pos >= Loop {
-					continue
-				}
-				d := (j - q.Pos + Loop) % Loop
-				if q.Detour > 0 {
-					d = (Loop - d) % Loop
-				}
-				if d >= 1 && d <= 12 {
-					score += (13 - d) * 8500
-				}
-			}
-		}
+		score += g.Players[b.Owner].Worth / 50
 		if score > highest {
 			highest, best = score, j
 		}

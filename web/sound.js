@@ -19,6 +19,10 @@ let ctx,
   music,
   musicOffset = 0,
   musicAt = 0,
+  musicFilter,
+  nightMusic = get('night') === '1',
+  rateFrom = 1,
+  rateTo = 1,
   speech,
   loadingMusic = false
 let generation = 0,
@@ -56,19 +60,48 @@ async function recording(file) {
   }
   return cache.get(file)
 }
-function volumes() {
+// One recording and one continuous playhead. Integrate the short linear
+// rate transition so a mute, tab switch or quick second toggle resumes
+// at the right beat, even in the middle of the fade.
+const fade = 1.2
+export function musicProgress(time, from, to) {
+  const t = Math.max(0, time)
+  const ramp = Math.min(t, fade)
+  return {
+    rate: from + ((to - from) * ramp) / fade,
+    elapsed: t * to + (from - to) * ramp * (1 - ramp / (2 * fade)),
+  }
+}
+export function setNightMusic(night) {
+  if (nightMusic === night) return
+  nightMusic = night
+  if (!music) return
+  const now = ctx.currentTime
+  const step = musicProgress(now - musicAt, rateFrom, rateTo)
+  musicOffset = (musicOffset + step.elapsed) % 60
+  musicAt = now
+  rateFrom = step.rate
+  rateTo = night ? 0.84 : 1
+  const rate = music.playbackRate
+  rate.cancelScheduledValues(now)
+  rate.setValueAtTime(rateFrom, now)
+  rate.linearRampToValueAtTime(rateTo, now + fade)
+  musicFilter.frequency.setTargetAtTime(night ? 3900 : 20000, now, 0.28)
+  volumes(0.26)
+}
+function volumes(smoothing = 0.045) {
   if (!bus) return
   for (const id of channels) {
-    const level = (mix[id] / 100) * (id === 'music' && speech ? 0.35 : 1)
+    const level = (mix[id] / 100) * (id === 'music' ? (nightMusic ? 0.68 : 1) * (speech ? 0.35 : 1) : 1)
     const gain = bus[id].gain
     gain.cancelScheduledValues(ctx.currentTime)
     if (!level) gain.value = 0
-    else gain.setTargetAtTime(level, ctx.currentTime, 0.045)
+    else gain.setTargetAtTime(level, ctx.currentTime, smoothing)
   }
 }
 function stopMusic() {
   if (!music) return
-  musicOffset = (musicOffset + ctx.currentTime - musicAt) % 60
+  musicOffset = (musicOffset + musicProgress(ctx.currentTime - musicAt, rateFrom, rateTo).elapsed) % 60
   music.stop()
   music = null
 }
@@ -85,7 +118,17 @@ async function syncMusic() {
   // The half-second handles keep codec edge padding out of the loop.
   music.loopStart = 0.5
   music.loopEnd = 60.5
-  music.connect(bus.music)
+  rateFrom = rateTo = nightMusic ? 0.84 : 1
+  music.playbackRate.value = rateTo
+  if (!musicFilter) {
+    musicFilter = ctx.createBiquadFilter()
+    musicFilter.type = 'lowpass'
+    musicFilter.Q.value = -3
+    musicFilter.connect(bus.music)
+  }
+  musicFilter.frequency.cancelScheduledValues(ctx.currentTime)
+  musicFilter.frequency.value = nightMusic ? 3900 : 20000
+  music.connect(musicFilter)
   musicAt = ctx.currentTime
   music.start(0, 0.5 + musicOffset)
 }
@@ -296,7 +339,7 @@ export function soundWindow() {
     <div>${previews.map(([id, title]) => button('sample:' + id, title, 'outline', mix.enabled && mix.effect ? '' : 'disabled')).join('')}</div>
     <h4>角色试听 <small>每次换一句</small></h4>
     <div>${names.map((name, i) => button('sample:voice:' + i, portrait(i, 23) + esc(S.room?.game?.players[i]?.name || name), 'outline', mix.enabled && mix.voice ? '' : 'disabled')).join('')}</div>
-    <p>设置仅保存在本浏览器。切到费用报表或其他标签页会立即静音，返回后继续播放音乐。</p>
+    <p>夜景沿用同一首曲子，自动放慢、降低音量，音效与语音不变。设置仅保存在本浏览器。切到费用报表或其他标签页会立即静音，返回后继续播放音乐。</p>
   </div>`,
   ]
 }

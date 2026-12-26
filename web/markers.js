@@ -74,12 +74,12 @@ export function showResult(host, g, r, manual) {
   if (!host?.isConnected || S.report || document.hidden || S.tab !== 'map') return
   const text = markerLabel(g, r)
   if (!manual && !text) return
-  const reverse = r.kind === 'card' && r.card === 'reverse'
+  const roadOnly = r.kind === 'card' && ['reverse', 'meet', 'pit'].includes(r.card)
   const pos = r.pos
   if (pos == null || pos < 0 || pos > 129) return
   const changed = r.changes?.[0]?.pos
   const at = r.kind === 'event' && road[changed] ? changed : pos
-  const lot = !reverse && road[at]?.plot
+  const lot = !roadOnly && road[at]?.plot
   const color = colors[r.who]
   const who = g.players[r.who].name
   const linked = r.street ? '同街租金 +' + r.street + '%' : ''
@@ -90,7 +90,7 @@ export function showResult(host, g, r, manual) {
   live.target = focus
   live.height = lot ? Math.min(210, 78 + (g.plots[lot.id]?.level || 0) * 24) : 95
   const owner = g.plots[lot?.id]?.owner
-  ring(at, !reverse, colors[owner] || color, true)
+  ring(at, !roadOnly, colors[owner] || color, true)
   for (const c of r.changes || []) {
     const delta = c.level - c.before
     ring(c.pos, true, delta < 0 ? '#b85137' : colors[c.owner] || color, true, delta ? signed(delta) : '')
@@ -98,10 +98,17 @@ export function showResult(host, g, r, manual) {
   for (const i of r.linked || []) ring(i, true, colors[g.plots[i]?.owner] || color, false)
   return true
 }
-export function showRoute(host, g, route, who) {
+export function showRoute(host, g, route, who, kind) {
   if (!host?.isConnected || S.report || S.tab !== 'map' || !route?.length) return
   const station = route.at(-1)
-  makeLayer(host, 7000, `彩票站 · ${route.length} 格`, '#ab5038', '停在这里选 1–3 注')
+  const shop = kind === 'shop'
+  makeLayer(
+    host,
+    7000,
+    `${shop ? '道具商店' : '彩票站'} · ${route.length} 格`,
+    '#ab5038',
+    shop ? '停在这里领 3 点并购买道具' : '停在这里选 1–3 注',
+  )
   live.target = coordinates(station)
   live.height = 45
   live.route = [g.players[who].pos, ...route].map(coordinates)

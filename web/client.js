@@ -90,7 +90,12 @@ function receive(s, force = false) {
   S.name = s.members[s.you].name
   recordSeat(credentials, s)
   S.rules = s.rules
-  if (!old || JSON.stringify(old.rules) !== JSON.stringify(s.rules)) setRules(s.rules)
+  if (
+    !old ||
+    old.game?.landVersion !== s.game?.landVersion ||
+    JSON.stringify(old.rules) !== JSON.stringify(s.rules)
+  )
+    setRules(s.rules)
   // A rendering problem in one worksheet must not break room subscriptions.
   try {
     refresh('update', old)

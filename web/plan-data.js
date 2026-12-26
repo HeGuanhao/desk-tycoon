@@ -40,11 +40,10 @@ export const large = [
   [108, 1, -1, -1, 0, '待开发', '南园广场'],
 ].map(([id, a, b, owner, level, type, name]) => {
   const [x, y] = road[id].pos
-  // The last corner is next to the first lot of Nanyuan Road. Leave the
-  // entire frontage free; its three road anchors and price do not change.
+  // Every large foundation touches the inside of its three-stop bend.
   const p = {
     id,
-    x: x + a * (id === 108 ? 2.48 : 1.42),
+    x: x + a * 1.42,
     y: y + b * 1.42,
     owner,
     level,
@@ -70,7 +69,7 @@ export const streets = [
   ['星云路', 79, [0, -1], [3, 1, 0, 0, -1, 1], [2, 1, 3, 1, 0, 1], [15.75, 14.51]],
   ['向阳路', 95, [0, -1], [1, 0, 1], [2, 1, 2], [7, 8.89]],
   ['榆树巷', 99, [1, 0], [2, -1, 3, 3], [2, 0, 2, 1], [6.92, 14.02]],
-  ['南园路', 110, [1, 0], [1, 1, 2, -1, 0], [2, 1, 2, 0, 2], [3, 13.15]],
+  ['南园路', 110, [-1, 0], [1, 1, 2, -1, 0], [2, 1, 2, 0, 2], [2.18, 12.94]],
   ['春和里', 116, [1, 0], [3, 2, 0], [1, 2, 1], [3.12, 8.55]],
 ].map(([name, from, offset, owners, levels, label]) => {
   const lots = owners.map((owner, k) => {
@@ -78,7 +77,7 @@ export const streets = [
       [x, y] = road[id].pos
     // The first and last streets meet at a right angle. Keep their lots
     // on the cell centres so the two foundations share a gap at the bend.
-    const setback = from === 1 || from === 116 ? 1 : 1.09
+    const setback = from === 1 || from === 116 || from === 110 ? 1 : 1.09
     const p = {
       id,
       street: name,
@@ -98,6 +97,10 @@ export const streets = [
 })
 export const sites = [...large, ...streets.flatMap((s) => s.lots)]
 
+export const lanes = branches.flatMap((branch, i) =>
+  branch.steps.slice(0, 4).map((pos, k) => ({ id: 121 + i * 5 + k, pos })),
+)
+export const roadCells = [...road, ...lanes]
 export const marks = {}
 export const symbolName = {
   pay: '发薪',
@@ -125,6 +128,7 @@ export function example(c) {
     building: '',
     value: 0,
     asking: s.price,
+    upgradeCost: Math.floor(s.price * (s.kind === 'large' ? 0.4 : 0.25)),
     rent: s.base,
     hazard: '',
     bonus: 0,
@@ -155,7 +159,7 @@ export function example(c) {
     if (owner < 0) continue
     const s = c.sites[id],
       player = players[owner]
-    const value = level ? s.price + (level - 1) * Math.floor(s.price / 4) : s.price / 2
+    const value = level ? s.price + (level - 1) * plots[id].upgradeCost : s.price / 2
     const bonus = s.street
       ? 20 * (sites.filter((q) => q.street === s.street && q.owner === owner).length - 1)
       : 0
@@ -174,7 +178,16 @@ export function example(c) {
             : Math.round(
                 (s.base * c.rentRates[level] * (100 + bonus + parkBonus + (s.zone === 0 ? 30 : 0))) / 10000,
               )
-    Object.assign(plots[id], { owner, level, building: dict[type], value, rent, bonus, parkBonus })
+    Object.assign(plots[id], {
+      owner,
+      level,
+      building: dict[type],
+      value,
+      invested: value,
+      rent,
+      bonus,
+      parkBonus,
+    })
     player.realty += value
     player.count++
   }
@@ -247,9 +260,9 @@ export function updatePlan(g, c) {
     supply: 'supply',
   }
   const drop = { bag: 'gift', cash: 'cash', ticket: 'ticket', pit: 'pit', audit: 'audit', detour: 'turn' }
-  for (const p of road) {
-    const b = g.plots[p.id]
-    const next = b.meeting ? 'meeting' : drop[b.hazard] || fixed[c.sites[p.id].kind]
+  for (const p of roadCells) {
+    const b = g.plots[p.id] ?? g.returnRoad?.[p.id]
+    const next = b?.meeting ? 'meeting' : drop[b?.hazard] || fixed[c.sites[p.id]?.kind]
     if (next !== marks[p.id]) {
       tiles.add(p.id)
       icons = true

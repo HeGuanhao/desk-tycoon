@@ -6,7 +6,7 @@ import (
 )
 
 func (g *Game) value(pos int) int {
-	b, price := g.Plots[pos], Sites[pos].Price
+	b, price := g.Plots[pos], g.site(pos).Price
 	if b.Owner < 0 {
 		return 0
 	}
@@ -18,9 +18,15 @@ func (g *Game) value(pos int) int {
 		entry = price
 	}
 	// A paid improvement increases the book value by exactly its price.
-	return entry + (b.Level-1)*improvementCost(pos)
+	return entry + (b.Level-1)*g.improvementCost(pos)
 }
-func improvementCost(pos int) int { return Sites[pos].Price / 4 }
+func (g *Game) improvementCost(pos int) int {
+	s := g.site(pos)
+	if s.Kind == "large" && g.LandVersion == 1 {
+		return s.Price * 2 / 5
+	}
+	return s.Price / 4
+}
 
 // Quoted rent on vacant sites is the base rate before a building is selected.
 func (g *Game) rent(pos int) int {
@@ -66,10 +72,14 @@ func (g *Game) sell(pos int) error {
 	return nil
 }
 
+func (b *Plot) clearTitle() {
+	b.Owner, b.Level, b.Building, b.Due, b.Entry, b.Invested = -1, 0, "", 0, 0, 0
+}
+
 func (g *Game) liquidate(who, pos int) {
 	b := &g.Plots[pos]
 	payout := g.value(pos) * 7 / 10
-	b.Owner, b.Level, b.Building, b.Meeting, b.Due, b.Entry = -1, 0, "", false, 0, 0
+	b.clearTitle()
 	g.change(who, payout, "按七折出售%s", Sites[pos].Name)
 }
 
@@ -144,6 +154,22 @@ func (g *Game) trade(stock, qty int) error {
 	return nil
 }
 
+const (
+	ReliefInterval = 5
+	LiquidTarget   = 700_000
+	ReliefCap      = 250_000
+)
+
+// Include shares so buying stock is never a way to qualify for extra cash.
+func (g *Game) relief(who int) int {
+	p := g.Players[who]
+	liquid := p.Cash
+	for j, n := range p.Shares {
+		liquid += n * g.Prices[j]
+	}
+	return min(ReliefCap, max(0, LiquidTarget-liquid))
+}
+
 func (g *Game) closePeriod() {
 	for i, b := range g.Plots {
 		if !canonical(i) {
@@ -152,17 +178,28 @@ func (g *Game) closePeriod() {
 		if b.Due > 0 && b.Due <= g.Round {
 			// Only this deadline or a successful demolition clears the order.
 			g.Plots[i].Due = 0
-			g.damage(i, true, "拆楼卡到期")
+			g.demolish(i)
 		}
+	}
+	if g.Round%MayorInterval == 0 {
+		for i := range g.Players {
+			g.Players[i].Points += MayorPoints
+		}
+		g.notice(-1, 0, "市长颁发大亨奖金，每人获得 %d 道具点", MayorPoints)
+		g.cardEffect(-1, "mayor", "第 %d 期结束，市长为全体玩家各送上 %d 道具点！", g.Round, MayorPoints)
 	}
 	if g.Round < g.Rounds {
 		for i, p := range g.Players {
 			if !p.Out {
-				g.Players[i].Points++
 				if t := g.tracking; t != nil {
 					t.budgets = append(t.budgets, len(g.Log))
 				}
-				g.change(i, Stipend, "发放下期经营预算及 1 道具点")
+				g.change(i, Stipend, "发放下期经营预算")
+				if g.Round%ReliefInterval == 0 {
+					if amount := g.relief(i); amount > 0 {
+						g.change(i, amount, "领取园区周转补贴")
+					}
+				}
 			}
 		}
 	}
@@ -185,6 +222,7 @@ func (g *Game) collectRent(pos int) {
 		g.notice(g.Current, 0, "%s 暂停营业，免租", s.Name)
 	} else if p.remove("pass") {
 		kind = "waived"
+		g.cardEffect(g.Current, "pass", "免去%s租金 %d", s.Name, fee)
 		g.notice(g.Current, 0, "使用免租卡，免去%s租金 %d", s.Name, fee)
 	} else {
 		paid = g.pay(g.Current, b.Owner, fee, fmt.Sprintf("%s租金", s.Name))
