@@ -101,10 +101,23 @@ export function visitWindow(done = false) {
   ]
 }
 
-export function eventWindow() {
+// Identical eligibility for clicking the board and the optional overview.
+export function eventLots(g, sites) {
+  if (g.phase !== 'target' || !['park', 'convert'].includes(g.choice)) return []
+  return g.plots.flatMap((b, pos) => {
+    const s = sites[pos]
+    if (s?.kind !== 'large' || s.anchor !== pos || b.owner < 0 || b.owner === g.current || !b.level) return []
+    if (g.choice === 'park' ? b.building === 'park' : b.due) return []
+    return [{ pos, arg: pos }]
+  })
+}
+const chooseEstate = (selected) => button('aim:eventLot',
+  icon('map', 16) + (selected == null ? '在地图上选择大地' : '回到地图重新选择'), 'aim-launch outline')
+
+export function eventWindow(selected) {
   const g = game()
   if (!mine() || g.phase !== 'target') return ['随机事件', '该事件已处理。']
-  if (g.choice === 'convert') return conversionWindow(g)
+  if (g.choice === 'convert') return conversionWindow(g, selected)
   const park = g.choice === 'park',
     jail = g.choice === 'jail'
   const title = park ? '公园改造' : jail ? '专项稽查' : '临时体检'
@@ -121,24 +134,17 @@ export function eventWindow() {
       `style="--owner:${colors[id]}"`,
     )
   if (park) {
-    g.plots.forEach((b, i) => {
-      const s = S.cat.sites[i]
-      if (
-        s.anchor !== i ||
-        s.kind !== 'large' ||
-        b.owner === g.current ||
-        b.owner < 0 ||
-        !b.level ||
-        b.building === 'park'
-      )
-        return
+    rows.push(chooseEstate(selected))
+    eventLots(g, S.cat.sites).forEach(({ pos: i }) => {
+      if (selected != null && selected !== i) return
+      const b = g.plots[i], s = S.cat.sites[i]
       rows.push(
         row(
           i,
           b.owner,
           miniature('large', b),
           `${esc(g.players[b.owner].name)} · ${s.name} · ${b.level} 级`,
-          `${neighbors(i)} 租金 +${S.cat.parkRate * b.level}%`,
+          `改为公园 · ${neighbors(i)} 租金 +${S.cat.parkRate * b.level}%`,
         ),
       )
     })
@@ -162,20 +168,11 @@ export function eventWindow() {
   ]
 }
 
-export function conversionWindow(g) {
-  const rows = []
-  g.plots.forEach((b, i) => {
-    const site = S.cat.sites[i]
-    if (
-      !site ||
-      site.kind !== 'large' ||
-      site.anchor !== i ||
-      !b.level ||
-      b.owner < 0 ||
-      b.owner === g.current ||
-      b.due
-    )
-      return
+export function conversionWindow(g, selected) {
+  const rows = [chooseEstate(selected)]
+  eventLots(g, S.cat.sites).forEach(({ pos: i }) => {
+    if (selected != null && selected !== i) return
+    const b = g.plots[i], site = S.cat.sites[i]
     const label = S.cat.buildings.find((x) => x.id === b.building)?.name || '大地建筑'
     const choices = S.cat.buildings
       .map((target, j) => {

@@ -330,3 +330,32 @@ func TestActiveEventOriginsSurviveAndExpire(t *testing.T) {
 		t.Fatal("released player still carries a hospital event")
 	}
 }
+
+func TestStockNewsCapturesTheAffectedStockAtEventTime(t *testing.T) {
+	for _, id := range []string{"news", "downturn", "typo", "liftoff"} {
+		g := fresh()
+		g.Serial = 1
+		for i := range g.Prices {
+			g.Players[1].adjustShares(i, Lot, g.Prices[i])
+		}
+		var news *StockNews
+		if id == "news" || id == "downturn" {
+			tar := g.eventTargets()
+			g.resolveEvent(id, &tar)
+			g = restoreEvent(t, g)
+			news = g.Events[0].Stock
+		} else {
+			g.reprice()
+			news = g.applyCity(id, g.cityOrder()).Stock
+		}
+		ticker := slices.Index(g.ShockRound[:], g.Round)
+		if ticker < 0 || news == nil || news.Ticker != ticker || news.Holders != [4]bool{false, true, false, false} {
+			t.Fatal(id, ticker, news)
+		}
+		g.Players[1].adjustShares(ticker, -Lot, g.Prices[ticker])
+		g.Players[0].adjustShares((ticker+1)%4, Lot, 100)
+		if !news.Holders[1] || g.stockNews(ticker).Holders[0] || g.stockNews(ticker).Holders[1] {
+			t.Fatal("wrong stock or live holdings")
+		}
+	}
+}

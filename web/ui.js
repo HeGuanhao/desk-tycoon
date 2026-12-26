@@ -155,9 +155,11 @@ export const at = (site, p) =>
         ? '待开发'
         : kindName[site.kind]
 export function roadNote(hazard, g) {
-  if (hazard !== 'bag') return roadNotes[hazard]
-  const next = Math.ceil(g.round / 5) * 5 + 1
-  return '礼盒 · ' + roadNotes.bag + (next <= g.rounds ? ' · 第 ' + next + ' 期刷新' : ' · 本局最后一批')
+  if (hazard !== 'bag' && hazard !== 'cash') return roadNotes[hazard]
+  const interval = hazard === 'bag' ? 5 : 3
+  const next = Math.ceil(g.round / interval) * interval + 1
+  const label = hazard === 'bag' ? '礼盒' : '红包'
+  return label + ' · ' + roadNotes[hazard] + (next <= g.rounds ? ' · 第 ' + next + ' 期刷新' : ' · 本局最后一批')
 }
 export const instructions = (i) => {
   const site = S.cat.sites[i],

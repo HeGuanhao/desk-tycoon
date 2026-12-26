@@ -1,7 +1,7 @@
 import { S, $, button, esc, get, icon, put, toast } from './ui.js'
 import { portrait } from './people.js'
 import { effects, lines } from './sound-cues.js'
-import { extras } from './reactions.js'
+import { extras, stockLines } from './reactions.js'
 
 const defaults = { music: 26, effect: 55, voice: 72 }
 export const channels = Object.keys(defaults)
@@ -281,6 +281,8 @@ const scenes = {
   ],
 }
 export function reactionChoices(who, kind) {
+  if (stockLines[who] && Object.hasOwn(stockLines[who], kind))
+    return stockLines[who][kind].map((range) => ({ file: 'voice-market-' + who, range }))
   if (!lines[who] || !Object.hasOwn(scenes, kind)) return []
   const [added, original] = scenes[kind]
   const choices = added
@@ -365,17 +367,28 @@ function pair(who, kind, other, reply) {
   if (Number.isInteger(other) && other >= 0 && other !== who) lines.push([other, reply])
   return lines
 }
-export function eventVoices(event, good) {
+// Road events belong to the mover. Shared headlines have no mover,
+// so each player hears their own seat react to the affected stock.
+export function eventVoices(event, good, viewer = S.room?.you) {
   if (event.pending) return []
   if (event.duel) return pair(event.duel.winner, 'good', event.duel.loser, 'bad')
+  if (['news', 'downturn', 'liftoff', 'typo'].includes(event.id)) {
+    const who = event.who ?? viewer
+    if (!Number.isInteger(who) || !lines[who]) return []
+    const rising = event.id === 'news' || event.id === 'liftoff'
+    const held = event.stock?.holders?.[who]
+    // Old reports have no holdings. Avoid claiming a win or loss in them.
+    if (typeof held !== 'boolean') return []
+    return [[who, held ? (rising ? 'stockUp' : 'stockDown') : rising ? 'missedRise' : 'avoidedLoss']]
+  }
   return [[event.who, good ? 'good' : 'bad']]
 }
 export function soundStory({ event, info }, resolved = false) {
-  if (!resolved) effect(info.good ? 'good' : 'bad')
-  say(eventVoices(event, info.good))
+  if (!resolved) effect(info.good || event.id === 'news' ? 'good' : 'bad')
+  say(eventVoices(event, info.good), { priority: !!event.stock })
 }
 export function soundCity(city) {
-  if (city.duel) say(eventVoices(city, false))
+  if (city.duel || city.stock) say(eventVoices(city, false), { priority: !!city.stock })
 }
 export function soundReport(month) {
   const bonus = month.rows.find((r) => r.bonus)
@@ -472,7 +485,7 @@ export function toggleSound() {
   if (anchor) anchor.outerHTML = soundButton()
 }
 const demo = lines.map(() => 0)
-const samples = ['stay', 'leave', 'collect', 'card', 'upgrade', 'good', 'bad', 'gas', 'ticket', 'win']
+const samples = ['stay', 'leave', 'collect', 'card', 'upgrade', 'good', 'bad', 'gas', 'ticket', 'win', 'stockUp', 'stockDown', 'missedRise', 'avoidedLoss']
 export function sample(id, index) {
   if (!mix.enabled) return
   unlock()

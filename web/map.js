@@ -1,7 +1,7 @@
 import { clearConstruction, startConstruction, positionConstruction, constructionTime } from './construction.js'
 import { showDice } from './toss.js'
 import { effect, setNightMusic } from './sound.js'
-import { showRoute, showResult, positionMarkers, clearMarkers } from './markers.js'
+import { showRoute, showResult, positionMarkers, clearMarkers, highlightDrops } from './markers.js'
 import { focusSeat } from './holdings.js'
 import {
   S,
@@ -17,6 +17,7 @@ import {
   game,
   mine,
   rollable,
+  roadNote,
   colors,
   isSmallScreen,
 } from './ui.js'
@@ -46,7 +47,7 @@ import {
 } from './plan-data.js'
 import { graphics, patchGraphics, streetIcon } from './avenues.js'
 import { aimChoices, aimLabel, directTool, stopText, pathChoices } from './targeting.js'
-import { startNotice, finishNotice, clearNotice } from './movement-notice.js'
+import { startNotice, finishNotice, clearNotice, diceLine } from './movement-notice.js'
 import { mapHint, lotChanges, preview, placeTooltip } from './map-info.js'
 import { branches } from './facilities.js'
 import { actor, portrait, actorLighting, rig } from './people.js'
@@ -245,9 +246,9 @@ function modeLabel() {
 // finishes. Hold both the start position and the clock until a map is visible.
 function resumeMap() {
   if (queuedLocation) {
-    const { pos, doZoom } = queuedLocation
+    const { pos, doZoom, stops } = queuedLocation
     queuedLocation = null
-    locate(pos, doZoom)
+    locate(pos, doZoom, stops)
   }
   if (motion?.pending) {
     const pending = motion
@@ -377,7 +378,7 @@ function baseScale() {
 const ring = (x, y, r, c, w, attrs = '') =>
   `<ellipse cx="${x}" cy="${y}" rx="${r}" ry="${r * 0.69}" stroke="${c}" stroke-width="${w}" fill="none" ${attrs}/>`
 const legend = (id) =>
-  `<span><svg width="21" height="21" viewBox="-32 -32 64 64">${streetIcon(id)}</svg>${symbolName[id]}</span>`
+  `<span data-symbol="${id}"><svg width="21" height="21" viewBox="-32 -32 64 64">${streetIcon(id)}</svg>${symbolName[id]}</span>`
 const layoutKey = () => [S.rules.hospital, S.rules.jail, S.rules.lottery].join()
 let layout,
   switchingGame = false
@@ -425,7 +426,7 @@ function start() {
     <div id="map-tip" role="tooltip" hidden></div>
     <div class="legend-card" data-a="roadInfo">
       <div class="legend-title">路面图例 <span>120 格 · 14 个街区</span></div>
-      <div class="legend-items">${['chance', ...(S.rules.lottery ? ['lottery'] : []), 'shop', 'gift', 'supply', 'turn', ...(S.rules.hospital ? ['hospital'] : []), ...(S.rules.jail ? ['jail'] : [])].map(legend).join('')}</div>
+      <div class="legend-items">${['chance', ...(S.rules.lottery ? ['lottery'] : []), 'shop', 'gift', 'cash', 'supply', 'turn', ...(S.rules.hospital ? ['hospital'] : []), ...(S.rules.jail ? ['jail'] : [])].map(legend).join('')}</div>
     </div>
     <div class="zoom-help">${button('reset', icon('focus', 15) + '重置视角', 'reset-label')}</div>
   </div>`
@@ -538,7 +539,7 @@ function markTargets(els) {
   const bar = $('#aim-bar')
   map.classList.toggle('aiming', !!items.length)
   const direct = directTool(S.aim)
-  map.dataset.aim = items.length && direct ? S.aim : ''
+  map.dataset.aim = items.length ? S.aim : ''
   map.querySelectorAll('.possible').forEach((el) => el.classList.remove('possible'))
   $('#mini-targets').replaceChildren()
   bar.hidden = !items.length
@@ -551,14 +552,22 @@ function markTargets(els) {
   const text = active
     ? aimLabel(active)
     : S.aim === 'plan'
-      ? '点数字选落点'
+      ? '点骰面或路格出发'
       : S.aim === 'wreck'
         ? '点楼即拆 · 右键取消'
         : items[0].offset
           ? '点路面放置 · 右键取消'
-          : '可选 ' + items.length + ' 宗地'
+          : (S.aim === 'eventLot' ? '点对手的大地改建' : S.aim === 'build' ? '点楼升级' : '点楼降级') + ' · ' + items.length + ' 宗'
   const detail = active && S.aim === 'plan' ? stopText(active.pos) : ''
-  bar.innerHTML = `<b>${S.cat.tools[S.aim].name}</b>
+  const faces = S.aim === 'plan' ? '<div class="step-faces">' + Array.from({ length: 6 }, (_, i) => {
+    const target = items[i]
+    const label = (i + 1) + ' 点 · ' + (target
+      ? aimLabel(target) + ' · ' + stopText(target.pos) : '前方有路障，不可到达')
+    return button('aimStep:' + (i + 1), diceLine([i + 1]), active === target && target ? 'selected' : '',
+      `aria-label="${esc(label)}" title="${esc(label)}" ${target ? '' : 'disabled'}`)
+  }).join('') + '</div>' : ''
+  const title = S.aim === 'eventLot' ? (game().choice === 'park' ? '公园改造' : '机器人改建队') : S.cat.tools[S.aim].name
+  bar.innerHTML = `<b>${title}</b>${faces}
      ${ib('aimMove:-1', 'left', '上一个可选位置', 16)}
      ${active ? button('aimPick', esc(text) + (detail ? '<small>' + esc(detail) + '</small>' : ''), 'aim-pick', direct ? 'title="点击立即使用"' : 'title="查看目标并确认"') : '<span>' + esc(text) + '</span>'}
      ${ib('aimMove:1', 'right', '下一个可选位置', 16)}
@@ -858,12 +867,25 @@ function travel(g, entry) {
   run.toss = showDice(g, m, false, leave, entry.replay, table)
   if (!run.toss) leave()
 }
+function showDrops(indices) {
+  const cells = []
+  for (const pos of indices) {
+    const kind = marks[pos]
+    if (kind === 'cash' || kind === 'gift') cells.push({ pos, kind })
+  }
+  highlightDrops(map, cells)
+  if (cells.length) markerFrame()
+}
 export function drawMap(onPick, onCancel) {
   openSite = onPick
   cancelTarget = onCancel
   if (!map?.isConnected) start()
   const g = game()
   const delta = updatePlan(g, S.cat)
+  for (const [id, kind] of [['gift', 'bag'], ['cash', 'cash']]) {
+    const legendItem = map.querySelector('[data-symbol="' + id + '"]')
+    if (legendItem) legendItem.title = roadNote(kind, g)
+  }
   $('#map-action').innerHTML = !S.room
     ? button('backups', icon('cycle', 15) + '示例棋盘 · 恢复对局', 'outline map-backup')
     : mine()
@@ -878,6 +900,8 @@ export function drawMap(onPick, onCancel) {
   }
   map.classList.toggle('minimal', !S.movement)
   if (S.aim) table?.closeMenu()
+  if (switchingGame) highlightDrops()
+  else if (lastLots && delta.icons && !S.resuming) showDrops(delta.fresh)
   if (!lastLots || delta.lots.length || delta.tiles.size) {
     const full = !lastLots
     const changes = switchingGame ? [] : lotChanges(lastLots, sites, g.activity?.at(-1)?.changes)
@@ -1026,16 +1050,32 @@ export function zoomMap(percent, cx, cy) {
   magnify = z
   update()
 }
-export function locate(pos, doZoom = true) {
+export function locate(pos, doZoom = true, stops) {
   if (!map?.isConnected) return
   if (loading) {
-    queuedLocation = { pos, doZoom }
+    queuedLocation = { pos, doZoom, stops }
     return
   }
   stopSpin()
   inspect(null)
-  const [x, y] = screen(pos)
   if (doZoom) magnify = Math.max(magnify, isSmallScreen() ? 3.4 : 1.85)
+  if (stops?.length && S.aim === 'plan') {
+    // Frame the projected path, not its first stop. This also fits a route
+    // around a corner or onto a return lane on a rotated phone-sized map.
+    const points = [pos, ...stops].map(screen)
+    const xs = points.map(([x]) => x), ys = points.map(([, y]) => y)
+    const left = Math.min(...xs), right = Math.max(...xs)
+    const top = Math.min(...ys), bottom = Math.max(...ys)
+    const fit = Math.min((map.clientWidth - 52) / (right - left + 52),
+      Math.max(100, map.clientHeight - 212) / (bottom - top + 76))
+    const base = baseScale()
+    magnify = clampZoom(Math.min(magnify, fit / base))
+    fx = (W - left - right) * base * magnify / 2
+    fy = (H - top - bottom) * base * magnify / 2 + 14
+    update()
+    return
+  }
+  const [x, y] = screen(pos)
   const k = baseScale() * magnify
   fx = (W / 2 - x) * k
   fy = (H / 2 - y + (table ? 47 : y < 320 ? -76 : 62)) * k
@@ -1082,6 +1122,7 @@ export function reuseMap(newGame) {
 export function disposeMap(reset = false) {
   clearConstruction()
   clearMarkers()
+  highlightDrops()
   queuedLocation = null
   focusSeat()
   generation++
@@ -1225,7 +1266,7 @@ function bind() {
   map.addEventListener(
     'pointerdown',
     (e) => {
-      if (e.button !== 2 || !directTool(S.aim)) return
+      if (e.button !== 2 || !S.aim) return
       e.preventDefault()
       e.stopPropagation()
       cancelTarget?.()
@@ -1233,6 +1274,11 @@ function bind() {
     true,
   )
   map.onpointerleave = () => inspect(null)
+  for (const id of ['gift', 'cash']) {
+    map.querySelector('[data-symbol="' + id + '"]').onpointerenter = () => {
+      showDrops(road.filter((r) => marks[r.id] === id).map((r) => r.id))
+    }
+  }
   mini.onpointerdown = (e) => {
     e.stopPropagation()
     if (map.classList.contains('flipping')) return

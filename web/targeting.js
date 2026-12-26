@@ -1,4 +1,4 @@
-import { estateRate } from './visits.js'
+import { estateRate, eventLots } from './visits.js'
 import { S, game, me, mine, rollable, instructions, netFee, posName, kindName } from './ui.js'
 import { nextStop } from './plan-data.js'
 
@@ -110,9 +110,10 @@ export function landChoices(id) {
 }
 // These cards resolve with one deliberate click on the board.
 export function directTool(id) {
-  return ['wreck', 'pit', 'meet'].includes(id)
+  return ['plan', 'wreck', 'pit', 'meet'].includes(id)
 }
 export function aimChoices(id = S.aim) {
+  if (id === 'eventLot') return mine() ? eventLots(game(), S.cat.sites) : []
   if (!id || !toolReady(id)) return []
   if (id === 'plan') return pathChoices(me(), S.room.you, game().plots, 6, game().returnRoad)
   return landChoices(id).filter(({ pos }) => id !== 'build' || game().plots[pos].upgradeCost <= me().cash)
@@ -122,9 +123,13 @@ export function aimResult(pos, isLot = false) {
   const list = aimChoices()
   if (S.aim === 'pit' || S.aim === 'meet') return isLot ? null : list.find((c) => c.pos === pos)
   const anchor = S.cat.sites[pos]?.anchor
+  if (S.aim === 'plan' && isLot && anchor != null) {
+    const matches = list.filter((c) => S.cat.sites[c.pos]?.anchor === anchor)
+    return matches.length === 1 ? matches[0] : null
+  }
   return (
     list.find((c) => c.pos === pos) ||
-    (anchor == null || (S.aim === 'plan' && !isLot)
+    (anchor == null || S.aim === 'plan'
       ? null
       : list.find((c) => S.cat.sites[c.pos]?.anchor === anchor))
   )

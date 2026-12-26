@@ -197,6 +197,7 @@ export function example(c) {
     if (road[i].plot?.id !== s.anchor && s.price > 0) throw new Error('地块编号不一致 ' + i)
   }
   for (const i of [22, 40, 55, 75, 102, 112]) plots[i].hazard = 'bag'
+  for (const i of [3, 77]) plots[i].hazard = 'cash'
   return {
     round: 7,
     rounds: 40,
@@ -223,6 +224,7 @@ export function example(c) {
 const labels = { house: '住宅', hotel: '宾馆', park: '公园', gas: '加油站', lab: '研究中心' }
 export function updatePlan(g, c) {
   const lots = [],
+    fresh = [],
     tiles = new Set()
   let icons = false
   for (const p of sites) {
@@ -262,12 +264,13 @@ export function updatePlan(g, c) {
     const b = g.plots[p.id] ?? g.returnRoad?.[p.id]
     const next = b?.meeting ? 'meeting' : drop[b?.hazard] || fixed[c.sites[p.id]?.kind]
     if (next !== marks[p.id]) {
+      if (next === 'gift' || next === 'cash') fresh.push(p.id)
       tiles.add(p.id)
       icons = true
       marks[p.id] = next
     }
   }
-  return { lots, tiles, icons }
+  return { lots, tiles, icons, fresh }
 }
 
 export function coordinates(id) {

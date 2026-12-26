@@ -1,33 +1,33 @@
-## 工位大亨 v1.5.0
+## 工位大亨 v1.5.1
 
-**[下载 Windows 64 位单文件版](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.5.0/desk-tycoon.exe)**　·　[免安装 ZIP](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.5.0/desk-tycoon-windows-x64.zip)　·　[有声实机演示](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.5.0/desk-tycoon-3d.mp4)
+**[下载 Windows 64 位单文件版](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.5.1/desk-tycoon.exe)**　·　[免安装 ZIP](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.5.1/desk-tycoon-windows-x64.zip)　·　[有声实机演示](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.5.1/desk-tycoon-3d.mp4)
 
-把程序放在可写文件夹中双击，浏览器会自动打开。房主建房后分享邀请链接，同一可信局域网内的朋友用浏览器加入即可。单人开局可由人机补位。
+房主在开服电脑上点 **帮助 → 版本与更新 → 检查更新**，确认后即可从 v1.5.0 升级。其他玩家等房主更新完成，刷新页面即可。
 
-### 园区动态与月报
+### 红包和礼盒会换位置
 
-- 点侧栏的[园区动态](https://github.com/HeGuanhao/desk-tycoon/blob/v1.5.0/docs/screenshots/district.png)，查看开奖、全员道具点、盘点三项倒计时，以及仍在生效的事件、往期全员新闻。
-- 每 30 期先开奖再盘点。榜首欢呼，末位低头掉泪。排名后由园区给在营末位发 5 万现金，并列平分，全部并列不发。回看不重复发奖。开奖卡列出每人的票根，中奖号会亮起，中奖者跳起庆祝。
-- 移除每三期轮换的片区加租。巷口灯会改为一次性发钱。地铁事件只调整未售住宅地价，园区动态里会注明结束期。
+- 路边奖金换成[立体红包](https://github.com/HeGuanhao/desk-tycoon/blob/v1.5.1/docs/screenshots/red-packet.png)。停在上面领 8 万，路过不领取。轻量棋盘也有红包图案。
+- 红包每 3 期换位，礼盒每 5 期换位，第一次分别在第 4 期、第 6 期开始时刷新。新位置避开人物、路障、地雷和未领取的旧位置。
+- 刷新时新位置短暂亮圈。把鼠标移到左下角的红包或礼盒图例，可再看分布和下次刷新期数。
 
-### 四种大地与道具商店
+### 买道具和用卡更直接
 
-- 新增**研究中心**，停下免费，每 10 期末按等级产 1、2、3 道具点。加油站取消限行，每 10 期末一级送自行车、二级送汽车、三级各一张。背包满时车库暂存两张。
-- 住宅含加成最多收 4.5 万，加油站每次收 5.2–7 万，宾馆每天收 7.8–9.4 万。公园继续为邻街住宅加租，只分少量实收增量。前 30 期末下期预算仍为 8 万，之后每期末 4.5 万加每宗小地 1,000，最多另加 1.5 万。
-- 商店每次最多买三件，可以重复。首件原价，第二件加 1 点，第三件加 2 点。下次到店恢复原价。人机会考虑房产收益、持仓成本、通行路线和道具组合。
+- 停在[道具商店](https://github.com/HeGuanhao/desk-tycoon/blob/v1.5.1/docs/screenshots/shop.png)先领 3 点。点卡片立即扣点入包，已买的变灰，其他卡自动更新价格。每次最多买 3 件不同道具，第二件加 1 点，第三件加 2 点。买满自动离店，也可以提前离开。
+- 同一趟购物，关闭窗口、丢弃卡片或重连都不会重置限购。人机也遵守同一规则。
+- [指定步数卡](https://github.com/HeGuanhao/desk-tycoon/blob/v1.5.1/docs/screenshots/steps.png)可以点骰面、点路格或按数字键 1–6 直接出发。左右箭头可预览，右键可取消。小屏自动对准可走的路段。
+- 指定升级卡、降级卡，以及公园改造和机器人改建队事件，均可在地图上点楼选目标。保留详情、费用确认和列表入口。
 
-### 直接在棋盘上用卡
+### 修正通行与行情反应
 
-- 选拆楼卡后用扳手点对手建筑，立即拆除，退还实际购地和付费升级款，地块恢复待售。强制收购可保留各等级住宅、宾馆、加油站和研究中心，价格为基础地价的 150% 加已有楼层的升级费。
-- 路障和地雷直接点前后 1–6 格放置，右键取消，触发一次即消失。彩票站只显示购票相关信息。主路保留 3 个反向格，增加问号和商店。
-- 棋盘增加花廊、小径、庭院与点灯细节。双方都有得失时，角色会依次说话。
+- 稽查岗和急诊入口只在最后一步正好到达时触发。经过或被路障提前截停时不会入狱、住院，也不会耗掉免处罚卡。地雷和随机事件照常结算。
+- 四位角色都补录了普通话股市台词。持股时上涨高兴、下跌失望，没买时上涨惋惜、下跌庆幸。按事件发生时的持仓判断。
 
 ### 更新和存档
 
-房主可在开服电脑点 **帮助 → 版本与更新 → 检查更新**，确认后自动下载、验签、保存进行中的对局并重启。准备区、已结算的房间和批注会清除。旧存档保留原期数、目标和已有记录。先前已排期的拆楼仍按原期限处理，旧月报不追发鼓励金。
+升级前程序会验证签名并保存进行中的对局。重启会清除准备区、已结算的房间和批注。旧版未结账的购物清单只在旧页面中保留，建议先完成购物再升级。
 
 v1.1.0、v1.2.0 首次升级沿用 SHA-256 校验。v1.0.0 请先退出旧程序，再下载新版。手动替换 EXE 时保留原来的 `desk-tycoon-data` 文件夹。
 
-[签名清单](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.5.0/desk-tycoon-update.json) 用于程序内更新，EXE 未签署 Windows Authenticode。手动下载可对照 [SHA-256 校验值](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.5.0/SHA256SUMS.txt)。
+[签名清单](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.5.1/desk-tycoon-update.json) 用于程序内更新，EXE 未签署 Windows Authenticode。手动下载可对照 [SHA-256 校验值](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.5.1/SHA256SUMS.txt)。
 
-[完整图文说明](https://github.com/HeGuanhao/desk-tycoon/blob/v1.5.0/README.md) · [道具价格、现金规则与模拟](https://github.com/HeGuanhao/desk-tycoon/blob/v1.5.0/docs/rules.md) · [随机事件表](https://github.com/HeGuanhao/desk-tycoon/blob/v1.5.0/docs/events.md)
+[完整图文说明](https://github.com/HeGuanhao/desk-tycoon/blob/v1.5.1/README.md) · [道具价格、现金规则与模拟](https://github.com/HeGuanhao/desk-tycoon/blob/v1.5.1/docs/rules.md) · [随机事件表](https://github.com/HeGuanhao/desk-tycoon/blob/v1.5.1/docs/events.md)

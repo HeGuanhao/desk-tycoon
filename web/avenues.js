@@ -36,12 +36,13 @@ const badgeColors = {
   hospital: '#cc6867',
   jail: '#647586',
   gift: '#daa043',
+  cash: '#ef9265',
   supply: '#168874',
   pit: '#c86e41',
   meeting: '#587294',
 }
 export function streetIcon(type, x = 0, y = 0, scale = 1) {
-  type = { pit: 'pit', cash: 'pay', ticket: 'lottery', audit: 'jail' }[type] || type
+  type = { pit: 'pit', ticket: 'lottery', audit: 'jail' }[type] || type
   const color = badgeColors[type] || '#69867c'
   const glyph = {
     pit: '<ellipse rx="17" ry="8" cy="6" fill="#ffe8c8"/><path d="M-13 5Q-10-14 0-10Q10-14 13 5Z" fill="#53494a"/><path d="M-6-10H6M-14-6l-3-4m17-4v-5M14-6l3-4" stroke="#fff" stroke-width="3.6" stroke-linecap="round"/>',
@@ -59,6 +60,17 @@ export function streetIcon(type, x = 0, y = 0, scale = 1) {
     hospital: '<path d="M0-15v30M-15 0h30" stroke="#fff" stroke-width="10"/>',
     jail: '<path d="M-9-2v-7a9 9 0 0 1 18 0v7" stroke="#fff" stroke-width="4" fill="none"/><rect x="-14" y="-4" width="28" height="20" rx="3" fill="white"/><path d="M0 2v7" stroke="#59697c" stroke-width="5" stroke-linecap="round"/>',
   }
+  if (type === 'cash')
+    return `<g transform="translate(${x} ${y}) scale(${scale})">
+    <ellipse cy="20" rx="20" ry="6" fill="#53342336"/>
+    <g transform="rotate(-10)"><circle cx="3" cy="-15" r="11" fill="#ffcd53" stroke="#dc8c24" stroke-width="2.4"/>
+    <rect x="0" y="-19" width="6" height="6" rx="1" fill="#c07b1e"/>
+    <rect x="-19" y="-13" width="40" height="39" rx="5" fill="#9c2830"/>
+    <rect x="-20" y="-14" width="39" height="36" rx="4" fill="#e43b32"/>
+    <path d="M-19-10L0 3 18-10Q18-14 14-14H-15Q-19-14-19-10" fill="#ff5942"/>
+    <path d="M-19-10 0 3 18-10M-6 17H6" stroke="#ffdc77" stroke-width="2" fill="none"/>
+    <circle cy="3" r="6.6" fill="#ffcf54" stroke="#d38423" stroke-width="1.4"/>
+    <path d="M0 0 3 3 0 6-3 3Z" fill="#c43127"/></g></g>`
   if (type === 'gift')
     return `<g transform="translate(${x} ${y}) scale(${scale})">
     <ellipse cy="14" rx="23" ry="9" fill="#45545144"/>

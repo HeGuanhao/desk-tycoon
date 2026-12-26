@@ -69,8 +69,6 @@ type actionTrace struct {
 	budgets                   []int
 	shares                    []ParkShare
 	stays                     []StayStep
-	purchases                 []string
-	spent                     int
 	demolished                []int
 	settled                   bool
 }
@@ -80,7 +78,7 @@ func (g *Game) traceAction(a Action) *actionTrace {
 	if a.Type == "card" {
 		t.card = a.Card
 	}
-	if (g.Phase == "supply" || g.Phase == "shop") && a.Type == "accept" && a.Arg >= 0 && a.Arg < len(g.Offered) {
+	if g.Phase == "supply" && a.Type == "accept" && a.Arg >= 0 && a.Arg < len(g.Offered) {
 		t.card = g.Offered[a.Arg]
 	}
 	t.before = slices.Clone(g.Plots[:])
@@ -164,6 +162,14 @@ func (g *Game) settleAction() {
 	case s.Kind == "event" && len(g.Events) > 0 && g.Events[len(g.Events)-1].Serial == m.Serial:
 		e := g.Events[len(g.Events)-1]
 		r.Kind, r.Event, r.Text = "event", e.ID, e.Result
+	case t.phase == "shop" && len(g.ShopBought) > 0:
+		r.Kind, r.Card, r.Purchases = "shop", g.ShopBought[0], slices.Clone(g.ShopBought)
+		var labels []string
+		for slot, id := range r.Purchases {
+			labels = append(labels, Tools[id].Name)
+			r.Spent += PointPrices[id] + slot
+		}
+		r.Text = fmt.Sprintf("到店购买%s，合计 %d 道具点", strings.Join(labels, "、"), r.Spent)
 	case t.op == "skip":
 		r.Kind, r.Text = "skip", "跳过"+s.Name+"的操作"
 	case t.phase == "buy" || t.phase == "take" || t.phase == "upgrade":
@@ -189,18 +195,8 @@ func (g *Game) settleAction() {
 			}
 		}
 		r.Text = fmt.Sprintf("购入 %d 注彩票 · %d", len(r.Picks), r.Paid)
-	case t.phase == "shop" || t.phase == "supply":
-		r.Kind = t.phase
-		if t.phase == "shop" {
-			r.Purchases, r.Spent = t.purchases, t.spent
-			var labels []string
-			for _, id := range t.purchases {
-				labels = append(labels, Tools[id].Name)
-			}
-			r.Text = fmt.Sprintf("到店购买%s，合计 %d 道具点", strings.Join(labels, "、"), r.Spent)
-		} else {
-			r.Text = "领取" + Tools[r.Card].Name
-		}
+	case t.phase == "supply":
+		r.Kind, r.Text = "supply", "领取"+Tools[r.Card].Name
 	default:
 		r.Text = m.Outcome
 		if r.Text == "" {

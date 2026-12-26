@@ -47,13 +47,14 @@ func (g *Game) detainFromEvent(target int, status, reason, id string) bool {
 }
 
 type EventReport struct {
-	Duel    *Duel  `json:"duel,omitempty"`
-	ID      string `json:"id"`
-	Serial  int    `json:"serial"`
-	Round   int    `json:"round"`
-	Who     int    `json:"who"`
-	Result  string `json:"result"`
-	Pending bool   `json:"pending,omitempty"`
+	Stock   *StockNews `json:"stock,omitempty"`
+	Duel    *Duel      `json:"duel,omitempty"`
+	ID      string     `json:"id"`
+	Serial  int        `json:"serial"`
+	Round   int        `json:"round"`
+	Who     int        `json:"who"`
+	Result  string     `json:"result"`
+	Pending bool       `json:"pending,omitempty"`
 }
 
 func (g *Game) resolveEvent(id string, t *eventTargets) {
@@ -229,7 +230,7 @@ func (g *Game) applyEvent(id string, t *eventTargets, report *EventReport) strin
 		}
 		return p.Name + " " + direction + "行进，保持至下次反向"
 	case "news", "downturn":
-		return g.marketNews(id == "news")
+		return g.marketNews(id == "news", report)
 	case "express":
 		p.RideReady--
 		return fmt.Sprintf("%s 的载具冷却缩短 1 期，第 %d 期可用", p.Name, p.RideReady)

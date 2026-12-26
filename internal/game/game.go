@@ -131,6 +131,7 @@ type Game struct {
 	LandVersion    int             `json:"landVersion"`
 	UpgradeUsed    bool            `json:"upgradeUsed,omitempty"`
 	ShopAwarded    bool            `json:"shopAwarded,omitempty"`
+	ShopBought     []string        `json:"shopBought,omitempty"`
 	Effects        []CardEffect    `json:"effects,omitempty"`
 	LastEvent      string          `json:"lastEvent"`
 	Events         []EventReport   `json:"events,omitempty"`
@@ -196,6 +197,7 @@ func (g *Game) notice(who, delta int, format string, args ...any) {
 func (g *Game) begin() {
 	g.Phase = "roll"
 	g.UpgradeUsed, g.ShopAwarded = false, false
+	g.ShopBought = nil
 	g.Used, g.Traded = false, false
 	g.Offered = nil
 	g.Cost = 0
@@ -280,11 +282,24 @@ func (g *Game) decide(a Action) error {
 	if p.Pos < Loop {
 		s = g.site(p.Pos)
 	}
+	if g.Phase == "shop" && a.Type == "shop" {
+		if err := g.checkoutShop(a); err != nil {
+			return err
+		}
+		if len(g.ShopBought) == ShopLimit {
+			g.endTurn()
+		}
+		return nil
+	}
 	if a.Type == "skip" {
 		if g.Phase == "spin" || g.Phase == "target" {
 			return errors.New("请先完成本次事件")
 		}
-		g.notice(g.Current, 0, "跳过「%s」的操作", s.Name)
+		if g.Phase == "shop" && len(g.ShopBought) > 0 {
+			g.notice(g.Current, 0, "完成选购，离开道具商店")
+		} else {
+			g.notice(g.Current, 0, "跳过「%s」的操作", s.Name)
+		}
 		g.endTurn()
 		return nil
 	}
@@ -366,6 +381,9 @@ func (g *Game) endTurn() {
 				g.Expensive = ""
 			}
 			g.refreshHazards()
+			if (g.Round-1)%3 == 0 {
+				g.notice(-1, 0, "路边红包已换位置，停在红包格领取 8 万")
+			}
 			if (g.Round-1)%5 == 0 {
 				g.notice(-1, 0, "路边礼盒已刷新，未领取的礼盒移到新位置")
 			}
@@ -422,6 +440,7 @@ func (g *Game) goalReached() bool {
 
 func (g *Game) finish() {
 	g.Phase, g.Choice, g.Cost, g.Offered = "done", "", 0, nil
+	g.ShopBought = nil
 	g.revalue()
 	first := g.Players[g.Ranking[0]]
 	if goal := g.Rules.WealthGoal; goal > 0 && !first.Out && first.Worth >= goal {

@@ -125,21 +125,46 @@ export function showRoute(host, g, route, who, kind) {
   live.route = [g.players[who].pos, ...route].map(coordinates)
   ring(station, false, '#ab5038', true)
 }
+// A drop refresh can coincide with a turn receipt. Keep the two overlays independent.
+let drops, dropTimer
+export function highlightDrops(host, cells = []) {
+  clearTimeout(dropTimer)
+  drops?.root.remove()
+  drops = null
+  if (!cells.length || !host?.isConnected || S.report || S.tab !== 'map' || document.hidden) return
+  const root = document.createElement('div')
+  root.className = 'map-feedback drop-locations'
+  root.setAttribute('aria-hidden', 'true')
+  const pins = cells.map(({ pos, kind }) => {
+    const node = document.createElement('i')
+    node.className = 'map-beacon'
+    node.dataset.drop = kind
+    node.style.setProperty('--marker', kind === 'cash' ? '#e34232' : '#d98416')
+    root.append(node)
+    return { node, point: coordinates(pos) }
+  })
+  host.append(root)
+  drops = { root, pins }
+  dropTimer = setTimeout(() => highlightDrops(), 2850)
+}
 export function positionMarkers(project, scale) {
-  if (!live) return
-  const { host, label, route, marks, root } = live
-  if (!host.isConnected) return clearMarkers()
-  if (route.length)
-    root.querySelector('polyline').setAttribute('points', route.map((p) => project(p).join(',')).join(' '))
+  if (!live && !drops) return
+  if (live && !live.host.isConnected) clearMarkers()
   const tilt = Math.max(
     0.44,
     Math.min(1, Math.abs(project(xy(1, 2))[1] - project(xy(1, 1))[1]) / (80 * scale)),
   )
-  for (const { node, point, big } of marks.values()) {
+  function place({ node, point, big }) {
     const [x, y] = project(point, 5)
     const d = Math.max(19, scale * (big ? 164 : 78))
     Object.assign(node.style, { left: x + 'px', top: y + 'px', width: d + 'px', height: d * tilt + 'px' })
   }
+  drops?.pins.forEach(place)
+  if (!live) return
+  const { host, label, route, marks, root } = live
+  if (route.length)
+    root.querySelector('polyline').setAttribute('points', route.map((p) => project(p).join(',')).join(' '))
+  marks.forEach(place)
   const [x, y] = project(live.target, live.height)
   const w = host.clientWidth,
     h = host.clientHeight

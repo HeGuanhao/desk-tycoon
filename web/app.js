@@ -31,7 +31,7 @@ import { chrome, formula, status } from './chrome.js'
 import { panel } from './panel.js'
 import { roomLinks, selectLink } from './invite.js'
 import { dialog, dismiss } from './dialogs.js'
-import { rideTip, shopBasket } from './commerce.js'
+import { rideTip } from './commerce.js'
 import { playbackSpeeds, playbackRate } from './camera.js'
 import { selection, updateSelection, inspectTickets, ticketStatus, nextStation } from './lottery.js'
 import { aimChoices, aimResult, directTool } from './targeting.js'
@@ -136,11 +136,13 @@ function stopAim(refresh = true) {
 }
 function pick(i, person, isLot = false) {
   if (S.aim) {
+    if (S.actionBusy) return
     const option = aimResult(i, isLot)
     const id = S.aim
     if (!option)
       return toast(
-        id === 'wreck'
+        id === 'plan' ? '请点标有步数的路格，或直接选择骰面。'
+          : id === 'wreck'
           ? '请点带扳手标记的对手建筑。'
           : directTool(id)
             ? '请点前后 1–6 格内带数字的路面。'
@@ -151,7 +153,7 @@ function pick(i, person, isLot = false) {
     formula()
     showGuides()
     if (directTool(id)) return void send('card', { card: id, arg: option.arg })
-    dialog(id === 'plan' ? 'step:' + option.arg : 'target:' + id + ':' + option.arg)
+    dialog(id === 'eventLot' ? 'eventPick:' + option.arg : 'target:' + id + ':' + option.arg)
     return
   }
   S.pos = i
@@ -442,6 +444,9 @@ function render(what, old) {
       !(prev?.phase === 'lottery' && prev.current === r.you) && g?.phase !== 'done')
   )
     dismiss()
+  if (!newTurn && S.dialog?.startsWith('store') && g?.phase === 'shop' && mine() &&
+    (g.shopBought?.length !== prev?.shopBought?.length || r.hand?.length !== old?.hand?.length))
+    dialog('store')
   if (S.dialog === 'ticket' && newTurn && g) dialog('ticket')
   if (
     g?.visit &&
@@ -476,6 +481,10 @@ function render(what, old) {
         document.hidden
       )
         return
+      if (phase === 'target' && S.tab === 'map' && aimChoices('eventLot').length) {
+        if (!S.aim) void action('aim:eventLot')
+        return
+      }
       if (isSmallScreen()) toggleSide(true)
       const popup = { lottery: 'ticket', shop: 'store', supply: 'store', spin: 'spin', target: 'eventPick' }[
         phase
@@ -572,6 +581,7 @@ async function action(a, node) {
       'aimList',
       'aimMove',
       'aimPick',
+      'aimStep',
       'reset',
       'locate',
       'locatePos',
@@ -612,7 +622,9 @@ async function action(a, node) {
       S.aim = v
       S.aimIndex = -1
       if (isSmallScreen()) toggleSide(false)
-      if (S.mapZoom > 112) locate(list[0].offset ? me().pos : list[0].pos, false)
+      if (v === 'plan' && (isSmallScreen() || S.mapZoom > 112))
+        locate(me().pos, isSmallScreen(), list.map((item) => item.pos))
+      else if (S.mapZoom > 112) locate(list[0].offset ? me().pos : list[0].pos, false)
       showGuides()
       renderSide()
       break
@@ -623,7 +635,13 @@ async function action(a, node) {
     case 'aimList': {
       const id = S.aim
       stopAim()
-      if (id) dialog('tool:' + id)
+      if (id) dialog(id === 'eventLot' ? 'eventPick' : 'tool:' + id)
+      break
+    }
+    case 'aimStep': {
+      if (S.aim !== 'plan') break
+      const item = aimChoices().find(({ arg }) => arg === i)
+      if (item) pick(item.pos)
       break
     }
     case 'aimPick': {
@@ -913,11 +931,12 @@ async function action(a, node) {
     case 'defend':
       await send(key, { arg: i || 0 })
       break
-    case 'buyCards': {
+    case 'shopBuy': {
       const g = game()
-      if (!mine() || g.phase !== 'shop') break
-      const picks = shopBasket(S.dialog?.split(':')[2], g.offered, S.cat).map((v) => v.index)
-      if (picks.length) await command('accept', { picks })
+      if (!mine() || g.phase !== 'shop' || g.shopBought?.includes(v) || S.actionBusy) break
+      if (await command('shop', { card: v })) {
+        if (game()?.phase === 'shop' && mine()) effect('pick')
+      }
       break
     }
     case 'buyTicket': {
@@ -1021,7 +1040,9 @@ document.addEventListener('keydown', (e) => {
     }
     return
   }
-  if (!$('#event-flash').hidden) {
+  // Compact card receipts let clicks through. They must not eat the
+  // next step selection, especially after using another card this turn.
+  if ($('#event-flash:not([hidden]):not(.compact-flash)')) {
     if (!e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault()
       if (e.key === 'Enter' && !e.repeat) {
@@ -1056,6 +1077,11 @@ document.addEventListener('keydown', (e) => {
     return
   }
   if (S.aim && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (S.aim === 'plan' && /^[1-6]$/.test(e.key)) {
+      e.preventDefault()
+      if (!e.repeat) void action('aimStep:' + e.key)
+      return
+    }
     const direction = { ArrowLeft: -1, ArrowRight: 1 }[e.key]
     if (direction) {
       e.preventDefault()

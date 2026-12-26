@@ -723,3 +723,78 @@
     line-height: 1.3;
   }
 }
+
+.plan-canvas:is([data-aim='plan'], [data-aim='build'], [data-aim='lower'], [data-aim='eventLot']) {
+  --aim-pointer: crosshair;
+}
+#aim-bar .step-faces {
+  display: flex;
+  gap: 3px;
+}
+#aim-bar .step-faces button {
+  display: grid;
+  place-items: center;
+  padding: 3px;
+  width: 34px;
+  height: 34px;
+}
+#aim-bar .step-faces svg {
+  width: 27px;
+  height: 27px;
+}
+#aim-bar .step-faces button:disabled {
+  opacity: .33;
+  cursor: not-allowed;
+}
+#aim-bar .step-faces button:is(:hover, :focus-visible, .selected):enabled {
+  background: #d7efe6;
+  box-shadow: inset 0 0 0 1px #20906c;
+}
+@container (max-width: 1300px) {
+  #aim-bar:has(.step-faces):not([hidden]) {
+    top: auto;
+    bottom: 10px;
+  }
+}
+@container (max-width: 640px) {
+  #aim-bar:has(.step-faces):not([hidden]) {
+    width: min(322px, calc(100% - 12px));
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  #aim-bar .step-faces {
+    flex: 1 0 100%;
+    justify-content: center;
+    gap: 6px;
+  }
+  #aim-bar:has(.step-faces) b { display: none; }
+  .plan-canvas[data-aim='plan'] #aim-bar :is(span, .aim-pick) {
+    flex: 1;
+    min-width: 0;
+    width: auto;
+  }
+}
+
+.step-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-block: 12px;
+}
+.step-grid button {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  padding: 9px;
+  gap: 4px 8px;
+  text-align: left;
+  white-space: normal;
+}
+.step-grid button svg {
+  width: 27px;
+  height: 27px;
+}
+.step-grid small {
+  grid-column: 1 / -1;
+  color: #5b736b;
+  font-weight: 400;
+}

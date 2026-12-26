@@ -141,19 +141,19 @@ func TestBasketIsAtomicAndUsesSlotPrices(t *testing.T) {
 	g.move(7, nil)
 	g.Players[0].Points = 30
 	g = continueGame(t, g)
-	i, j := slices.Index(g.Offered, "bike"), slices.Index(g.Offered, "plan")
+	i, j, k := slices.Index(g.Offered, "bike"), slices.Index(g.Offered, "plan"), slices.Index(g.Offered, "reverse")
 	accept := func(ids ...int) Action { return Action{Type: "accept", Picks: ids} }
-	rejectProperty(t, g, accept(i, -1), accept(i, j, len(g.Offered)), accept(i, i, i, i), Action{Type: "accept", Picks: []int{}})
+	rejectProperty(t, g, accept(i, -1), accept(i, j, len(g.Offered)), accept(i, i), accept(i, j, i), accept(i, i, i, i), Action{Type: "accept", Picks: []int{}})
 	g.Players[0].Points = 10
-	rejectProperty(t, g, accept(i, j, i))
+	rejectProperty(t, g, accept(i, j, k))
 	g.Players[0].Points = 11
 	g.Players[0].Hand = []string{"pass", "pass", "pass", "pass"}
-	rejectProperty(t, g, accept(i, j, i))
+	rejectProperty(t, g, accept(i, j, k))
 	g.Players[0].Hand = nil
-	check(t, g, accept(i, j, i))
+	check(t, g, accept(i, j, k))
 	p := g.Players[0]
 	r := g.Activity[len(g.Activity)-1]
-	if p.Cash != StartCash || p.Points != 0 || !slices.Equal(p.Hand, []string{"bike", "plan", "bike"}) || g.Current != 1 || r.Spent != 11 || !slices.Equal(r.Purchases, p.Hand) || strings.Count(r.Text, "自行车") != 2 {
+	if p.Cash != StartCash || p.Points != 0 || !slices.Equal(p.Hand, []string{"bike", "plan", "reverse"}) || g.Current != 1 || r.Spent != 11 || !slices.Equal(r.Purchases, p.Hand) || strings.Count(r.Text, "自行车") != 1 {
 		t.Fatal(p, r)
 	}
 	g.Players[1].Pos = 0

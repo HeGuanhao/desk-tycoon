@@ -11,7 +11,7 @@ func ticketVisit(g *Game, id int) {
 	g.Current = id
 	g.Players[id].Pos = 18
 	g.begin()
-	g.land(1)
+	g.land(1, true)
 }
 func TestStationOnlyExclusiveAtomicPicks(t *testing.T) {
 	g := fresh()

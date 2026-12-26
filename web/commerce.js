@@ -1,4 +1,4 @@
-import { S, game, me, mine, rollable, button, icon, pad, num, signed, netFee } from './ui.js'
+import { S, game, me, mine, rollable, button, icon, esc, pad, num, signed, netFee } from './ui.js'
 
 import { nextStation, canReachStation } from './lottery.js'
 import { itemArt } from './item-art.js'
@@ -47,126 +47,93 @@ export function storeCards(rules) {
     return true
   })
 }
-// The basket is a local, reversible selection. The host validates every
-// shelf index and computes the same total again in a single action.
-export function shopBasket(raw, ids, cat) {
-  if (!raw) return []
-  return raw
-    .split(',')
-    .filter((s) => /^\d+$/.test(s) && ids[+s])
-    .slice(0, cat.shopLimit || 3)
-    .map((key, i) => ({ index: +key, id: ids[+key], cost: cat.pointPrices[ids[+key]] + i }))
+// One click, one server-confirmed purchase. The host's visit history
+// survives closing the store, discards, reconnects and switching to a bot.
+export function shopOffer(id, bought, points, full, cat) {
+  const slot = bought.indexOf(id)
+  const cost = cat.pointPrices[id] + (slot < 0 ? bought.length : slot)
+  const reason = slot >= 0 ? '已购' : bought.length >= cat.shopLimit ? '已满额'
+    : full ? '背包满' : cost > points ? '差 ' + (cost - points) + ' 点' : ''
+  return { cost, reason, sold: slot >= 0 }
 }
-export function storeWindow(choice, raw = '') {
-  const p = me(),
-    g = game(),
-    cat = S.cat
-  if (!p) return ['道具商店', '停在商店才能用道具点购买。']
-  const local = mine() && g.phase === 'shop',
-    free = mine() && g.phase === 'supply'
-  const offer = local || free
-  const ids = offer ? g.offered : storeCards(S.rules)
-  const cart = local ? shopBasket(raw, ids, cat) : []
-  const max = cat.shopLimit || 3
-  const keys = cart.map((v) => v.index)
-  const total = cart.reduce((sum, v) => sum + v.cost, 0)
-  const price = (k) => (free ? 0 : cat.pointPrices[k] + (cart.length < max ? cart.length : 0))
-  const id = ids.includes(choice) ? choice : ids.find((k) => price(k) + total <= p.points) || ids[0]
-  if (!id) return ['道具商店', '暂时没有可选道具。']
-  const cost = price(id),
-    hand = S.room.hand || []
+
+function shopPage(p, g, cat) {
+  const bought = g.shopBought || []
+  const hand = S.room.hand || []
   const full = hand.length >= cat.handLimit
-  const capped = cart.length >= max || hand.length + cart.length >= cat.handLimit
-  const available = p.points - total
-  const station = !offer && g.phase !== 'done' ? nextStation(g, S.room.you, cat.sites, 'shop') : null
-  const reaches =
-    station && station.steps <= 6 && canReachStation(g, station) && rollable() && hand.includes('plan')
-  const block = !offer
-    ? station
-      ? `下一家商店还有 ${station.steps} 格。停在商店才可购买。`
-      : '仅供查阅'
-    : full
-      ? '背包已满，先丢弃一件或使用指定升级卡腾出位置。'
-      : capped
-        ? '已选满，可结算或移除清单中的道具。'
-        : cost > available
-          ? `还差 ${cost - available} 道具点，可换一件。`
-          : ''
-  const waiting = cat.rideRest[id] && rideTip(p, g.round)
-  const header = free
-    ? '后勤补给 · 免费任选一件'
-    : local
-      ? '道具商店 · 到店 +' + cat.shopBonus + ' 道具点'
-      : '道具价目表'
-  const list = ids
-    .map((k) => {
-      const desc = itemSummary(k)
-      const count = hand.filter((v) => v === k).length
-      return button(
-        'store:' + k + (keys.length ? ':' + keys.join(',') : ''),
-        `${itemSymbol(k)}
-        <span><b>${cat.tools[k].name}${count ? '<em>×' + count + '</em>' : ''}</b><small>${desc}</small></span>
-        <strong class="${price(k) > available || capped ? 'dim' : ''}">${free ? '免费' : capped ? '原价 ' + cat.pointPrices[k] + ' 点' : price(k) + ' 点'}</strong>`,
-        'item-card',
-        `aria-pressed="${k === id}"`,
-      )
-    })
-    .join('')
-  const action = 'accept:' + ids.indexOf(id)
-  const basket = local
-    ? `<div class="basket">
-    <div><b>清单 ${cart.length}/${max}</b><small>${cart.length ? '点 × 移除' : '可重复选择'}</small></div>
-    ${Array.from({ length: max }, (_, i) => {
-      const line = cart[i]
-      if (!line)
-        return `<span class="empty-slot">第 ${i + 1} 件 <b>${i ? '+' + i + ' 点' : '原价'}</b></span>`
-      return button(
-        'store:' + id + ':' + keys.filter((_, j) => i !== j).join(','),
-        `<b>${cat.tools[line.id].name}</b><small>${line.cost} 点</small> ×`,
-        'remove-slot',
-        `aria-label="移除第 ${i + 1} 件${cat.tools[line.id].name}"`,
-      )
-    }).join('')}
-    </div>`
-    : ''
-  const add =
-    local && !full
-      ? cta(
-          'store:' + id + ':' + [...keys, ids.indexOf(id)].join(','),
-          '+ 加入清单',
-          block,
-          'outline basket-add',
-        )
-      : ''
-  const visit = local ? '本次最多 3 件 · 下次到店恢复原价' : '停在商店先领 ' + cat.shopBonus + ' 道具点'
-  const checkout = !offer
-    ? (station ? button('shopMap', icon('map', 15) + '查看商店路线', 'outline') : '') +
-      (reaches ? button('step:' + station.steps, '指定 ' + station.steps + ' 格到店', 'primary') : '')
-    : full
-      ? button('hand', '整理背包', 'primary')
-      : cart.length
-        ? cta(
-            'buyCards',
-            '结算 ' + cart.length + ' 件 · ' + total + ' 点',
-            total > p.points || hand.length + cart.length > cat.handLimit ? '余额或背包空间不足' : '',
-          )
-        : cta(action, free ? '免费领取' : '直接买 1 件 · ' + cost + ' 点', block)
+  const limit = cat.shopLimit
+  const offers = g.offered.map((id) => ({ id, ...shopOffer(id, bought, p.points, full, cat) }))
+  const spent = offers.filter((v) => v.sold).reduce((n, v) => n + v.cost, 0)
+  const last = bought.at(-1)
+  const shelves = offers.map(({ id, cost, reason, sold }) => {
+    const item = cat.tools[id]
+    const count = hand.filter((k) => k === id).length
+    const detail = reason || '点击购买'
+    return button('shopBuy:' + id,
+      `${itemSymbol(id)}<span><b>${item.name}${count ? '<em>×' + count + '</em>' : ''}</b>
+      <small>${itemSummary(id)}</small></span>
+      <strong>${sold ? '已购' : cost + ' 点'}${reason && !sold ? '<small>' + reason + '</small>' : ''}</strong>`,
+      'item-card shop-item' + (sold ? ' sold' : ''),
+      `title="${esc(item.help)}" aria-label="${item.name}，${detail}，${cost} 点" ${reason ? 'disabled' : ''}`)
+  }).join('')
+  const hint = full ? '背包已满，可先整理背包' : !offers.some((v) => !v.reason)
+    ? '道具点不足，可留到下次使用' : '点击即买 · 同款限购一件'
   return [
-    header,
+    '道具商店 · 到店 +' + cat.shopBonus + ' 道具点',
+    `<section class="commerce store-front instant-shop">
+      <div class="market-strip" role="status">${balance('剩余道具点', p.points + ' 点')}${balance('背包', hand.length + ' / ' + cat.handLimit)}
+        <div class="market-aside"><b>已买 ${bought.length} / ${limit} 件</b>${bought.length ? '下一件加 ' + bought.length + ' 点' : '首件原价 · 第二件 +1 · 第三件 +2'}</div>
+      </div>
+      <div class="shop-help"><b>${hint}</b><small>${last ? '刚买了' + cat.tools[last].name + ' · 共花 ' + spent + ' 点' : '买满 ' + limit + ' 件自动离店'}</small></div>
+      <div class="shelves">${shelves}</div>
+      <div class="checkout">${button('hand', '整理背包', 'outline')}<span>下次到店恢复原价和限购</span>${button('skip', '离店 · 结束回合', 'primary')}</div>
+    </section>`,
+  ]
+}
+
+// Away from the store this is a price guide. Supply tiles still offer
+// a single free item and allow previewing all three before claiming.
+export function storeWindow(choice) {
+  const p = me(), g = game(), cat = S.cat
+  if (!p) return ['道具商店', '停在商店才能用道具点购买。']
+  if (mine() && g.phase === 'shop') return shopPage(p, g, cat)
+  const free = mine() && g.phase === 'supply'
+  const ids = free ? g.offered : storeCards(S.rules)
+  const id = ids.includes(choice) ? choice : ids[0]
+  if (!id) return ['道具商店', '暂时没有可选道具。']
+  const hand = S.room.hand || []
+  const station = !free && g.phase !== 'done' ? nextStation(g, S.room.you, cat.sites, 'shop') : null
+  const reaches = station && station.steps <= 6 && canReachStation(g, station) && rollable() && hand.includes('plan')
+  const block = !free
+    ? station ? `下一家商店还有 ${station.steps} 格。停在商店才可购买。` : '仅供查阅'
+    : hand.length >= cat.handLimit ? '背包已满，可跳过补给。' : ''
+  const waiting = cat.rideRest[id] && rideTip(p, g.round)
+  const price = (k) => free ? '免费' : cat.pointPrices[k] + ' 点'
+  const list = ids.map((k) => {
+    const count = hand.filter((v) => v === k).length
+    return button('store:' + k,
+      `${itemSymbol(k)}<span><b>${cat.tools[k].name}${count ? '<em>×' + count + '</em>' : ''}</b><small>${itemSummary(k)}</small></span>
+      <strong class="${!free && cat.pointPrices[k] > p.points ? 'dim' : ''}">${price(k)}</strong>`,
+      'item-card', `aria-pressed="${k === id}"`)
+  }).join('')
+  const checkout = free
+    ? cta('accept:' + ids.indexOf(id), '免费领取', block)
+    : (station ? button('shopMap', icon('map', 15) + '查看商店路线', 'outline') : '') +
+      (reaches ? button('step:' + station.steps, '指定 ' + station.steps + ' 格到店', 'primary') : '')
+  return [
+    free ? '后勤补给 · 免费任选一件' : '道具价目表',
     `<section class="commerce store-front">
     <div class="market-strip">${balance('道具点', p.points + ' 点')}${balance('背包', hand.length + ' / ' + cat.handLimit)}
-      <div class="market-aside">${free ? '从三件道具中选一件' : visit}<br>${local ? '第 2 件加 1 点 · 第 3 件加 2 点' : free ? '免费领一件或跳过，随后结束回合' : '每次最多 3 件 · 第 2/3 件加 1/2 点'}</div></div>
+      <div class="market-aside">${free ? '从三件道具中选一件<br>领取或跳过后结束回合' : '到店领 ' + cat.shopBonus + ' 点 · 同款限 1 件<br>最多 3 件 · 第 2/3 件加 1/2 点'}</div></div>
     <div class="store-layout ${free ? 'sample-layout' : ''}"><div class="shelves ${free ? 'free-shelf' : ''}">${list}</div>
     <div class="item-focus">
      <div class="item-hero">${itemSymbol(id)}<b>${cat.tools[id].name}</b><small>${{ drive: '移动', hit: '干扰', estate: '建设', safe: '防护' }[cards[id][1]]} · ${cat.tools[id].target === 'passive' ? '自动触发' : cat.tools[id].target === 'landing' ? '到达后使用' : id === 'build' ? '自己回合使用' : id === 'plan' ? '代替掷骰' : '掷骰前使用'}</small></div>
      <div class="market-detail">${cat.tools[id].help}
      ${waiting ? '<div>' + waiting + '，可先放入背包。</div>' : ''}</div>
-     <div class="item-cost"><span>背包内已有 ${hand.filter((k) => k === id).length} 件</span><strong>${free ? '免费' : capped ? '原价 ' + cat.pointPrices[id] + ' 点' : (cart.length ? cat.pointPrices[id] + ' + ' + cart.length + ' = ' : '') + cost + ' 点'}</strong></div>${add}
+     <div class="item-cost"><span>背包内已有 ${hand.filter((k) => k === id).length} 件</span><strong>${price(id)}</strong></div>
      ${block ? tip(block) : ''}
     </div></div>
-    ${basket}<div class="checkout">${offer ? button('skip', cart.length ? '放弃购买' : '跳过', 'outline') : button('hand', '查看背包', 'outline')}
-      <span>${cart.length ? '结算后剩 ' + available + ' 点' : !block && !free ? '购后剩 ' + (p.points - cost) + ' 点' : ''}</span>
-      ${checkout}</div>
+    <div class="checkout">${free ? button('skip', '跳过', 'outline') : button('hand', '查看背包', 'outline')}${checkout}</div>
     </section>`,
   ]
 }

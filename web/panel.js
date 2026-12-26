@@ -172,7 +172,7 @@ function transport(g, r) {
     .join('')}</div>
     ${cooldown ? '<div class="cooldown">' + icon('time', 13) + cooldown + '</div>' : S.modeTravel !== 'walk' ? '<div class="cooldown">' + icon('time', 13) + rideForecast(S.modeTravel, g) + '</div>' : ''}
     <div class="roll-options">${button('roll', icon('arrow', 19) + `掷 ${count} 颗骰子　${count}–${count * 6} 格 <kbd>空格</kbd>`, 'primary main-op roll-now', S.connected ? '' : 'disabled')}
-      ${r.hand?.includes('plan') ? button('tool:plan', '指定步数', 'outline plan-now', 'title="用指定步数卡代替掷骰，可选 1–6 格"') : ''}</div>`
+      ${r.hand?.includes('plan') ? button('aim:plan', '指定步数', 'outline plan-now', 'title="用指定步数卡代替掷骰，可选 1–6 格"') : ''}</div>`
 }
 function choose(g, s, p) {
   const r = S.room,
@@ -196,7 +196,7 @@ function choose(g, s, p) {
         return (
           '<div class="callout">' +
           (directTool(S.aim)
-            ? (S.aim === 'wreck'
+            ? (S.aim === 'plan' ? '点骰面、点路格或按数字键 1–6，立即出发。' : S.aim === 'wreck'
                 ? '点扳手或对手建筑立即拆除。'
                 : '点数字或路面立即放置。绿色向前，蓝色向后。') + '右键取消，不消耗道具。'
             : '在地图中选择高亮目标，确认后使用' + S.cat.tools[S.aim].name + '。') +
@@ -234,8 +234,10 @@ function choose(g, s, p) {
     case 'spin':
       return main('spin', b.building === 'hotel' ? '转动宾馆入住转盘' : '转动加油站转盘')
     case 'target':
+      if (S.aim === 'eventLot')
+        return '<div class="callout">点亮起的大地选择改建用途，右键取消选择。</div>' + button('aimList', '查看所有可改建大地', 'outline aim-launch')
       return main(
-        'eventPick',
+        ['convert', 'park'].includes(g.choice) ? 'aim:eventLot' : 'eventPick',
         g.choice === 'convert'
           ? '改建对手的一宗大地'
           : g.choice === 'park'
@@ -246,9 +248,12 @@ function choose(g, s, p) {
       )
     case 'lottery':
       return `<div class="decide">${main('ticket', '到站选号 · 最多 3 注')}${cancel}</div>`
-    case 'shop':
+    case 'shop': {
+      const n = g.shopBought?.length || 0
+      return `<div class="decide">${main('store', n ? '继续购物 · 已买 ' + n + ' / ' + S.cat.shopLimit + ' 件' : '到店选购 · 已领 3 道具点')}${button('skip', '离店', 'outline')}</div>`
+    }
     case 'supply':
-      return `<div class="decide">${main('store', g.phase === 'shop' ? '到店选购 · 已领 3 道具点' : '免费选一件道具')}${cancel}</div>`
+      return `<div class="decide">${main('store', '免费选一件道具')}${cancel}</div>`
   }
   return ''
 }

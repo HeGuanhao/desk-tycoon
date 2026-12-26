@@ -3,7 +3,7 @@ import { portrait } from './people.js'
 import { invitationBlock } from './invite.js'
 import { playbackSpeeds } from './camera.js'
 import { itemSummary, itemSymbol, rideTip, storeCards } from './commerce.js'
-import { aimChoices, directTool, landingCardReady } from './targeting.js'
+import { aimChoices, landingCardReady } from './targeting.js'
 
 const close = () => button('dismiss', '关闭', 'outline')
 const footer = (html) => `<div class="dialog-end">${html}</div>`
@@ -131,10 +131,18 @@ function bagTile(i, id, p) {
   const count = inventory(i).filter((k) => k === id).length
   const owned = i === S.room.you && count > 0
   const state = owned ? readiness(id, p) : count ? timing(id) : '未持有'
-  const direct = owned && directTool(id) && aimChoices(id).length > 0
+  const mapHint = {
+    plan: '选骰面或点路格',
+    build: '点自己的建筑升级',
+    lower: '点对手建筑降级',
+    wreck: '地图选楼 · 点击即拆',
+    pit: '在地图上放置',
+    meet: '在地图上放置',
+  }[id]
+  const direct = owned && mapHint && aimChoices(id).length > 0
   return button(
     direct ? 'aim:' + id : owned ? 'tool:' + id : 'inspectItem:' + i + ':' + id,
-    `${itemSymbol(id)}<span><b>${S.cat.tools[id].name}</b><small>${itemSummary(id)}</small><em class="${state === '可使用' ? 'available' : ''}">${direct ? (id === 'wreck' ? '地图选楼 · 点击即拆' : '在地图上放置') : state}</em></span>
+    `${itemSymbol(id)}<span><b>${S.cat.tools[id].name}</b><small>${itemSummary(id)}</small><em class="${state === '可使用' ? 'available' : ''}">${direct ? mapHint : state}</em></span>
     <strong>×${count}</strong>`,
     'bag-tile' + (count ? '' : ' missing'),
   )

@@ -214,6 +214,9 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 			return nil, invalid
 		}
 	}
+	if !g.validShopVisit() {
+		return nil, invalid
+	}
 	for _, card := range g.Offered {
 		if _, ok := Tools[card]; !ok {
 			return nil, invalid

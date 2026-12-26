@@ -1,3 +1,4 @@
+import { diceLine } from './movement-notice.js'
 import { updatesPage } from './updates.js'
 import { backupPage } from './backups.js'
 import { issueArchive, districtBrief } from './newspaper.js'
@@ -23,6 +24,7 @@ import {
   locationName,
   posCode,
   instructions,
+  roadNote,
   waitLabel,
   canRemind,
   posName,
@@ -405,14 +407,12 @@ function tool(id) {
   } else if (t.target === 'player') {
     body += title('选择反向对象') + reversalTargets(g, S.room.you, can)
   } else if (t.target === 'steps') {
-    for (const { pos, arg } of pathChoices(p, S.room.you, g.plots, 6, g.returnRoad)) {
-      body += action(
-        'step:' + arg,
-        `${arg} 格　${posName(pos)}<small>${esc(stopText(pos))}</small>`,
-        'arrow',
-        !can,
-      )
-    }
+    const route = pathChoices(p, S.room.you, g.plots, 6, g.returnRoad)
+    body += '<div class="step-grid">' + route.map(({ pos, arg }) =>
+      button('step:' + arg,
+        diceLine([arg]) + '<b>' + esc(posName(pos)) + '</b><small>' + esc(stopText(pos)) + '</small>',
+        'outline', can ? '' : 'disabled')).join('') + '</div>'
+    if (route.length < 6) body += note('对手的路障会截停移动，只能选择路障以内的落点。')
   } else if (!t.target) body += end(btn('use:' + id + ':0', '使用并立即移动', can))
   else if (t.target !== 'passive') {
     const targets = landChoices(id)
@@ -463,7 +463,7 @@ function target(id, i) {
       row('相对位置', directionLabel(slot.offset)) +
       row('目标路格', esc(posName(i)) + ' · ' + (i < 120 ? posCode(i) : '支路 ' + (i % 5))) +
       row('当前路况', esc(stopText(i))) +
-      end(btn('tool:' + id, '重新选择', true, 'outline') + btn('use:' + id + ':' + i, '确认放置'))]
+      end(btn('aim:' + id, '重新选择', true, 'outline') + btn('use:' + id + ':' + i, '确认放置'))]
   }
   if (item.target === 'player') {
     const q = g.players[i]
@@ -498,7 +498,7 @@ function target(id, i) {
     '使用' + item.name,
     body +
       end(
-        btn('tool:' + id, '重新选择', true, 'outline') +
+        btn('aim:' + id, '重新选择', true, 'outline') +
           btn('use:' + id + ':' + i, id === 'build' ? '支付并升级' : '确认使用', toolReady(id)),
       ),
   ]
@@ -542,9 +542,9 @@ function guide() {
     <p>停在待售地才能买地。停在自有地可升一级，小地付基础地价的 25%，新局大地付 40%。指定升级卡每回合可独立使用一次，任选自己的地产，照常付费。强制收购卡可买下本次停到的对手住宅、宾馆、加油站或研究中心，任意等级均可。支付基础地价的 150% 加已有升级费，保留等级。须有主动道具次数，待拆地不能收购。</p>
     <p>降级后仍有楼层就保留产权。降到零级、火灾或拆楼卡拆除时，退回购地和付费升级款，地块无主待售，不能用升级卡复建。点背包里的拆楼卡，用扳手点中对手建筑立即拆除，右键或点「取消」可退出选楼。防拆盾自动抵挡一次拆除或降层。</p>
     <h4>道具与商店</h4>
-    <p>开局 6 道具点。停在商店先领 3 点，每次可选 1–3 件或保留点数。第 2 件加 1 点，第 3 件加 2 点，下次到店恢复原价。每满 10 期市长给每人 3 点，随机事件也能送点。点背包里的路障或地雷，再点地图上前后 1–6 格的空闲路面即可放置，不限产权。绿色向前，蓝色向后，右键取消不耗卡。路障拦停第一个经过的对手，地雷在有人停下时引爆，也会伤到自己。触发一次后立即消失。</p>
+    <p>开局 6 道具点。停在商店先领 3 点，点道具立即扣点入包，同一次到店限买 3 件不同道具。第 2 件加 1 点，第 3 件加 2 点，下次到店恢复原价。每满 10 期市长给每人 3 点，随机事件也能送点。用指定步数卡时，点骰面、点地图上的步数或按数字键 1–6 即可出发。升级、降级和拆楼也能直接在地图上选楼。点背包里的路障或地雷，再点地图上前后 1–6 格的空闲路面即可放置，不限产权。绿色向前，蓝色向后，右键取消不耗卡。路障拦停第一个经过的对手，地雷在有人停下时引爆，也会伤到自己。触发一次后立即消失。</p>
     <h4>主路与支路</h4>
-    <p>主路 120 格。礼盒每 5 期换一批，避开人物、路障和上一批未领取的位置。正向经过财务中心领 16 万、2 道具点和随机道具，正好停下多领 6 万。固定反向格只有 033、071、104 三处。反向格和反向卡都会切换行进方向，直到下次反向。反向卡可指定自己或对手，用完仍能掷骰。出院、出狱后先走四个单向格，第五步汇入主路。急诊入口和稽查岗各一格。住院或服刑暂停 3 天，期间不能收租，重复中招最多补满 3 天。指定事件可选对手，街区事件可同时影响站在同一街上的所有人。</p>
+    <p>主路 120 格。路边红包每 3 期换位置，礼盒每 5 期换位置，避开人物、路障、地雷和上一批未领取的位置。鼠标移到图例上的红包或礼盒，可以查看分布和下次刷新时间。正向经过财务中心领 16 万、2 道具点和随机道具，正好停下多领 6 万。固定反向格只有 033、071、104 三处。反向格和反向卡都会切换行进方向，直到下次反向。反向卡可指定自己或对手，用完仍能掷骰。出院、出狱后先走四个单向格，第五步汇入主路。急诊入口和稽查岗各一格。只有最后一步正好走到才触发，路过或被路障提前截停都不触发。住院或服刑暂停 3 天，期间不能收租，重复中招最多补满 3 天。指定事件可选对手，街区事件可同时影响站在同一街上的所有人。</p>
     <h4>资金与胜负</h4>
     <p>起始资金 120 万。前 30 期末发预算 8 万，之后每期末发 4.5 万，每宗小地另加 1,000，最多另加 1.5 万。最后一期不发下期预算或周转补贴。每满 5 期，发放预算后现金与股票合计不足 70 万的玩家可再获差额补贴，最多 25 万。每期掷骰前最多买卖一笔股票，新买入后总仓位不能超过总资产的 15%。每期有涨有跌，常规涨跌不超过 3%。问号格的个股消息让股价当场涨跌 6%–8%，园区新闻让收盘价涨跌 4%–5%。同一期不叠加，下期恢复常规波动。</p>
     <p>只有停在彩票站才能购买 01–99 号独占彩票。一次最多 3 注，依次 1 万、2 万、3 万，下次到站重新计价。每 15 期末开奖，保底 10 万加全体票款。无人中奖则号码与票款顺延，保底再加 10 万。中奖后清空所有号码，保底重置。最后一次开奖后停止售票。</p>
@@ -569,16 +569,16 @@ function roadInfo() {
   const lines = [
     ['pay', '正向路过发薪，停留有额外奖励'],
     ['chance', '随机消息、奖励或街区事件'],
-    ['shop', '停在此处先领 3 道具点，可买 1–3 件或攒点离开'],
-    ['gift', '礼盒 · 随机获得一件道具，每 5 期换一批位置'],
+    ['shop', '到店领 3 道具点，点击即买，最多 3 件且同款限 1 件'],
+    ['gift', roadNote('bag', game())],
     ['supply', '固定补给点 · 三件道具中免费选一件'],
-    ['cash', '拾取红包，增加 8 万资金'],
+    ['cash', roadNote('cash', game())],
     ['turn', '切换行进方向，直到再遇反向效果'],
     ['meeting', '下一位经过的对手必须停在这里'],
   ]
   if (S.rules.lottery) lines.push(['lottery', '到站选 1–3 注，每 15 期末开奖'])
-  if (S.rules.hospital) lines.push(['hospital', '停在急诊入口，住院 3 天'], ['pit', '踩中地雷，前往中心医院'])
-  if (S.rules.jail) lines.push(['jail', '停在稽查岗，入狱 3 天'])
+  if (S.rules.hospital) lines.push(['hospital', '最后一步走到急诊入口，住院 3 天'], ['pit', '踩中地雷，前往中心医院'])
+  if (S.rules.jail) lines.push(['jail', '最后一步走到稽查岗，入狱 3 天'])
   return [
     '路面图例',
     lines
@@ -657,7 +657,7 @@ function content(a) {
       ]
     }
     case 'store':
-      return storeWindow(arg, arg2)
+      return storeWindow(arg)
     case 'ticket':
       return lotteryWindow(arg)
     case 'spin':
@@ -665,7 +665,7 @@ function content(a) {
     case 'receipt':
       return visitWindow(true)
     case 'eventPick':
-      return eventWindow()
+      return eventWindow(arg == null ? null : i)
     case 'issues':
       return issueArchive(arg)
     case 'eventBook':

@@ -169,7 +169,7 @@ func (g *Game) botBuilding(i int) int {
 // the same slot surcharge and capacity rules as checkoutShop.
 func (g *Game) botShop(reserve int) Action {
 	p := &g.Players[g.Current]
-	limit := min(ShopLimit, HandLimit-len(p.Hand))
+	limit := min(ShopLimit-len(g.ShopBought), HandLimit-len(p.Hand))
 	if g.Phase == "supply" {
 		limit = min(limit, 1)
 	}
@@ -230,11 +230,11 @@ func (g *Game) botShop(reserve int) Action {
 	for slot := 0; slot < limit; slot++ {
 		best, score := -1, 0
 		for j, k := range g.Offered {
-			cost := PointPrices[k] + slot
+			cost := PointPrices[k] + len(g.ShopBought) + slot
 			if g.Phase == "shop" && cost > budget {
 				continue
 			}
-			if slices.Contains(a.Picks, j) {
+			if slices.Contains(g.ShopBought, k) || slices.ContainsFunc(a.Picks, func(pick int) bool { return g.Offered[pick] == k }) {
 				continue
 			}
 			// Deterministic tie breaking gives different seats different
@@ -260,7 +260,7 @@ func (g *Game) botShop(reserve int) Action {
 			return a
 		}
 		a.Picks = append(a.Picks, best)
-		budget -= PointPrices[g.Offered[best]] + slot
+		budget -= PointPrices[g.Offered[best]] + len(g.ShopBought) + slot
 	}
 	if len(a.Picks) == 0 {
 		return Action{Type: "skip"}

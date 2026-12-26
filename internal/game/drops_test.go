@@ -6,10 +6,10 @@ import (
 	"testing"
 )
 
-func giftLocations(g *Game) map[int]bool {
+func dropLocations(g *Game, kind string) map[int]bool {
 	bags := make(map[int]bool)
 	for i, b := range g.Plots {
-		if b.Hazard == "bag" {
+		if b.Hazard == kind {
 			bags[i] = true
 		}
 	}
@@ -20,7 +20,7 @@ func TestFivePeriodGiftsAndThreePeriodTraffic(t *testing.T) {
 	for seed := int64(0); seed < 60; seed++ {
 		g := New([]string{"甲", "乙", "丙", "丁"}, 20, seed)
 		g.Rules.DrawFirst = false
-		bags := giftLocations(g)
+		bags := dropLocations(g, "bag")
 		if len(bags) != 6 {
 			t.Fatal("wrong opening gift count")
 		}
@@ -35,7 +35,8 @@ func TestFivePeriodGiftsAndThreePeriodTraffic(t *testing.T) {
 		for _, i := range []int{1, 2, 3, 4} {
 			g.Plots[i].Hazard = ""
 		}
-		bags = giftLocations(g)
+		bags = dropLocations(g, "bag")
+		packets := dropLocations(g, "cash")
 		for round := 2; round <= 16; round++ {
 			if round == 6 {
 				data, err := json.Marshal(g.Checkpoint())
@@ -54,7 +55,7 @@ func TestFivePeriodGiftsAndThreePeriodTraffic(t *testing.T) {
 			if g.Round != round {
 				t.Fatalf("period %d, want %d", g.Round, round)
 			}
-			current := giftLocations(g)
+			current := dropLocations(g, "bag")
 			if (round-1)%5 == 0 {
 				if len(current) != 6 {
 					t.Fatal("six gifts must return on refresh")
@@ -70,6 +71,20 @@ func TestFivePeriodGiftsAndThreePeriodTraffic(t *testing.T) {
 			if !g.Plots[4].Meeting || g.Plots[12].Hazard != "pit" || !g.Plots[12].Placed {
 				t.Fatal("hazard refresh disturbed a player obstacle")
 			}
+			now := dropLocations(g, "cash")
+			if (round-1)%3 == 0 {
+				if len(now) != 2 {
+					t.Fatal("missing packets")
+				}
+				for pos := range now {
+					if packets[pos] || pos <= 4 || pos == 12 || bags[pos] {
+						t.Fatalf("period %d packet on old or reserved cell %d", round, pos)
+					}
+				}
+			} else if !reflect.DeepEqual(now, packets) {
+				t.Fatalf("packets changed too early at %d", round)
+			}
+			packets = now
 			bags = current
 		}
 	}
@@ -88,7 +103,7 @@ func TestGiftRefreshRespectsOccupiedCells(t *testing.T) {
 	g.Plots[2].Hazard = "bag"
 	g.Plots[3].Hazard = "cash"
 	g.refreshHazards()
-	if !reflect.DeepEqual(giftLocations(g), map[int]bool{4: true}) || g.Plots[3].Hazard != "cash" {
+	if !reflect.DeepEqual(dropLocations(g, "bag"), map[int]bool{4: true}) || g.Plots[3].Hazard != "cash" {
 		t.Fatal("gift refresh should leave insufficient slots unfilled")
 	}
 }

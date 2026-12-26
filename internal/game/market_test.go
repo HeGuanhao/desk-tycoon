@@ -3,6 +3,7 @@ package game
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -44,7 +45,7 @@ func TestStoreCurrencyAndRestore(t *testing.T) {
 		t.Fatal(p)
 	}
 	p.Pos = 7
-	g.land(1)
+	g.land(1, true)
 	if g.Phase != "shop" || g.Cost != 0 {
 		t.Fatal("no store")
 	}
@@ -301,5 +302,73 @@ func TestArrivalSummaryIsScopedToOneMove(t *testing.T) {
 	g.move(1, nil)
 	if g.Phase != "buy" || g.Current != 0 || !strings.Contains(g.Last.Outcome, "+80000") {
 		t.Fatal("did not keep purchase pending", g.Last, g.Phase)
+	}
+}
+
+func TestShopInstantPurchaseSurvivesReconnect(t *testing.T) {
+	g := fresh()
+	g.move(7, nil)
+	g.Players[0].Points = 24
+	g.Players[0].Hand = []string{"bike"}
+	buy := func(card string) Action { return Action{Type: "shop", Card: card} }
+	check(t, g, buy("bike"))
+	if p := g.Players[0]; p.Points != 22 || len(p.Hand) != 2 || g.Phase != "shop" || !slices.Equal(g.ShopBought, []string{"bike"}) {
+		t.Fatal("not debited immediately", p)
+	}
+	rejectProperty(t, g, buy("bike"), buy(""), buy("unknown"), Action{Type: "shop", Card: "plan", Picks: []int{1}})
+	check(t, g, Action{Type: "discard", Card: "bike"})
+	g = continueGame(t, g)
+	rejectProperty(t, g, buy("bike"), Action{Type: "accept", Arg: slices.Index(g.Offered, "bike")})
+	check(t, g, buy("plan"))
+	if g.Players[0].Points != 17 || g.Current != 0 || len(g.Activity) != 0 {
+		t.Fatal("second purchase", g.Players[0], g.Activity)
+	}
+	g = continueGame(t, g)
+	check(t, g, buy("pit"))
+	p := g.Players[0]
+	if p.Points != 10 || !slices.Equal(p.Hand, []string{"bike", "plan", "pit"}) || g.Current != 1 || len(g.ShopBought) != 0 || len(g.Activity) != 1 {
+		t.Fatal("third purchase", p, g.Activity)
+	}
+	r := g.Activity[0]
+	if r.Kind != "shop" || r.Spent != 14 || !slices.Equal(r.Purchases, p.Hand) {
+		t.Fatal(r)
+	}
+	if g.Apply(0, buy("reverse")) == nil {
+		t.Fatal("order after leaving")
+	}
+	g.move(7, nil)
+	check(t, g, buy("bike"))
+	check(t, g, Action{Type: "skip"})
+	if g.Players[1].Points != 7 || !g.Players[1].has("bike") || g.Activity[1].Kind != "shop" || g.Activity[1].Spent != 2 {
+		t.Fatal("lost order or stale mark on the next visit", g.Activity)
+	}
+}
+
+func TestShopRestrictionsAndTakeover(t *testing.T) {
+	g := fresh()
+	g.move(7, nil)
+	check(t, g, Action{Type: "shop", Card: "wreck"})
+	rejectProperty(t, g, Action{Type: "shop", Card: "bike"})
+	g.Players[0].Points = 30
+	full := make([]string, HandLimit)
+	for i := range full {
+		full[i] = "bike"
+	}
+	g.Players[0].Hand = full
+	rejectProperty(t, g, Action{Type: "shop", Card: "bike"})
+	g.Players[0].Hand = nil
+	g = continueGame(t, g)
+	check(t, g, g.BotAction())
+	r := g.Activity[0]
+	if len(r.Purchases) != 3 || r.Purchases[0] != "wreck" || slices.Contains(r.Purchases[1:], "wreck") || r.Spent != 39-g.Players[0].Points {
+		t.Fatal("autoplay lost prior visit", r)
+	}
+	g = fresh()
+	g.move(7, nil)
+	for _, ids := range [][]string{{"bike", "bike"}, {"bike", "plan", "car"}, {"missing"}} {
+		g.ShopBought = ids
+		if _, err := g.Checkpoint().Restore(1); err == nil {
+			t.Fatal("invalid visit restored", ids)
+		}
 	}
 }

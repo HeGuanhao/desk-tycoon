@@ -27,22 +27,29 @@ func (g *Game) arriveShop() {
 	p := &g.Players[g.Current]
 	p.Points += ShopBonus
 	g.ShopAwarded = true
+	g.ShopBought = nil
 	g.notice(g.Current, 0, "到达道具商店，获得 %d 道具点，现有 %d 点", ShopBonus, p.Points)
 	g.Phase, g.Cost, g.Offered = "shop", 0, g.cards()
 }
 
-// Validate the whole basket before mutating anything. Arg keeps single
-// purchases compatible with existing clients and saved rooms.
+// A click buys one item immediately. Bots and older clients may still
+// finish with a batch. All paths share the same visit ledger, even if
+// a player discards a purchase, reconnects, or hands the seat to a bot.
 func (g *Game) checkoutShop(a Action) error {
 	p := &g.Players[g.Current]
 	if g.Phase != "shop" || p.Pos < 0 || p.Pos >= Loop || g.site(p.Pos).Kind != "shop" {
 		return errors.New("只有停在道具商店才能购买")
 	}
 	picks := a.Picks
-	if picks == nil {
+	if a.Type == "shop" {
+		if picks != nil || a.Card == "" {
+			return errors.New("请点击一件道具购买")
+		}
+		picks = []int{slices.Index(g.Offered, a.Card)}
+	} else if picks == nil {
 		picks = []int{a.Arg}
 	}
-	if len(picks) < 1 || len(picks) > ShopLimit {
+	if len(picks) < 1 || len(g.ShopBought)+len(picks) > ShopLimit {
 		return errors.New("每次到店限购 1–3 件道具")
 	}
 	if len(p.Hand)+len(picks) > HandLimit {
@@ -59,20 +66,37 @@ func (g *Game) checkoutShop(a Action) error {
 		if !slices.Contains(allowed, card) || PointPrices[card] <= 0 {
 			return errors.New("本局未出售该道具")
 		}
+		if slices.Contains(g.ShopBought, card) || slices.Contains(basket, card) {
+			return errors.New("每次到店同一种道具只能买一件")
+		}
 		basket = append(basket, card)
 		labels = append(labels, Tools[card].Name)
-		total += PointPrices[card] + slot
+		total += PointPrices[card] + len(g.ShopBought) + slot
 	}
 	if p.Points < total {
 		return errors.New("道具点不足")
 	}
 	p.Points -= total
 	p.Hand = append(p.Hand, basket...)
+	g.ShopBought = append(g.ShopBought, basket...)
 	g.notice(g.Current, 0, "用 %d 道具点购买%s，剩余 %d 点", total, strings.Join(labels, "、"), p.Points)
-	if t := g.tracking; t != nil {
-		t.card, t.purchases, t.spent = basket[0], basket, total
-	}
 	return nil
+}
+
+func (g *Game) validShopVisit() bool {
+	if len(g.ShopBought) == 0 {
+		return true
+	}
+	if g.Phase != "shop" || !g.ShopAwarded || len(g.ShopBought) >= ShopLimit {
+		return false
+	}
+	allowed := g.cards()
+	for i, id := range g.ShopBought {
+		if !slices.Contains(allowed, id) || !slices.Contains(g.Offered, id) || slices.Contains(g.ShopBought[:i], id) {
+			return false
+		}
+	}
+	return true
 }
 
 // Carry the unsold portion of the cost through partial and forced sales.
@@ -124,8 +148,24 @@ func (g *Game) changeQuote(i, delta int) {
 	g.History[i] = append(g.History[i], g.Prices[i])
 }
 
-func (g *Game) marketNews(positive bool) string {
+// A queued story must reflect ownership when the price moved, not after
+// somebody sold the stock later in the round. Quotes themselves stay public.
+type StockNews struct {
+	Ticker  int     `json:"ticker"`
+	Holders [4]bool `json:"holders"`
+}
+
+func (g *Game) stockNews(ticker int) *StockNews {
+	info := &StockNews{Ticker: ticker}
+	for seat, p := range g.Players {
+		info.Holders[seat] = p.Shares[ticker] > 0
+	}
+	return info
+}
+
+func (g *Game) marketNews(positive bool, report *EventReport) string {
 	i := g.pickEventTarget(g.newsCandidates())
+	report.Stock = g.stockNews(i)
 	old := g.Prices[i]
 	change := min(old*ShockLimit/100, (old*(600+g.rng.Intn(201))+9999)/10000)
 	if !positive {

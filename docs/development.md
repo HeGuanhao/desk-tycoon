@@ -93,7 +93,7 @@ node --test web.test.mjs
 正式版的构建命令会嵌入网页、版本和多尺寸托盘图标，目标是 Windows x64。使用 Go 的 `-H=windowsgui` 隐藏终端。可从支持 Go 的平台在项目根目录运行以下命令。
 
 ```sh
-go run ./cmd/package-windows -version v1.5.0
+go run ./cmd/package-windows -version v1.5.1
 ```
 
 版本号可换成要发布的标签，留空为 `dev`。输出目录 `dist/` 包含可执行文件、带快速说明和 Three.js 许可的 ZIP，以及两个文件的 SHA-256 校验值。网页资源从 `web/` 嵌入，更新前端后需要重新构建。
@@ -109,7 +109,7 @@ windres.exe -I resources -i resources/icon.rc -O coff -o icon_windows_amd64.syso
 在 Windows 的 PowerShell 7 中运行以下命令可验证校验值、图形界面子系统、解压后的版本、回环端口启动和离线资源。验证使用临时端口、禁用存档，不会修改正在玩的对局。
 
 ```powershell
-./scripts/check-package.ps1 -Version v1.5.0
+./scripts/check-package.ps1 -Version v1.5.1
 ```
 
 ### 托盘与存档测试
@@ -128,7 +128,7 @@ try {
 
 ## GitHub 版本发布
 
-先在主分支检查本次修改和 [发布说明](release.md)，更新其中的版本与下载链接。推送形如 `v1.5.0` 的正式标签后，[发布工作流](../.github/workflows/release.yml) 依次执行三项任务。
+先在主分支检查本次修改和 [发布说明](release.md)，更新其中的版本与下载链接。推送形如 `v1.5.1` 的正式标签后，[发布工作流](../.github/workflows/release.yml) 依次执行三项任务。
 
 1. Windows 机器执行 Go 静态检查、后端测试、浏览器规则测试、打包和实际启动验证。只上传这一份 EXE、ZIP 和 `SHA256SUMS.txt` 供后续任务使用。
 2. 签名任务使用独立的 `desk-tycoon-release` 环境。先编译 [签名工具](../cmd/sign-update/)，校验 Windows 产物，再仅给签名步骤注入环境密钥。工具会对最终 EXE 计算摘要，生成 `desk-tycoon-update.json`，并用程序内置公钥立即验签。签名后禁止重新构建 EXE。
@@ -141,8 +141,8 @@ try {
 从同一正式版下载 `desk-tycoon.exe`、`desk-tycoon-update.json`、`desk-tycoon-windows-x64.zip` 和 `SHA256SUMS.txt`，放在 `dist` 目录。使用可信来源的仓库代码及内置公钥。下面的第一条命令只读取清单和 EXE，不需要私钥，也不运行下载的程序。第二条命令先验签，再检查 ZIP、校验值和 Windows 实际启动。
 
 ```powershell
-go run ./cmd/sign-update -verify -version v1.5.0 -dir dist
-./scripts/check-package.ps1 -Version v1.5.0 -Directory dist -RequireSignature
+go run ./cmd/sign-update -verify -version v1.5.1 -dir dist
+./scripts/check-package.ps1 -Version v1.5.1 -Directory dist -RequireSignature
 ```
 
 Ed25519 签名覆盖官方 Windows x64 更新程序的元数据。ZIP 和演示视频不在这份清单里。它也不会改变 Windows 的 Authenticode 发布者提示。
@@ -172,8 +172,8 @@ Ed25519 签名覆盖官方 Windows x64 更新程序的元数据。ZIP 和演示�
 
 [道具使用和奖励](../internal/game/effects.go) 使用单调递增的序号。前端只处理上一次同步后新增的记录，避免重连回放。施工特效使用地块中心的投影，切换地图、倍速和减少动态效果都需检查。
 
-声音使用 Web Audio。默认静音，选择开启后由浏览器按需加载 `web/audio/` 下的九个 MP3。乐曲、音效和四个虚构角色的普通话录音均随程序提供。[原录音索引](../web/sound-cues.js) 和[补充录音索引](../web/reactions.js) 中的起点与时长单位为秒。不同座位独立轮换同一场景的台词。日夜切换控制同一音源的速度、音量和低通滤波，静音前根据实际速度累计播放位置。变更音频时同步核对索引、页面试听、报表静音和暂停恢复。
+声音使用 Web Audio。默认静音，选择开启后由浏览器按需加载 `web/audio/` 下的十三个 MP3。乐曲、音效和四个虚构角色的普通话录音均随程序提供。[原录音索引](../web/sound-cues.js) 和[补充录音索引](../web/reactions.js) 中的起点与时长单位为秒。不同座位独立轮换同一场景的台词。行情事件在结算时保存股票编号和四个席位是否持有该股票，客户端用这份记录挑选对应台词。旧记录缺少持仓信息时跳过这类台词。日夜切换控制同一音源的速度、音量和低通滤波，静音前根据实际速度累计播放位置。变更音频时同步核对索引、页面试听、报表静音和暂停恢复。
 
 ## 实机演示
 
-[首页动图](demo/play.gif) 和 [完整视频](demo/desk-tycoon-3d.mp4) 使用实际客户端和本机测试房间录制。为集中展示操作，不同片段预设了不同局面，包含地图选楼与布置地雷、三件购物、研究中心、人机决策、载具、转盘、开奖、园区动态、月报和声音设置。视频按操作分章，支持章节的播放器可以直接跳转。正式构建不包含录制用的局面。
+[首页动图](demo/play.gif) 和 [完整视频](demo/desk-tycoon-3d.mp4) 使用实际客户端和本机测试房间录制。为集中展示操作，不同片段预设了不同局面，包含地图选楼与布置地雷、图例查找红包、指定步数、到店逐件购买、研究中心、人机决策、载具、转盘、开奖、园区动态、月报和声音设置。视频按操作分章，支持章节的播放器可以直接跳转。正式构建不包含录制用的局面。

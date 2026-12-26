@@ -3,7 +3,7 @@ import { updatesPage } from './web/updates.js'
 import test from 'node:test'
 import { boardView, fromPlan, stopXZ, outline, units, panAfterOrbit } from './web/table-view.js'
 import { T, Batch, disposeGeo } from './web/solid.js'
-import { wheelAngle } from './web/visits.js'
+import { wheelAngle, eventLots } from './web/visits.js'
 import { faceNormals, holdArm, pipOrder, releaseTime, throwPose, throwTiming } from './web/throw-path.js'
 import { landingRotation } from './web/throw-stage.js'
 import { sightLines } from './web/sight.js'
@@ -767,6 +767,26 @@ test('step choices stop at a rival roadblock and follow the correct return lane'
   )
 })
 
+test('remodelling on the board only selects eligible opponent lots and preserves each plot anchor', () => {
+  const sites = Array.from({ length: 8 }, (_, i) => ({ kind:'large', anchor: i === 1 || i === 3 ? 2 : i }))
+  sites[5].kind = 'small'
+  const plots = sites.map(() => ({ owner: 1, level: 2, building: 'hotel' }))
+  plots[0].owner = 0
+  plots[4].building = 'park'
+  plots[6].due = 12
+  plots[7].owner = -1
+  const g = { plots, phase: 'target', current: 0, choice: 'convert' }
+  const ids = () => eventLots(g, sites).map((b) => b.pos)
+  assert.deepEqual(ids(), [2,4])
+  g.choice = 'park'
+  assert.deepEqual(ids(), [2,6])
+  g.choice = 'jail'
+  assert.deepEqual(ids(), [])
+  g.choice = 'convert'
+  g.phase = 'roll'
+  assert.deepEqual(ids(), [])
+})
+
 test('targeting separates paid remote upgrades, physical stops and onsite-only purchases', () => {
   const before = { room: S.room, cat: S.cat, aim: S.aim }
   try {
@@ -825,6 +845,11 @@ test('targeting separates paid remote upgrades, physical stops and onsite-only p
     assert.equal(aimResult(8).arg, 6)
     assert.equal(aimResult(9, true).arg, 6)
     assert.ok(!aimResult(10))
+    g.players[0].pos = 6
+    assert.equal(aimResult(9, true), null, 'do not infer steps from a building with multiple possible stops')
+    assert.equal(aimResult(8).arg, 2)
+    assert.equal(aimResult(10).arg, 4)
+    g.players[0].pos = 2
     S.aim = 'wreck'
     assert.equal(aimChoices().length, 1)
     assert.equal(aimResult(8), null)
@@ -929,6 +954,8 @@ test('changed colours, levels and footprints repaint the exact affected road sto
   g.plots[24].hazard = 'cash'
   d = updatePlan(g, c)
   assert.deepEqual([...d.tiles], [8, 9, 10, 24])
+  assert.deepEqual(d.fresh, [24])
+  assert.deepEqual(updatePlan(g, c).fresh, [])
   assert.deepEqual(
     d.lots.map((p) => p.id),
     [9],
@@ -943,10 +970,15 @@ test('changed colours, levels and footprints repaint the exact affected road sto
   assert.equal(marks[21], 'gift')
   assert.equal(roadNote('bag', { round: 5, rounds: 20 }), '礼盒 · 随机获得一件道具 · 第 6 期刷新')
   assert.match(roadNote('bag', { round: 6, rounds: 20 }), /11 期刷新/)
+  assert.match(roadNote('cash', { round: 3, rounds: 20 }), /红包.*8 万.*4 期刷新/)
+  assert.match(roadNote('cash', { round: 4, rounds: 20 }), /7 期刷新/)
+  assert.match(roadNote('cash', { round: 19, rounds: 20 }), /最后一批/)
   assert.match(roadNote('bag', { round: 16, rounds: 20 }), /最后一批/)
   g.plots[21].hazard = ''
   g.plots[41].hazard = 'bag'
-  assert.deepEqual([...updatePlan(g, c).tiles], [21, 41])
+  d = updatePlan(g, c)
+  assert.deepEqual([...d.tiles], [21, 41])
+  assert.deepEqual(d.fresh, [41])
   assert.equal(marks[21], undefined)
   assert.equal(marks[41], 'gift')
   assert.equal(marks[11], 'supply')
@@ -2115,7 +2147,7 @@ test('one-use road markers clear on the exact square and reveal its original ser
 
 import { gardenFloor, gardenPieces } from './web/diorama.js'
 import { districtBrief, duePeriod } from './web/newspaper.js'
-import { shopBasket } from './web/commerce.js'
+import { shopOffer, storeWindow } from './web/commerce.js'
 import { fuelRange, homeRent, facilityOutput } from './web/tariffs.js'
 import { resultVoices, eventVoices } from './web/sound.js'
 
@@ -2232,7 +2264,7 @@ test('开奖使用封存的四席票根，仅中奖者变换姿势，历史回�
   assert.ok(players.every((p) => p.tickets[0] === 97))
 })
 
-test('购物篮重算每一件的递增价，住宅封顶、油费与资产页均使用房间配置', () => {
+test('商店逐件加价并锁定已购款，住宅封顶、油费与资产页均使用房间配置', () => {
   const cat = {
     shopLimit: 3,
     pointPrices: { bike: 2, meet: 4, pit: 5 },
@@ -2240,10 +2272,13 @@ test('购物篮重算每一件的递增价，住宅封顶、油费与资产页�
     rentCaps: [0, 27000, 32000, 37000, 41000, 45000],
     fuelStep: 2000,
   }
-  const costs = (raw) => shopBasket(raw, ['bike', 'meet', 'pit'], cat).map((o) => o.cost)
-  assert.deepEqual(costs('0,0,2,1'), [2, 3, 7])
-  assert.deepEqual(costs('2,1'), [5, 5])
-  assert.deepEqual(costs('0,,x,-1,1'), [2, 5])
+  const offer = (id, sold, n = 9, full = false) => shopOffer(id, sold, n, full, cat)
+  assert.deepEqual(offer('bike', []), { cost: 2, reason: '', sold: false })
+  assert.deepEqual(offer('bike', ['bike']), { cost: 2, reason: '已购', sold: true })
+  assert.equal(offer('meet', ['bike']).cost, 5)
+  assert.equal(offer('pit', ['bike', 'meet']).cost, 7)
+  assert.equal(offer('pit', ['bike', 'meet'], 5).reason, '差 2 点')
+  assert.equal(offer('pit', [], 9, true).reason, '背包满')
   assert.equal(homeRent(cat, 220000, 5, 240), 45000)
   assert.equal(homeRent(cat, 180000, 2, 20), 25920)
   assert.equal(fuelRange(cat, 58000), '6.0–7.0 万')
@@ -2319,4 +2354,61 @@ test('园景的实体几何不侵占产权地块和可走路面', () => {
     for (const [u, v, w, id] of floors) if (Math.abs(x - u) < w && Math.abs(z - v) < w) occupied.add(id)
   }
   assert.deepEqual([...occupied], [])
+})
+
+test('股票新闻按事发持仓、涨跌和正确席位配音，未持股时明确说明没买', () => {
+  for (let who = 0; who < 4; who++) {
+    const ranges = []
+    for (const [id, up, city] of [['news', true, false], ['downturn', false, false], ['liftoff', true, true], ['typo', false, true]]) {
+      for (const held of [true, false]) {
+        const holders = Array(4).fill(!held)
+        holders[who] = held
+        const item = { id, stock: { ticker: 1, holders } }
+        if (!city) item.who = who
+        const scene = held ? (up ? 'stockUp' : 'stockDown') : up ? 'missedRise' : 'avoidedLoss'
+        assert.deepEqual(eventVoices(item, !up, city ? who : (who + 1) % 4), [[who, scene]])
+        const voices = reactionChoices(who, scene)
+        assert.ok(voices.length)
+        for (const voice of voices) {
+          assert.equal(voice.file, 'voice-market-' + who)
+          if (!city) ranges.push(voice.range)
+          const line = voice.range[2]
+          assert.match(line, held ? (up ? /涨|买对/ : /跌|亏/) : (up ? /可惜/ : /幸好|还好/))
+          if (!held) assert.match(line, /没买/)
+        }
+      }
+    }
+    const clip = readFileSync(new URL('./web/audio/voice-market-' + who + '.mp3', import.meta.url))
+    assert.equal(clip.subarray(0,3).toString(), 'ID3')
+    let last = 0
+    for (const [at, duration] of ranges.sort((a,b) => a[0]-b[0])) {
+      assert.ok(at > last && duration > .65)
+      last = at + duration
+    }
+    assert.ok(clip.length / 10000 >= last)
+  }
+  assert.deepEqual(eventVoices({ id: 'news', who: 1 }, false), [])
+})
+
+test('商店即购与只读价目表、三选一免费补给互不串用', () => {
+  const before = { cat: S.cat, room: S.room, rules: S.rules }
+  try {
+    S.rules = { hospital: true, jail: true, damage: true }
+    const ids = storeCards(S.rules)
+    const g = { phase: 'shop', current: 0, round: 4, offered: ids, shopBought: ['plan'], players: [{ points: 9, pos: 7 }] }
+    S.room = { hand: ['plan', 'bike'], game: g, members: [{}], you: 0 }
+    S.cat = { tools: Object.fromEntries(ids.map(k => [k, { name:k, help:k + '详情' }])),
+       pointPrices: Object.fromEntries(ids.map(k => [k, k === 'wreck' ? 9 : 3])), rideRest:{}, handLimit:6, shopBonus:3, shopLimit:3 }
+    const shop = storeWindow()[1]
+    assert.match(shop, /shopBuy:plan"[^>]*disabled/)
+    assert.match(shop, /shopBuy:bike"[^>]*点击购买，4 点"\s*>/)
+    assert.match(shop, /shopBuy:wreck"[^>]*disabled/)
+    assert.doesNotMatch(shop,/加入清单|buyCards|basket|undefined/)
+    g.phase = 'supply'
+    g.offered = ['bike','plan','car']
+    assert.match(storeWindow('car')[1], /data-a="accept:2"/)
+    assert.doesNotMatch(storeWindow()[1], /shopBuy/)
+    g.phase = 'done'
+    assert.doesNotMatch(storeWindow()[1], /shopBuy|data-a="accept/)
+  } finally { Object.assign(S, before) }
 })

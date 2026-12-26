@@ -108,13 +108,17 @@ function artwork(info, lazy = false) {
   return `<img src="/events/${encodeURIComponent(info.id)}.webp" alt="${esc(info.title)}" width="500" height="330" ${lazy ? 'loading="lazy"' : 'fetchpriority="high"'}>`
 }
 
+const storyTag = (info) =>
+  info.id === 'news' ? '利好' : info.id === 'downturn' ? '利空' : info.good ? '好运' : '变数'
+
 export function storyMarkup({ event, info, actor, ms }) {
-  return `<article class="event-story ${info.good ? 'lucky' : 'twist'}" style="--story-time:${ms}ms;--seat:${colors[event.who]}" data-event="${esc(info.id)}">
+  const held = event.stock?.holders?.[event.who]
+  return `<article class="event-story ${info.good || info.id === 'news' ? 'lucky' : 'twist'}" style="--story-time:${ms}ms;--seat:${colors[event.who]}" data-event="${esc(info.id)}">
     <div class="story-scene">${artwork(info)}
-      <span class="story-tag">${icon('star', 15)} 随机事件 <i></i> ${info.good ? '好运' : '变数'}</span>
+      <span class="story-tag">${icon('star', 15)} 随机事件 <i></i> ${storyTag(info)}</span>
     </div>
     <div class="story-text">
-      <div class="story-line">${portrait(event.who, 25)}<b>${esc(actor)}</b>触发<span>第 ${event.round} 期</span></div>
+      <div class="story-line">${portrait(event.who, 25)}<b>${esc(actor)}</b>触发${held == null ? '' : held ? ' · 持有该股' : ' · 未持有该股'}<span>第 ${event.round} 期</span></div>
       <h2>${esc(info.title)}</h2>
       <p>${esc(info.story)}</p>
       <div class="story-outcome">${esc(event.result)}</div>
@@ -304,9 +308,9 @@ export function eventGallery(page) {
   const rows = cards
     .map(({ event, info }) => {
       const who = event ? '第 ' + event.round + ' 期 · ' + g.players[event.who]?.name : info.condition
-      return `<article class="story-index-item ${info.good ? 'lucky' : 'twist'}">
+      return `<article class="story-index-item ${info.good || info.id === 'news' ? 'lucky' : 'twist'}">
       ${artwork(info, true)}
-      <div><h4>${esc(info.title)} <small>${info.good ? '好运' : '变数'}</small></h4>
+      <div><h4>${esc(info.title)} <small>${storyTag(info)}</small></h4>
       <span>${esc(who)}</span><p>${esc(info.story)}</p><strong>${esc(event?.result || info.effect)}</strong></div>
       </article>`
     })

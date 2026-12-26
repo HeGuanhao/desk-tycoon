@@ -6,6 +6,7 @@
   z-index: 3;
   font-variant-numeric: tabular-nums;
 }
+.plan-canvas.aiming .drop-locations,
 .plan-canvas.flipping .map-feedback {
   visibility: hidden;
 }

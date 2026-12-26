@@ -37,13 +37,14 @@ var CityBook = []CityHeadline{
 }
 
 type CityStory struct {
-	Duel   *Duel  `json:"duel,omitempty"`
-	ID     string `json:"id"`
-	Round  int    `json:"round"`
-	Serial int    `json:"serial"`
-	Result string `json:"result"`
-	Street string `json:"street,omitempty"`
-	Until  int    `json:"until,omitempty"`
+	Stock  *StockNews `json:"stock,omitempty"`
+	Duel   *Duel      `json:"duel,omitempty"`
+	ID     string     `json:"id"`
+	Round  int        `json:"round"`
+	Serial int        `json:"serial"`
+	Result string     `json:"result"`
+	Street string     `json:"street,omitempty"`
+	Until  int        `json:"until,omitempty"`
 }
 
 func cityInfo(id string) *CityHeadline {
@@ -266,6 +267,7 @@ func (g *Game) applyCity(id string, ids []int) CityStory {
 	case "typo", "liftoff":
 		up := id == "liftoff"
 		i := g.pickEventTarget(g.cityTickers(up))
+		e.Stock = g.stockNews(i)
 		h := g.History[i]
 		old := h[len(h)-2]
 		move := min(old*5/100, (old*(400+g.rng.Intn(101))+9999)/10000)

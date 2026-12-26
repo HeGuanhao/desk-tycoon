@@ -78,13 +78,13 @@ func (g *Game) move(steps int, dice []int) {
 	} else {
 		g.notice(g.Current, 0, "%s · %s %d 格，到达%s", roll, verb, len(m.Path), g.site(p.Pos).Name)
 	}
-	g.land(dir)
+	g.land(dir, len(m.Path) == n)
 }
 
-func (g *Game) land(direction int) {
+func (g *Game) land(direction int, exact bool) {
 	start := len(g.Log)
 	pos := g.Players[g.Current].Pos
-	waiting := g.resolveLanding(direction)
+	waiting := g.resolveLanding(direction, exact)
 	// Snapshot only this landing. Closing a period can generate unrelated
 	// payroll, market and draw entries before a browser ever sees the move.
 	if m := g.Last; m != nil && m.Who == g.Current && m.To == pos {
@@ -114,7 +114,7 @@ func (g *Game) land(direction int) {
 }
 
 // A purchase or choice keeps the player's turn open.
-func (g *Game) resolveLanding(direction int) (pending bool) {
+func (g *Game) resolveLanding(direction int, exact bool) (pending bool) {
 	p := &g.Players[g.Current]
 	if k, hit := g.takeHazard(p.Pos); k != "" {
 		switch k {
@@ -154,7 +154,13 @@ func (g *Game) resolveLanding(direction int) (pending bool) {
 		g.event()
 		return g.Phase == "target"
 	case "hospital", "jail":
-		g.detain(s.Kind, "停在"+s.Name)
+		// A roadblock can shorten a trip. Only the last intended step
+		// activates a gate, even if a block is removed on that step.
+		if exact {
+			g.detain(s.Kind, "正好停在"+s.Name)
+		} else {
+			g.notice(g.Current, 0, "路障提前截停，未触发%s", s.Name)
+		}
 	case "detour":
 		g.detour()
 	case "lottery":
@@ -254,7 +260,11 @@ func (g *Game) refreshHazards() {
 			continue
 		}
 		if traffic {
+			wasCash := b.Hazard == "cash"
 			b.Hazard = ""
+			if wasCash {
+				continue // Move unclaimed packets off every previous packet square.
+			}
 		}
 		if b.Hazard != "" || b.Meeting || occupied[i] {
 			continue

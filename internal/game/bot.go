@@ -263,8 +263,6 @@ func (g *Game) botTarget(card string) int {
 					score -= b.Rent
 				case s.Kind == "shop" || s.Kind == "supply" || s.Kind == "pay":
 					score -= 45_000
-				case s.Kind == "hospital" && g.Rules.Hospital || s.Kind == "jail" && g.Rules.Jail:
-					score += 36_000
 				}
 			}
 			if score > highest && score > 0 {

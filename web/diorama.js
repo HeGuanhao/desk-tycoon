@@ -639,7 +639,35 @@ const markColors = {
   pit: '#bc6649',
   meeting: '#d87344',
 }
+// Tilt the packet toward the reader. The folded flap, gold seal and
+// protruding coin are part of the road mesh, including when rotated.
+function redPacket(b) {
+  const ruby = '#c11f27', scarlet = '#eb342d', gilt = '#ffcd59', edge = '#ea932c'
+  const face = [PI / 2, 0, 0]
+  b.at(0, 0.271, 0, [-0.65, -0.16, 0.08], () => {
+    b.box(0, 0, 0, 0.443, 0.535, 0.088, ruby, 0.026)
+    b.drum(0.042, 0.262, 0, 0.14, 0.045, edge, 24, 0.14, face)
+    for (const side of sides) {
+      b.at(0, 0, 0, side > 0 ? 0 : PI, () => {
+        b.drum(0.042 * side, 0.262, 0.024, 0.125, 0.012, gilt, 24, 0.125, face)
+        b.box(0.042 * side, 0.293, 0.031, 0.063, 0.063, 0.01, '#b96b1b', 0.003)
+        b.box(0, -0.006, 0.042, 0.429, 0.497, 0.022, scarlet, 0.011)
+        b.face([[-0.21, 0.2, 0.055], [0, 0.035, 0.055], [0.21, 0.2, 0.055], [0.21, 0.244, 0.055], [-0.21, 0.244, 0.055]], '#ff5941')
+        for (const d of sides) {
+          b.rod([0.205 * d, 0.2, 0.057], [0, 0.037, 0.057], 0.009, gilt)
+          b.rod([0.192 * d, -0.226, 0.054], [0.08 * d, -0.13, 0.054], 0.005, ruby)
+        }
+        b.drum(0, 0.022, 0.064, 0.086, 0.026, edge, 20, 0.086, face)
+        b.drum(0, 0.022, 0.08, 0.072, 0.014, gilt, 20, 0.072, face)
+        b.box(0, 0.022, 0.09, 0.055, 0.055, 0.008, ruby, 0, [0, 0, PI / 4])
+        b.box(0, -0.194, 0.055, 0.136, 0.013, 0.008, gilt)
+      })
+    }
+  })
+}
+
 function badge(b, type) {
+  if (type === 'cash') return redPacket(b)
   const color = markColors[type]
   if (type === 'gift') {
     b.box(0, 0.152, 0, 0.36, 0.291, 0.335, '#ffc346', 0.014)
@@ -706,7 +734,6 @@ function badge(b, type) {
       })
       break
     case 'pay':
-    case 'cash':
       line(-0.121, -0.136, 0, -0.014, 0.023)
       line(0, -0.014, 0.121, -0.136, 0.023)
       bar(0, 0.06, 0.051, 0.218)
@@ -803,7 +830,7 @@ export function makeRoad(s) {
       }
       const { plot, sx, sy, corner, pos } = road[id],
         type = marks[id]
-      const tone = type ? mix(markColors[type], white, 0.23) : '#95a5b2'
+      const tone = type === 'cash' ? '#ffd4ad' : type ? mix(markColors[type], white, 0.23) : '#95a5b2'
       const b = new Batch()
       b.box(0, 0.071, 0, 0.948, 0.049, 0.948, tone, 0.014)
       if (type) b.at(0, 0.104, 0, 0, () => badge(b, type))
