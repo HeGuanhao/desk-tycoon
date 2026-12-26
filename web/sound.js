@@ -1,6 +1,7 @@
 import { S, $, button, esc, get, icon, put, toast } from './ui.js'
 import { portrait } from './people.js'
 import { effects, lines } from './sound-cues.js'
+import { extras } from './reactions.js'
 
 const defaults = { music: 26, effect: 55, voice: 72 }
 export const channels = Object.keys(defaults)
@@ -203,10 +204,10 @@ export function bindSound() {
     syncSound()
   })
 }
-async function cue(file, channel, range, { delay = 0, preview = false } = {}) {
+async function cue(file, channel, range, { delay = 0, preview = false, priority = false } = {}) {
   if (!range || !active || !allowed() || !mix[channel]) return
   const vocal = channel === 'voice'
-  if (vocal && speech && !preview) return
+  if (vocal && speech && !preview && !priority) return
   const token = generation,
     voiceToken = vocal && ++speaking
   const start = ctx.currentTime
@@ -217,7 +218,7 @@ async function cue(file, channel, range, { delay = 0, preview = false } = {}) {
     !allowed() ||
     !mix[channel] ||
     (vocal && voiceToken !== speaking) ||
-    ctx.currentTime - start > (preview ? 5 : 1.2)
+    ctx.currentTime - start > (preview ? 5 : priority ? 2.5 : 1.2)
   )
     return
   if (playing.size >= 7 && !preview) return
@@ -241,13 +242,96 @@ async function cue(file, channel, range, { delay = 0, preview = false } = {}) {
   source.start(Math.max(ctx.currentTime, start + delay), range[0], range[1])
 }
 export const effect = (id, delay = 0) => void cue('effects', 'effect', effects[id], { delay })
-export const say = (who, line, preview = false) =>
-  void cue('voice-' + who, 'voice', lines[who]?.[line], { preview, delay: preview ? 0 : 0.15 })
-const alternates = [0, 0, 0, 0]
+// Extra takes first, then the original line. Fill sparse scenes with
+// compatible reactions in the same voice. Never borrow another seat's voice.
+const scenes = {
+  stay: [
+    [0, 1, 2],
+    [1, 3, 7],
+  ],
+  leave: [
+    [3, 4],
+    [0, 2],
+  ],
+  buy: [
+    [5, 6],
+    [4, 0],
+  ],
+  upgrade: [
+    [7, 8],
+    [5, 0],
+  ],
+  collect: [
+    [9, 10],
+    [6, 0],
+  ],
+  pay: [
+    [11, 12],
+    [7, 1],
+  ],
+  street: [
+    [13, 14],
+    [8, 0],
+  ],
+  card: [
+    [15, 16],
+    [9, 2],
+  ],
+  ticket: [
+    [17, 18],
+    [10, 2],
+  ],
+  win: [
+    [19, 20],
+    [11, 0],
+  ],
+  good: [[21], [0, 2]],
+  bad: [[22], [1, 3]],
+  gas: [
+    [23, 24],
+    [1, 3],
+  ],
+}
+export function reactionChoices(who, kind) {
+  if (!lines[who] || !Object.hasOwn(scenes, kind)) return []
+  const [added, original] = scenes[kind]
+  const choices = added
+    .filter((id) => extras[who]?.[id])
+    .map((id) => ({ file: 'voice-more-' + who, range: extras[who][id] }))
+  for (const id of original) {
+    choices.push({ file: 'voice-' + who, range: lines[who][id] })
+    if (choices.length >= 3) break
+  }
+  return choices
+}
+const rotation = lines.map(() => new Map())
+export function nextReaction(who, kind) {
+  const choices = reactionChoices(who, kind)
+  if (!choices.length) return
+  const history = rotation[who]
+  let next = history.get(kind) || 0
+  if (choices[next].range === history.get('last')) next = (next + 1) % choices.length
+  history.set(kind, (next + 1) % choices.length)
+  history.set('last', choices[next].range)
+  return choices[next]
+}
+export function reaction(who, kind, options = {}) {
+  if (!active || !allowed() || !mix.voice || (speech && !options.priority && !options.preview)) return
+  const next = nextReaction(who, kind)
+  if (next) void cue(next.file, 'voice', next.range, { delay: 0.15, ...options })
+}
 export function soundStory({ event, info }) {
   effect(info.good ? 'good' : 'bad')
-  const index = alternates[event.who]++ % 2
-  say(event.who, (info.good ? 0 : 1) + index * 2)
+  reaction(event.who, info.good ? 'good' : 'bad')
+}
+export function soundDraw(draw) {
+  effect(draw.winners ? 'win' : 'stamp')
+  if (draw.winners)
+    reaction(
+      draw.hits.findIndex((v) => v > 0),
+      'win',
+      { priority: true },
+    )
 }
 export const actionEffect = (r) =>
   ({
@@ -268,26 +352,23 @@ export const actionEffect = (r) =>
     card:
       { lower: 'damage', reverse: 'reverse', wreck: 'stamp', meet: 'block', pit: 'block' }[r.card] || 'card',
   })[r.kind]
-export function soundResult(g, r, you, draw) {
-  if (draw?.winners) {
-    effect('win')
-    say(
-      draw.hits.findIndex((v) => v > 0),
-      11,
-    )
+export function soundResult(g, r, you) {
+  if (r.kind === 'hotel' || r.kind === 'gas') {
+    effect('wheel')
+    reaction(r.who, r.kind === 'hotel' ? 'stay' : 'gas', { priority: true, delay: 0.65 })
     return
   }
   if (r.kind === 'event') return // timed by the shared illustration
   const s = actionEffect(r)
   if (s) effect(s)
   if (r.blocked) effect('block')
-  if (r.kind === 'buy' || r.kind === 'take') say(r.who, r.street === 20 ? 8 : 4)
-  else if (r.kind === 'upgrade') say(r.who, 5)
+  if (r.kind === 'buy' || r.kind === 'take') reaction(r.who, r.street === 20 ? 'street' : 'buy')
+  else if (r.kind === 'upgrade') reaction(r.who, 'upgrade')
   else if (r.kind === 'rent' && r.paid) {
-    if (r.other === you || (r.who !== you && r.id % 2)) say(r.other, 6)
-    else say(r.who, 7)
-  } else if (r.kind === 'card') say(r.who, 9)
-  else if (r.kind === 'lottery') say(r.who, 10)
+    if (r.other === you || (r.who !== you && r.id % 2)) reaction(r.other, 'collect')
+    else reaction(r.who, 'pay')
+  } else if (r.kind === 'card') reaction(r.who, 'card')
+  else if (r.kind === 'lottery') reaction(r.who, 'ticket')
   else if (!s && r.cash?.[r.who] > 0) effect('cash')
   else if (!s && g.players[r.who].wait) effect('bad')
 }
@@ -311,11 +392,12 @@ export function toggleSound() {
   const anchor = $('.sound-button')
   if (anchor) anchor.outerHTML = soundButton()
 }
-let demo = 0
+const demo = lines.map(() => 0)
+const samples = ['stay', 'leave', 'collect', 'card', 'upgrade', 'good', 'bad', 'gas', 'ticket', 'win']
 export function sample(id, index) {
   if (!mix.enabled) return
   unlock()
-  if (id === 'voice') say(index, [0, 1, 4, 6, 10][demo++ % 5], true)
+  if (id === 'voice') reaction(index, samples[demo[index]++ % samples.length], { preview: true, delay: 0 })
   else effect(id)
 }
 export function soundWindow() {
@@ -337,7 +419,7 @@ export function soundWindow() {
     ${slider('music', '背景音乐')}${slider('effect', '动作音效')}${slider('voice', '角色语音')}
     <h4>音效试听</h4>
     <div>${previews.map(([id, title]) => button('sample:' + id, title, 'outline', mix.enabled && mix.effect ? '' : 'disabled')).join('')}</div>
-    <h4>角色试听 <small>每次换一句</small></h4>
+    <h4>角色试听 <small>从住店开始，每次换一句</small></h4>
     <div>${names.map((name, i) => button('sample:voice:' + i, portrait(i, 23) + esc(S.room?.game?.players[i]?.name || name), 'outline', mix.enabled && mix.voice ? '' : 'disabled')).join('')}</div>
     <p>夜景沿用同一首曲子，自动放慢、降低音量，音效与语音不变。设置仅保存在本浏览器。切到费用报表或其他标签页会立即静音，返回后继续播放音乐。</p>
   </div>`,

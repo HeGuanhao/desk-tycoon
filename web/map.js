@@ -496,7 +496,7 @@ function figures(g, who = -1) {
         const status = p.wait
           ? (p.status === 'hospital' ? '住院' : '服刑') + ' ' + p.wait
           : p.stay
-            ? '住店 ' + p.stay.left
+            ? '停' + p.stay.left + '次'
             : p.detour
               ? '反向'
               : ''
@@ -513,7 +513,7 @@ function figures(g, who = -1) {
             ? actor(i, px, py + 11, m, dir.flip, dir.bearing)
             : `<g transform="translate(${px} ${py + 10}) scale(.82)">${actor(i, 0, 0, m, dir.flip, dir.bearing)}</g>`
         const content = `<g class="map-person" data-person="${i}" data-stop="${pos}" data-x="${x}" data-y="${y}"><title>${esc(p.name)} · ${pos >= 120 ? '回程支路' : '第 ' + (pos + 1) + ' 格'}</title>
-        ${main ? ring(px, py + 6, 43, c, 4) : ''}${glyph}${crowded && !main ? '<g class="nearby-name">' + nameplate + '</g>' : nameplate}</g>`
+        ${main ? ring(px, py + 6, 43, c, 4) : ''}${glyph}${p.stay ? `<text x="${px + 25}" y="${py - 88}" class="sleeping-letters">Z z</text>` : ''}${crowded && !main ? '<g class="nearby-name">' + nameplate + '</g>' : nameplate}</g>`
         if (main) pieces.push(content)
         else pieces.unshift(content)
       }

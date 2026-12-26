@@ -12,6 +12,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 
 	"github.com/HeGuanhao/desk-tycoon/internal/update"
 )
@@ -32,6 +34,8 @@ const quickStart = `工位大亨 · Desk Tycoon %s
    可点「夜景」或倍速按钮。按空格掷骰，落定后读取顶面点数。点「我的资产」查看明细。
    点「房间明细」查看同局玩家的道具或调整人机速度。按 F8 切换报表，点「返回台账」恢复。
    点「明细」看谁刚买了地、给你交了多少租。点「彩票」查看路线，正好停在彩票站才能选号。
+   在顶部或托盘菜单点击「游戏说明书」，即可离线查阅建筑费用。默认 120 期，可选先达总资产目标。
+   每 15 期摇号，每 30 期推送月报。点侧栏「新闻与月报」查看本局所有公告。
    顶部扬声器可开启音乐、音效和角色语音。默认静音，进入报表或隐藏标签页会停止播放。
 4. 关网页不停止服务。点击右下角通知区域里的小人可以重开网页，找不到时点任务栏的向上箭头。
    房主右键小人，选「保存并退出」。存档失败时服务继续运行，解决写入问题后可重试。
@@ -48,7 +52,10 @@ const quickStart = `工位大亨 · Desk Tycoon %s
 图文说明和常见问题 https://github.com/HeGuanhao/desk-tycoon
 `
 
-func build(version, out string) error {
+func build(version, out string, port int) error {
+	if port < 1 || port > 65535 || (version != "dev" && port != 8765) {
+		return fmt.Errorf("仅本地 dev 包可指定 1 至 65535 的独立试玩端口")
+	}
 	if version != "dev" && !update.Stable(version) {
 		return fmt.Errorf("版本号应为 dev 或 v1.1.0 这样的版本号")
 	}
@@ -56,7 +63,7 @@ func build(version, out string) error {
 		return err
 	}
 	target := filepath.Join(out, binary)
-	cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags", "-s -w -H=windowsgui -X main.desktop=1 -X main.version="+version, "-o", target, ".")
+	cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags", "-s -w -H=windowsgui -X main.desktop=1 -X main.version="+version+" -X main.defaultPort="+strconv.Itoa(port), "-o", target, ".")
 	cmd.Env = append(os.Environ(), "GOOS=windows", "GOARCH=amd64", "CGO_ENABLED=0")
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {
@@ -70,7 +77,13 @@ func build(version, out string) error {
 	if err != nil {
 		return err
 	}
-	start := bytes.ReplaceAll([]byte("\ufeff"+fmt.Sprintf(quickStart, version)), []byte("\n"), []byte("\r\n"))
+	intro := fmt.Sprintf(quickStart, version)
+	if version == "dev" {
+		intro = strings.ReplaceAll(intro, "8765", strconv.Itoa(port))
+		intro, _, _ = strings.Cut(intro, "5. 双击启动时")
+		intro += "5. 本地试玩版不会自动检查线上更新。请保留在单独的目录内运行。\n"
+	}
+	start := bytes.ReplaceAll([]byte("\ufeff"+intro), []byte("\n"), []byte("\r\n"))
 	var buf bytes.Buffer
 	z := zip.NewWriter(&buf)
 	for _, item := range []struct {
@@ -101,8 +114,9 @@ func build(version, out string) error {
 func main() {
 	version := flag.String("version", "dev", "版本号，如 v1.0.0")
 	out := flag.String("out", "dist", "产物目录")
+	port := flag.Int("port", 8765, "本地 dev 包的独立试玩端口")
 	flag.Parse()
-	if err := build(*version, *out); err != nil {
+	if err := build(*version, *out, *port); err != nil {
 		log.Fatal(err)
 	}
 }

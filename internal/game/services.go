@@ -128,6 +128,44 @@ func (g *Game) hotelOpenFor(id int) bool {
 	return b.Level > 0 && b.Owner >= 0 && b.Owner != id && b.Building == "hotel" && g.Players[b.Owner].Wait == 0
 }
 
+// StayStep is a presentation receipt, not another move. A single game
+// action can advance several resting players before returning to a browser.
+type StayStep struct {
+	Who    int  `json:"who"`
+	Round  int  `json:"round"`
+	Anchor int  `json:"anchor"`
+	Day    int  `json:"day"`
+	Days   int  `json:"days"`
+	Paid   int  `json:"paid,omitempty"`
+	Waived bool `json:"waived,omitempty"`
+	Early  bool `json:"early,omitempty"`
+}
+
+func (g *Game) recordStay(step StayStep) {
+	if t := g.tracking; t != nil {
+		t.stays = append(t.stays, step)
+	}
+}
+
+func (g *Game) checkout(id int, reason string) {
+	p := &g.Players[id]
+	if s := p.Stay; s != nil {
+		g.recordStay(StayStep{Who: id, Round: g.Round, Anchor: s.Anchor, Day: s.Days - s.Left, Days: s.Days, Early: true})
+		p.Stay = nil
+		g.notice(id, 0, "%s宾馆 · %s，提前退房，后续不再停留或付费", Sites[s.Anchor].Name, reason)
+	}
+}
+
+// Do this when the title changes, not at the guest's next turn: a new
+// hotel built on the very same site can never inherit the old booking.
+func (g *Game) checkoutGuests(anchor int) {
+	for id, p := range g.Players {
+		if p.Stay != nil && p.Stay.Anchor == anchor {
+			g.checkout(id, "原宾馆停止营业")
+		}
+	}
+}
+
 // No human input or timeout is required for a day with no available move.
 // The host advances even when every remaining player is temporarily resting.
 func (g *Game) restDay() bool {
@@ -152,16 +190,21 @@ func (g *Game) restDay() bool {
 	}
 	s := p.Stay
 	if !g.hotelOpenFor(id) {
-		p.Stay = nil
-		g.notice(id, 0, "宾馆停止收费，提前退房")
+		g.checkout(id, "宾馆停止收费")
 		return false
 	}
 	s.Left--
+	step := StayStep{Who: id, Round: g.Round, Anchor: s.Anchor, Day: s.Days - s.Left, Days: s.Days}
 	if s.Left == 0 {
 		p.Stay = nil
-		g.notice(id, 0, "%s住满 %d 天，下次行动离店", Sites[s.Anchor].Name, s.Days)
+		g.notice(id, 0, "%s宾馆 · 停留 %d/%d 天，本次跳过行动，已结清，下次可掷骰", Sites[s.Anchor].Name, step.Day, s.Days)
 	} else {
-		g.billNight(id, g.Plots[s.Anchor].Owner, *s)
+		g.notice(id, 0, "%s宾馆 · 停留 %d/%d 天，本次跳过行动，还需停留 %d 天", Sites[s.Anchor].Name, step.Day, s.Days, s.Left)
+		owner := g.Plots[s.Anchor].Owner
+		before := g.Players[owner].RentEarned
+		step.Waived = g.billNight(id, owner, *s)
+		step.Paid = g.Players[owner].RentEarned - before
 	}
+	g.recordStay(step)
 	return true
 }

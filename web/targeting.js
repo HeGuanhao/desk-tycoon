@@ -25,7 +25,7 @@ export function landingCardReady(id) {
 
 export function eligible(type, i, b, who, s) {
   if (!s || i !== s.anchor || b.owner < 0) return false
-  if (type === 'upgrade') return b.owner === who && b.level < (s.kind === 'large' ? 3 : 5)
+  if (type === 'upgrade') return b.owner === who && b.level > 0 && b.level < (s.kind === 'large' ? 3 : 5)
   if (b.owner === who) return false
   if (type === 'occupied') return b.level > 0
   if (type === 'demolish') return b.level > 0 && !b.due
@@ -89,7 +89,9 @@ export function stopText(pos) {
   if (site.price) {
     if (b.owner < 0) info = '可购买 ' + netFee(b.asking)
     else if (b.owner === S.room.you) info = '自己的地块'
-    else info = game().players[b.owner].name + ' · ' + estateRate(b)
+    else
+      info =
+        game().players[b.owner].name + ' · ' + (b.building === 'park' ? '公园 · 落脚无效果' : estateRate(b))
   }
   if (b.meeting || b.hazard) info += ' · ' + instructions(pos)
   return info

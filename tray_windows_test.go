@@ -34,6 +34,7 @@ func TestTrayOnDesktop(t *testing.T) {
 	tries := 0
 	tray, err := newTray(trayOptions{
 		saving: true, open: func() { events <- "opened" },
+		manual:     func() { events <- "manual" },
 		updates:    func() { events <- "updated" },
 		updateText: func() string { return "检查更新" },
 		warn:       func(msg string) { events <- msg },
@@ -68,6 +69,7 @@ func TestTrayOnDesktop(t *testing.T) {
 			t.Fatal("notification area command timeout")
 		}
 	}
+	expect(menuManual, "manual")
 	expect(menuUpdate, "updated")
 	expect(menuQuit, "模拟只读目录")
 	expect(menuOpen, "opened")

@@ -194,7 +194,9 @@ func (g *Game) resolveLanding(direction int) (pending bool) {
 			price := g.ask(s.Anchor)
 			g.notice(g.Current, 0, "预算不足，未能购入%s，价格 %d，现金还差 %d", s.Name, price, price-p.Cash)
 		case g.Current:
-			g.change(g.Current, 30000, "巡视自有项目，收到补贴")
+			if b.Building != "park" {
+				g.change(g.Current, 30000, "巡视自有项目，收到补贴")
+			}
 		default:
 			return g.visitOpponent(s)
 		}
@@ -219,10 +221,7 @@ func (g *Game) detainAt(who int, status, reason string) bool {
 	if status == "hospital" {
 		dest, label = Hospital, "住院"
 	}
-	if p.Stay != nil {
-		p.Stay = nil
-		g.notice(who, 0, "结束住宿，余下房费免收")
-	}
+	g.checkout(who, "行程变更")
 	p.Status, p.Wait, p.Pos, p.ReturnLeft = status, min(WaitLimit, p.Wait+3), dest, 5
 	g.notice(who, 0, "%s，%s %d 天，停留最多 3 天。之后走 5 格返回主路", reason, label, p.Wait)
 	return true
@@ -405,6 +404,8 @@ func (g *Game) useTool(card string, arg int) error {
 	case "lower":
 		if g.Players[b.Owner].has("guard") {
 			g.cardEffect(g.Current, card, "对%s的%s使用降级卡，触发防拆盾", g.Players[b.Owner].Name, Sites[arg].Name)
+		} else if b.Level == 1 {
+			g.cardEffect(g.Current, card, "%s的%s已拆除，实付款退回，地块无主待售", g.Players[b.Owner].Name, Sites[arg].Name)
 		} else {
 			g.cardEffect(g.Current, card, "%s的%s从 %d 级降至 %d 级", g.Players[b.Owner].Name, Sites[arg].Name, b.Level, b.Level-1)
 		}

@@ -15,7 +15,15 @@ func (g *Game) BotAction() Action {
 		best := -1
 		for _, i := range g.targetOptions() {
 			var score int
-			if g.Choice == "park" {
+			if g.Choice == "convert" {
+				// Prefer turning an expensive hotel into a low-income park.
+				score = g.value(i % Loop)
+				if Buildings[i/Loop].ID == "park" {
+					score += 2_000_000
+				} else if Buildings[i/Loop].ID == "gas" {
+					score += 1_000_000
+				}
+			} else if g.Choice == "park" {
 				score = g.value(i)
 			} else {
 				score = g.Players[i].Worth / (g.Players[i].Wait + 1)
@@ -104,7 +112,7 @@ func (g *Game) BotAction() Action {
 	}
 	if !g.UpgradeUsed && p.has("build") {
 		for j, b := range g.Plots {
-			if canonical(j) && b.Owner == id && b.Due == 0 && b.Level < Sites[j].Limit() && p.Cash >= g.improvementCost(j)+reserve {
+			if canonical(j) && b.Owner == id && b.Level > 0 && b.Due == 0 && b.Level < Sites[j].Limit() && p.Cash >= g.improvementCost(j)+reserve {
 				return Action{Type: "card", Card: "build", Arg: j}
 			}
 		}

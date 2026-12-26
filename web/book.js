@@ -106,7 +106,8 @@ const menus = () => [
   S.report
     ? [['reportHelp', '使用说明', 'help']]
     : [
-        ['guide', '使用指南', 'help'],
+        ['manual', '游戏说明书', 'help'],
+        ['guide', '快速上手', 'help'],
         ['eventBook', '随机事件图鉴', 'star'],
         ['roadInfo', '路面图例', 'map'],
         ['gallery', '建筑等级对照', 'build'],

@@ -101,7 +101,10 @@ func (g *Game) awardTicket(who int) string {
 func (g *Game) draw() {
 	num := g.rng.Intn(Numbers) + 1
 	g.LastDraw = num
-	result := &DrawResult{Round: g.Round, Pool: g.Pot}
+	result := &DrawResult{Round: g.Round, Serial: g.Serial, Number: num, Pool: g.Pot, Guarantee: g.Guarantee, Stakes: g.Stakes}
+	// At most ten receipts in a 150-period game. Store the settled pool,
+	// before resetting or rolling it, so late readers see the same draw.
+	defer func() { g.Draws = append(g.Draws, *result) }()
 	g.DrawResult = result
 	winner := -1
 	for i := range g.Players {

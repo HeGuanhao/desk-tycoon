@@ -32,17 +32,23 @@ func (g *Game) bulletin(format string, args ...any) {
 	g.notice(g.Current, 0, "%s", g.Advisory)
 }
 
-// Only a successful demolition order returns the owner's cash outlay.
-// Damage from events still leaves the title in place and is not a sale.
+// A shield is consumed once per attack, before any title or cash changes.
 func (g *Game) demolish(pos int) {
+	g.damage(pos, true, "拆楼令")
+}
+
+// All paths removing the final floor release the title. Paid investment
+// belongs to the former owner, never to the next buyer of this site.
+func (g *Game) releaseTitle(pos int, reason string) {
 	b := &g.Plots[pos]
-	if b.Owner < 0 || b.Level == 0 || g.shield(pos, "拆楼令") {
+	who, paid := b.Owner, b.Invested
+	if who < 0 {
 		return
 	}
-	who, paid := b.Owner, b.Invested
 	b.clearTitle()
-	g.change(who, paid, "%s拆除，购地和付费升级款全额退回，地块重新开放购买", Sites[pos].Name)
-	g.cardEffect(who, "refund", "%s已拆除，退回全部购地和升级款 %d，地块重新开放购买", Sites[pos].Name, paid)
+	g.checkoutGuests(pos)
+	g.change(who, paid, "%s，%s已拆除，退回购地和付费升级款 %d，地块无主待售", reason, Sites[pos].Name, paid)
+	g.cardEffect(who, "refund", "%s已拆除，退回全部购地和升级款 %d，地块无主待售", Sites[pos].Name, paid)
 }
 
 func (g *Game) shield(pos int, reason string) bool {
@@ -56,6 +62,7 @@ func (g *Game) shield(pos int, reason string) bool {
 }
 
 func (g *Game) damage(pos int, all bool, reason string) {
+	pos = Sites[pos].Anchor
 	b := &g.Plots[pos]
 	if b.Owner < 0 || b.Level == 0 {
 		return
@@ -63,16 +70,12 @@ func (g *Game) damage(pos int, all bool, reason string) {
 	if g.shield(pos, reason) {
 		return
 	}
+	if all || b.Level == 1 {
+		g.releaseTitle(pos, reason)
+		return
+	}
 	b.Level--
-	if all {
-		b.Level = 0
-	}
-	if b.Level == 0 {
-		b.Due, b.Entry = 0, 0
-		g.notice(b.Owner, 0, "%s，%s变为空地，产权保留，可重新建设", reason, Sites[pos].Name)
-	} else {
-		g.notice(b.Owner, 0, "%s，%s降至 %d 级", reason, Sites[pos].Name, b.Level)
-	}
+	g.notice(b.Owner, 0, "%s，%s降至 %d 级", reason, Sites[pos].Name, b.Level)
 }
 func (g *Game) overhaul() {
 	streets := g.eventTargets().residential
@@ -101,12 +104,12 @@ func (g *Game) overhaul() {
 		result = street.Name + " · 全街住宅安然无恙"
 	}
 	if empty > 0 {
-		result += fmt.Sprintf("，其中 %d 栋变为空地", empty)
+		result += fmt.Sprintf("，其中 %d 栋拆除，已退款并恢复无主待售", empty)
 	}
 	if protected > 0 {
 		result += fmt.Sprintf(" · 防拆盾护住 %d 栋", protected)
 	}
-	g.bulletin("%s，产权保留", result)
+	g.bulletin("%s", result)
 }
 
 func (g *Game) defend(pos int) error {

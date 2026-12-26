@@ -66,12 +66,15 @@ func TestStreetModifiers(t *testing.T) {
 	owned(g, 9, 1, 2, "hotel")
 	g.overhaul()
 	g.revalue()
-	if g.Plots[1].Level != 2 || g.Plots[2].Owner != 1 || g.Plots[2].Level != 0 || g.Plots[2].Rent != 0 || g.Plots[9].Level != 2 {
+	if g.Plots[1].Level != 2 || g.Plots[2].Owner != -1 || g.Plots[2].Level != 0 || g.Plots[2].Building != "" || g.Plots[9].Level != 2 {
 		t.Fatal("overhaul did not isolate the street")
 	}
 	g.Current = 1
 	g.begin()
 	g.move(2, nil)
+	if g.Phase != "buy" {
+		t.Fatal("old owner must purchase again")
+	}
 	check(t, g, Action{Type: "accept"})
 	if g.Plots[2].Level != 1 || g.Plots[2].Rent == 0 {
 		t.Fatal("rebuild failed")

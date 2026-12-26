@@ -1,18 +1,16 @@
 package game
 
-import "slices"
-
 // Targets are computed once, in board/seat order. Never sample a map, or count
 // the side cells of a large property as additional buildings.
 type eventTargets struct {
-	people, opponents, patients, inmates, guests                     []int
-	plots, tallest, owners, homes, large, vacant, due, mines, blocks []int
-	titles                                                           [4][]int
-	streets, residential, unsold                                     []int
-	missing, copyable                                                []string
-	types                                                            map[string]int
-	ownedSmall, high, sameStreet                                     int
-	renovation, sold                                                 bool
+	people, opponents, patients, inmates, guests             []int
+	plots, tallest, owners, homes, large, due, mines, blocks []int
+	titles                                                   [4][]int
+	streets, residential, unsold                             []int
+	missing, copyable                                        []string
+	types                                                    map[string]int
+	ownedSmall, high, sameStreet                             int
+	renovation, sold                                         bool
 }
 
 func (g *Game) eventTargets() eventTargets {
@@ -50,7 +48,7 @@ func (g *Game) eventTargets() eventTargets {
 		}
 	}
 	for i, b := range g.Plots {
-		if !canonical(i) || b.Owner < 0 || g.Players[b.Owner].Out {
+		if !canonical(i) || b.Owner < 0 || b.Level < 1 || g.Players[b.Owner].Out {
 			continue
 		}
 		s := Sites[i]
@@ -61,22 +59,15 @@ func (g *Game) eventTargets() eventTargets {
 			if b.Due > 0 {
 				t.due = append(t.due, i)
 			}
-			if b.Level == 0 {
-				t.vacant = append(t.vacant, i)
-			} else {
-				t.high = max(t.high, b.Level)
-				t.types[b.Building]++
-				if b.Due == 0 && b.Level < s.Limit() {
-					if s.Kind == "small" {
-						t.homes = append(t.homes, i)
-					} else {
-						t.large = append(t.large, i)
-					}
+			t.high = max(t.high, b.Level)
+			t.types[b.Building]++
+			if b.Due == 0 && b.Level < s.Limit() {
+				if s.Kind == "small" {
+					t.homes = append(t.homes, i)
+				} else {
+					t.large = append(t.large, i)
 				}
 			}
-		}
-		if b.Level == 0 {
-			continue
 		}
 		t.plots = append(t.plots, i)
 		if b.Level > highest {
@@ -214,8 +205,10 @@ func (g *Game) canDraw(id string, t *eventTargets) bool {
 		return len(t.homes) > 0
 	case "raiseLarge":
 		return len(t.large) > 0
-	case "rebuild", "vacancy":
-		return len(t.vacant) > 0
+	case "rebuild":
+		return r.Damage && r.StreetEvents && len(g.conversionOptions()) > 0
+	case "vacancy":
+		return len(t.unsold) > 0 && t.ownedSmall > 0
 	case "express":
 		return p.RideReady > g.Round+1 && g.Round < g.Rounds
 	case "repeal":
@@ -276,9 +269,16 @@ func eventWeight(id string) int {
 
 func (g *Game) event() {
 	t := g.eventTargets()
-	// A twist is possible on at most one in four draws. Also guarantee
-	// that no sliding window of four actual draws contains two twists.
-	good := g.rng.Intn(4) != 0 || slices.ContainsFunc(g.Events[max(0, len(g.Events)-3):], func(e EventReport) bool { return !eventByID[e.ID].Good })
+	// The road deck and the shared news desk have independent five-card bags.
+	since := 5
+	for i := 1; i <= min(4, len(g.Events)); i++ {
+		if !eventByID[g.Events[len(g.Events)-i].ID].Good {
+			since = i
+			break
+		}
+	}
+	good := g.favourable(g.clock.Tile, since)
+	g.clock.Tile = (g.clock.Tile + 1) % 5
 	pool := make([]string, 0, len(EventBook))
 	for _, e := range EventBook {
 		if e.Good != good || e.ID == g.LastEvent || !g.canDraw(e.ID, &t) {

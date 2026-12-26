@@ -67,6 +67,8 @@ func (g *Game) applyEvent(id string, t *eventTargets) string {
 		x, y := pick(t.titles[t.owners[a]]), pick(t.titles[t.owners[b]])
 		first, second := &g.Plots[x], &g.Plots[y]
 		first.Owner, second.Owner = second.Owner, first.Owner
+		g.checkoutGuests(x)
+		g.checkoutGuests(y)
 		for i, site := range Sites {
 			if site.Anchor == x || site.Anchor == y {
 				g.clearBlock(i)
@@ -86,7 +88,7 @@ func (g *Game) applyEvent(id string, t *eventTargets) string {
 		case before.Level:
 			return name + " · 防拆盾生效，建筑完好"
 		case 0:
-			return fmt.Sprintf("%s · %d 级建筑变为空地，产权保留", name, before.Level)
+			return fmt.Sprintf("%s · %d 级建筑拆除，退回 %s，地块无主待售", name, before.Level, eventMoney(before.Invested))
 		default:
 			return fmt.Sprintf("%s · 从 %d 级降至 %d 级", name, before.Level, level)
 		}
@@ -100,7 +102,7 @@ func (g *Game) applyEvent(id string, t *eventTargets) string {
 	case "green":
 		g.convertPark(pick(g.parkOptions(false)))
 		return ""
-	case "raiseHome", "panda", "raiseLarge", "rebuild":
+	case "raiseHome", "panda", "raiseLarge":
 		plots := t.homes
 		switch id {
 		case "panda":
@@ -116,17 +118,15 @@ func (g *Game) applyEvent(id string, t *eventTargets) string {
 			}
 		case "raiseLarge":
 			plots = t.large
-		case "rebuild":
-			plots = t.vacant
 		}
 		i := pick(plots)
 		g.addFloor(i)
 		b := g.Plots[i]
 		label := map[string]string{"house": "住宅", "hotel": "宾馆", "gas": "加油站", "park": "公园"}[b.Building]
-		if id == "rebuild" {
-			return fmt.Sprintf("%s 的%s免费重建为 1 级%s", p.Name, Sites[i].Name, label)
-		}
 		return fmt.Sprintf("%s 的%s%s免费升级 · %d 级 → %d 级", p.Name, Sites[i].Name, label, b.Level-1, b.Level)
+	case "rebuild":
+		g.Phase, g.Choice = "target", "convert"
+		return p.Name + " 可指定对手的一宗大地，改建为另一种同级建筑"
 	case "choosePark", "chooseJail", "chooseHospital":
 		g.Phase = "target"
 		g.Choice = map[string]string{"choosePark": "park", "chooseJail": "jail", "chooseHospital": "hospital"}[id]
@@ -221,8 +221,9 @@ func (g *Game) applyEvent(id string, t *eventTargets) string {
 		g.change(who, fee, title)
 		return fmt.Sprintf("%s %s少 1 天，剩 %d 天 · %s 获得 %s", q.Name, place, q.Wait, p.Name, eventMoney(fee))
 	case "bellhop":
-		q := &g.Players[pick(t.guests)]
-		q.Stay = nil
+		id := pick(t.guests)
+		q := &g.Players[id]
+		g.checkout(id, "礼宾员安排离店")
 		p.Points += 2
 		return q.Name + " 提前退房，免余下房费 · " + p.Name + " 获得 2 道具点"
 	case "dues", "dividend", "giveaway", "cake", "lantern", "train", "carnival", "balloons", "rain", "concert", "garden", "wish":

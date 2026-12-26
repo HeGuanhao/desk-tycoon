@@ -6,14 +6,14 @@ export const waitLabelFor = (p) =>
   p.wait
     ? (p.status === 'jail' ? '服刑' : '住院') + ' ' + p.wait + ' 天'
     : p.stay
-      ? '住店 ' + p.stay.left + ' 天'
+      ? '住店 · 停 ' + p.stay.left + ' 次'
       : ''
 export const visitSummary = (g, v) =>
   `${esc(g.players[v.who].name)} · ${v.kind === 'gas' ? v.roll + ' 点，载具停用 ' + v.roll + ' 天' : '入住 ' + v.roll + ' 天'} · ${v.waived ? '首日免租' : netFee(v.paid)}`
 export function estateRate(b) {
   if (b.level > 0) {
     if (b.building === 'hotel') return netFee(b.rent) + ' / 天'
-    if (b.building === 'park') return '免费 · 邻街 +' + S.cat.parkRate * b.level + '%'
+    if (b.building === 'park') return '无费用 · 邻街 +' + S.cat.parkRate * b.level + '%'
     if (b.building === 'gas') return netFee(b.rent) + ' / 点'
   }
   return netFee(b.rent)
@@ -67,7 +67,7 @@ export function visitWindow(done = false) {
   const lead = done
     ? gas
       ? `${roll} 点 · 载具停用 ${roll} 天`
-      : `入住 ${roll} 天`
+      : `强制入住 ${roll} 天 · 停 ${roll} 次行动`
     : gas
       ? '转动加油转盘'
       : '转动入住转盘'
@@ -75,8 +75,8 @@ export function visitWindow(done = false) {
     ? gas
       ? '不占用下次行动，仍可步行或使用其他道具。'
       : roll === 1
-        ? '下次行动休息一天，之后正常出发。'
-        : `下一次行动开始逐日扣款，还需支付 ${roll - 1} 天房费。期间不必手动确认。`
+        ? '本次房费已结清。下次轮到你会自动停留一次，再下一次才能掷骰。'
+        : `首日已结算，余下 ${roll - 1} 天按天结算。每次轮到你自动停留，最后一次不重复收费。`
     : gas
       ? '转到几点，就付几倍油费，同时停用自行车和汽车同等天数。经过免费，停下加油不耽误下次行动。'
       : '等概率入住 1–3 天。首日房费立即结算，之后每天扣一次，自动休息对应天数。每张免租卡抵一天。'
@@ -100,6 +100,7 @@ export function visitWindow(done = false) {
 export function eventWindow() {
   const g = game()
   if (!mine() || g.phase !== 'target') return ['随机事件', '该事件已处理。']
+  if (g.choice === 'convert') return conversionWindow(g)
   const park = g.choice === 'park',
     jail = g.choice === 'jail'
   const title = park ? '公园改造' : jail ? '专项稽查' : '临时体检'
@@ -155,4 +156,81 @@ export function eventWindow() {
     '随机事件 · ' + title,
     `<section class="event-choice"><h3>${lead}</h3><p>${note}</p>${rows.join('')}</section>`,
   ]
+}
+
+export function conversionWindow(g) {
+  const rows = []
+  g.plots.forEach((b, i) => {
+    const site = S.cat.sites[i]
+    if (
+      !site ||
+      site.kind !== 'large' ||
+      site.anchor !== i ||
+      !b.level ||
+      b.owner < 0 ||
+      b.owner === g.current ||
+      b.due
+    )
+      return
+    const label = S.cat.buildings.find((x) => x.id === b.building)?.name || '大地建筑'
+    const choices = S.cat.buildings
+      .map((target, j) => {
+        if (target.id === b.building) return ''
+        const next = {
+          ...b,
+          building: target.id,
+          rent:
+            target.id === 'hotel'
+              ? S.cat.hotelRates[b.level]
+              : target.id === 'gas'
+                ? S.cat.fuelRates[b.level]
+                : 0,
+        }
+        const arg = j * S.cat.sites.length + i
+        return button(
+          'accept:' + arg,
+          miniature('large', next) +
+            '<span><b>改为' +
+            target.name +
+            '</b><small>' +
+            (target.id === 'park' ? '临街加租 +' + S.cat.parkRate * b.level + '%' : estateRate(next)) +
+            '</small></span>',
+          'outline',
+        )
+      })
+      .join('')
+    rows.push(
+      `<section class="convert-lot" style="--owner:${colors[b.owner]}"><div>${portrait(b.owner, 25)}<b>${esc(g.players[b.owner].name)}</b> · ${esc(site.name)} · ${label} ${b.level} 级</div><div>${choices}</div></section>`,
+    )
+  })
+  return [
+    '机器人改建队',
+    `<div class="event-choice"><h3>改建对手的大地</h3><p>点选新用途，立即改建。产权和等级保留，原宾馆住客提前退房。防拆盾可抵挡这次改建。</p>${rows.join('')}</div>`,
+  ]
+}
+
+export function stayPanel(g, who) {
+  if (g.phase === 'done') return ''
+  const p = g.players[who]
+  if (p.out || p.wait) return ''
+  const s = p.stay
+  if (s) {
+    const days = Array.from(
+      { length: s.days },
+      (_, i) => `<i class="${i < s.days - s.left ? 'spent' : ''}"></i>`,
+    ).join('')
+    return `<section class="stay-panel" role="status">${icon('landmark', 20)}<div><strong>${esc(posName(s.anchor))} · 强制住店</strong>
+    <small>还需停 ${s.left} 次行动 · ${s.left > 1 ? '下次房费 ' + netFee(s.rate) : '房费已结清'}</small><span>${days}</span></div>${button('recap', '明细', 'green')}</section>`
+  }
+  // A one-day stay can be consumed inside a single server update. Keep its
+  // receipt visible until the player next acts, including across reloads.
+  for (const entry of [...(g.activity || [])].reverse()) {
+    const step = entry.staySteps?.findLast((x) => x.who === who)
+    if (step) {
+      if (step.early || step.day !== step.days) break
+      return `<section class="stay-panel finished" role="status">${icon('landmark', 18)}<div><strong>住满 ${step.days} 天 · 已跳过 ${step.days} 次行动</strong><small>${g.current === who ? '已退房，本次可正常行动' : '房费已结清，下次可正常行动'}</small></div>${button('recap', '明细', 'green')}</section>`
+    }
+    if (entry.who === who && entry.turn) break
+  }
+  return ''
 }

@@ -8,6 +8,7 @@ import (
 // Checkpoint is only written to the host's private save directory. Active
 // members see inventories through room snapshots, separate from seat keys.
 type Checkpoint struct {
+	Calendar    Calendar   `json:"calendar"`
 	State       *Game      `json:"state"`
 	Hands       [][]string `json:"hands"`
 	Development [4]int     `json:"development"`
@@ -15,7 +16,7 @@ type Checkpoint struct {
 
 // Checkpoint borrows the game until the caller releases the room lock.
 func (g *Game) Checkpoint() Checkpoint {
-	c := Checkpoint{State: g, Development: g.development}
+	c := Checkpoint{State: g, Development: g.development, Calendar: g.clock}
 	for _, p := range g.Players {
 		c.Hands = append(c.Hands, p.Hand)
 	}
@@ -27,7 +28,7 @@ func (g *Game) Checkpoint() Checkpoint {
 func (c Checkpoint) Restore(seed int64) (*Game, error) {
 	g := c.State
 	invalid := errors.New("对局存档无效或与当前版本不匹配")
-	if g == nil || len(g.Players) < 2 || len(g.Players) > 4 || len(g.Players) != len(c.Hands) ||
+	if g == nil || !g.Rules.ValidGoal() || len(g.Players) < 2 || len(g.Players) > 4 || len(g.Players) != len(c.Hands) ||
 		g.Current < 0 || g.Current >= len(g.Players) || g.First < 0 || g.First >= len(g.Players) ||
 		(!g.Rules.DrawFirst && g.First != 0) || g.Round < 1 || g.Round > g.Rounds ||
 		g.LandVersion < 0 || g.LandVersion > 1 || g.MarketVersion < 0 || g.MarketVersion > 1 || g.Hot < 0 || g.Hot >= len(Districts) || g.Cost < 0 || g.Players[g.Current].Out {
@@ -39,6 +40,17 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 		if g.ShockRound[i] < 0 || g.ShockRound[i] > g.Round || len(h) < 2 || g.Prices[i] < 1 || len(h) > len(History[i])+g.Rounds {
 			return nil, invalid
 		}
+	}
+	if len(g.Draws) > g.Rounds/DrawInterval {
+		return nil, invalid
+	}
+	lastDraw := 0
+	for _, d := range g.Draws {
+		if d.Round <= lastDraw || d.Round > g.Round || d.Round%DrawInterval != 0 ||
+			d.Number < 1 || d.Number > Numbers || d.Guarantee < JackpotBase || d.Stakes < 0 || d.Pool != d.Guarantee+d.Stakes {
+			return nil, invalid
+		}
+		lastDraw = d.Round
 	}
 	if len(g.Events) > eventHistory {
 		return nil, invalid
@@ -100,6 +112,7 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 			return nil, invalid
 		}
 	}
+	var ruins []int
 	for i, b := range g.Plots {
 		s := g.site(i)
 		// Legacy large titles mirrored a single landlord's block on all
@@ -130,7 +143,34 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 			}
 			g.Plots[i].Entry = entry
 		}
-		if i == s.Anchor && b.Owner >= 0 && b.Invested == 0 {
+		if i != s.Anchor {
+			continue
+		}
+		if b.Owner < 0 {
+			// Never leave a stale type or a demolition order on a fresh sale.
+			g.Plots[i].clearTitle()
+			continue
+		}
+		if b.Level == 0 {
+			// Older checkpoints retained half-price land after a fire. Settle
+			// a single refund per title after legacy currency conversion.
+			ruins = append(ruins, i)
+			if b.Invested == 0 {
+				g.Plots[i].Invested = s.Price / 2
+			}
+			continue
+		}
+		if s.Kind == "small" {
+			g.Plots[i].Building = "house"
+		} else if b.Building != "hotel" && b.Building != "gas" && b.Building != "park" {
+			// Some early rebuilds left the type blank. Recover the service
+			// from the old tariff; the original default large lot is a hotel.
+			g.Plots[i].Building = "hotel"
+			if b.Rent == fuelRates[b.Level] {
+				g.Plots[i].Building = "gas"
+			}
+		}
+		if b.Invested == 0 {
 			// Older saves did not distinguish paid work from gifted floors.
 			g.Plots[i].Invested = g.value(i)
 		}
@@ -188,7 +228,24 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 	if !g.restoreEconomy() {
 		return nil, invalid
 	}
-	if g.Phase == "buy" || g.Phase == "upgrade" || g.Phase == "take" {
+	skipObsolete := false
+	for _, i := range ruins {
+		reoffer := g.Phase == "upgrade" && p.Pos < Loop && Sites[p.Pos].Anchor == i && g.Plots[i].Owner == g.Current
+		g.releaseTitle(i, "旧存档清理已拆建筑")
+		if reoffer {
+			g.Phase, g.Cost = "buy", g.ask(i)
+			skipObsolete = g.Players[g.Current].Cash < g.Cost
+		}
+	}
+	if g.Phase == "take" && p.Pos < Loop && g.Plots[Sites[p.Pos].Anchor].Building == "park" {
+		// A pre-fix save could be waiting for a park takeover choice.
+		skipObsolete = true
+	}
+	if skipObsolete {
+		if m := g.Last; m == nil || m.To != p.Pos || m.Who != g.Current || m.Serial != g.Serial {
+			return nil, invalid
+		}
+	} else if g.Phase == "buy" || g.Phase == "upgrade" || g.Phase == "take" {
 		if !g.validPropertyOffer() {
 			return nil, invalid
 		}
@@ -205,9 +262,15 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 		}
 	}
 	g.rng = rand.New(rand.NewSource(seed))
+	if !g.restoreCalendar(c.Calendar) {
+		return nil, invalid
+	}
 	g.restoreActivity()
 	g.development = c.Development
-	if g.Phase == "release" {
+	if skipObsolete {
+		g.notice(g.Current, 0, "原地块操作已失效，继续轮转")
+		g.endTurn()
+	} else if g.Phase == "release" {
 		g.restDay()
 		g.endTurn()
 	}

@@ -130,7 +130,7 @@ func validText(text string, limit int) bool {
 	return true
 }
 func settings(limit, rounds int) bool {
-	return limit >= 2 && limit <= 4 && (rounds == 12 || rounds == 20 || rounds == 30 || rounds == 32 || rounds == 40 || rounds == 45 || rounds == 60)
+	return limit >= 2 && limit <= 4 && (rounds == 12 || rounds == 20 || rounds == 30 || rounds == 32 || rounds == 40 || rounds == 45 || rounds == 60 || rounds == 80 || rounds == 120 || rounds == 150)
 }
 
 func (r *room) notify() {
@@ -391,6 +391,9 @@ func (r *room) apply(id int, a request, now time.Time) error {
 		r.botSpeed = a.Arg
 		r.schedule(now)
 	case "settings":
+		if a.Rules != nil && !a.Rules.ValidGoal() {
+			return errors.New("总资产目标应为 121 至 9999 万的整数，或选择期满排名")
+		}
 		if r.g != nil || !settings(a.Limit, a.Rounds) || a.Limit < len(r.members) {
 			return errors.New("人数或周期设置无效")
 		}
@@ -465,6 +468,17 @@ func (r *room) applyGame(id int, a game.Action, now time.Time) error {
 		// actions and the room subscription never wait for acknowledgements.
 		if events := r.g.Events; len(events) > 0 && events[len(events)-1].Serial == m.Serial {
 			r.readyAt = r.readyAt.Add(game.EventMS * time.Millisecond)
+		}
+	}
+	// The next bot waits for shared announcements even when a purchase,
+	// rather than the original roll, closed the period. Human turns have no timer.
+	if round < r.g.Round {
+		ms := r.g.BulletinDelay(round)
+		if ms > 0 {
+			if r.readyAt.Before(now) {
+				r.readyAt = now
+			}
+			r.readyAt = r.readyAt.Add(time.Duration(ms) * time.Millisecond)
 		}
 	}
 	if before != r.g.Current || r.g.Phase != phase || r.g.Round != round {

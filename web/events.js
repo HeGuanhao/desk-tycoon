@@ -1,5 +1,7 @@
 import { $, S, esc, icon, button, colors, game, toast } from './ui.js'
-import { effect, soundStory } from './sound.js'
+import { effect, soundStory, soundDraw, reaction } from './sound.js'
+import { freshIssues, cityMarkup, monthMarkup } from './newspaper.js'
+import { drawMarkup, freshDraws, freshStays, stayMarkup } from './bulletins.js'
 import { itemArt } from './item-art.js'
 import { portrait } from './people.js'
 
@@ -65,6 +67,13 @@ export function makeEventQueue(show, hide, clock = globalThis) {
         fallback = clock.setTimeout(ready, 6800)
         waitForLanding(ready)
       }
+      advance()
+    },
+    closeMonth() {
+      if (!current?.month) return
+      clock.clearTimeout(timer)
+      hide()
+      current = null
       advance()
     },
     resolve(report) {
@@ -133,6 +142,7 @@ export function effectMarkup({ notice, actor, title, ms }) {
     <p>${esc(text)}</p></div><div class="story-clock" aria-hidden="true"></div></article>`
 }
 
+let revealTimer
 function showStory(item, update) {
   if (S.report) return
   const root = $('#event-flash')
@@ -141,33 +151,57 @@ function showStory(item, update) {
     return
   }
   root.classList.toggle('compact-flash', !!item.compact)
-  root.innerHTML = item.notice ? effectMarkup(item) : storyMarkup(item)
-  if (!item.notice) soundStory(item)
-  else if (!item.compact) effect('good')
+  if (item.month) {
+    root.innerHTML = monthMarkup(item)
+    effect('good')
+  } else if (item.city) {
+    root.innerHTML = cityMarkup(item)
+    effect(item.info.good ? 'good' : 'bad')
+  } else if (item.draw) {
+    root.innerHTML = drawMarkup(item)
+    effect('wheel')
+    const delay = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1680
+    revealTimer = setTimeout(() => {
+      if (!S.report && !document.hidden && !root.hidden) soundDraw(item.draw)
+    }, delay)
+  } else if (item.stay) {
+    root.innerHTML = stayMarkup(item)
+    if (!item.stay.arrival && (item.stay.early || item.stay.day === item.stay.days) && !item.departed)
+      reaction(item.stay.who, 'leave')
+  } else {
+    root.innerHTML = item.notice ? effectMarkup(item) : storyMarkup(item)
+    if (!item.notice) soundStory(item)
+    else if (!item.compact) effect('good')
+  }
   root.hidden = false
 }
 
 export const stories = makeEventQueue(showStory, () => {
+  clearTimeout(revealTimer)
   const el = $('#event-flash')
   el.hidden = true
   el.classList.remove('compact-flash')
   el.replaceChildren()
 })
 
-export function receiveStories(g, prev, landing) {
+export function receiveStories(g, prev, landing, spinReceipt = false) {
   if (S.report || !prev || !g) return
   const pending = prev.events?.at(-1)
   if (pending?.pending) {
     const settled = g.events?.find((e) => e.serial === pending.serial && !e.pending)
     if (settled && !stories.resolve(settled)) toast(settled.result)
   }
-  const batch = []
+  const batch = freshIssues(g, prev, S.cat)
+  const reports = new Set(batch.filter((item) => item.month).map((item) => item.month.round))
   for (const notice of newEffects(g, prev)) {
+    if (notice.card === 'mayor' && reports.has(notice.round)) continue
     const actor = g.players[notice.who]?.name
     const mayor = notice.card === 'mayor'
     const title = notice.card === 'refund' ? '拆楼退款' : S.cat.tools[notice.card]?.name
     if (!mayor && (!actor || !title)) continue
-    const ms = mayor ? 3000 : Math.max(1250, (notice.text.length > 35 ? 2650 : 1950) / (S.motionSpeed || 1))
+    const ms = mayor
+      ? S.cat.showTimes?.mayor || 3000
+      : Math.max(1250, (notice.text.length > 35 ? 2650 : 1950) / (S.motionSpeed || 1))
     batch.push({ notice, actor, title, compact: !mayor, ms })
   }
   for (const event of newReports(g, prev)) {
@@ -178,11 +212,37 @@ export function receiveStories(g, prev, landing) {
     image.src = '/events/' + encodeURIComponent(info.id) + '.webp'
     batch.push({ event, info, actor, image, ms: S.cat.eventMS || 3000 })
   }
+  for (const draw of freshDraws(g, prev))
+    batch.push({
+      draw,
+      players: g.players,
+      rounds: g.rounds,
+      finished: g.phase === 'done' && draw.round === g.round,
+      ms: S.cat.showTimes?.draw || 4200,
+    })
+  for (const stay of freshStays(g, prev, S.room?.you))
+    batch.push({
+      stay,
+      actor: g.players[stay.who].name,
+      place: S.cat.sites[stay.anchor]?.name || '',
+      compact: true,
+      departed: g.players[stay.who].out || g.players[stay.who].wait || g.phase === 'done',
+      ms: Math.max(1600, 2650 / (S.motionSpeed || 1)),
+    })
   if (!batch.length) return
   // At equal serials, show the landing before period-end awards.
-  const order = (i) => (i.event ? i.event.serial * 3 : i.notice.serial * 3 + (i.compact ? 1 : 2))
-  batch.sort((a, b) => order(a) - order(b))
-  const hold = g.serial !== prev.serial && batch.find((i) => (i.event || i.notice).serial === g.serial)
+  const detail = (i) => i.event || i.notice || i.draw || i.stay || i.city || i.month
+  const order = (i) =>
+    i.event || i.stay?.arrival ? 0 : i.notice && i.compact ? 1 : i.stay ? 2 : i.month ? 5 : i.draw ? 4 : 3
+  batch.sort(
+    (a, b) => detail(a).serial - detail(b).serial || detail(a).round - detail(b).round || order(a) - order(b),
+  )
+  if (spinReceipt && batch.some((i) => !i.compact)) {
+    // Let the player see the wheel settle before any full-screen award.
+    stories.enqueue(batch, (ready) => setTimeout(ready, 2900), batch[0])
+    return
+  }
+  const hold = g.serial !== prev.serial && batch.find((i) => detail(i).serial === g.serial)
   stories.enqueue(batch, hold ? landing : null, hold)
 }
 
@@ -219,7 +279,7 @@ export function eventGallery(page) {
     '随机事件图鉴 · ' + book.length + ' 张',
     `<section class="story-index">
       <div class="story-sections">${chip(-1, '本局回顾')}${chapters.map((title, i) => chip(i, title)).join('')}</div>
-      <p>${view === -1 ? '保留最近 16 次事件，最新的在前。' : '每次至少有 75% 的机会抽到好运。任何连续 4 次触发中，至少有 3 次好运。'}</p>
+      <p>${view === -1 ? '保留最近 16 次事件，最新的在前。' : '每组 5 次有 4 次好运和 1 次变数。两次变数之间至少有 3 次好运。'}</p>
       <div class="story-list">${rows || '<p class="caption">本局还没有触发随机事件。停在问号格时，全员都会收到快讯。</p>'}</div>
     </section>`,
   ]

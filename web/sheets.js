@@ -117,7 +117,7 @@ function drawLedger(grid) {
       const title = esc(instructions(i))
       const rate =
         p.level && p.building === 'park'
-          ? '<span class="park-free">免费</span>'
+          ? '<span class="park-free">邻街 +${S.cat.parkRate * p.level}%</span>'
           : s.kind === 'large' && p.owner < 0
             ? dash
             : s.price
@@ -440,7 +440,7 @@ export function rowsForCSV() {
             : p.building === 'gas'
               ? '点'
               : p.building === 'park'
-                ? '免费'
+                ? '临街加租'
                 : s.price
                   ? '次'
                   : '',

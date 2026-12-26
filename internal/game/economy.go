@@ -11,7 +11,7 @@ func (g *Game) value(pos int) int {
 		return 0
 	}
 	if b.Level == 0 {
-		return price / 2
+		return 0
 	}
 	entry := b.Entry
 	if entry == 0 {
@@ -30,6 +30,10 @@ func (g *Game) improvementCost(pos int) int {
 
 // Quoted rent on vacant sites is the base rate before a building is selected.
 func (g *Game) rent(pos int) int {
+	return g.rentWithParks(pos, g.parkBonus(pos))
+}
+
+func (g *Game) rentWithParks(pos, bonus int) int {
 	b, s := g.Plots[pos], Sites[pos]
 	if !s.Land() {
 		return 0
@@ -47,7 +51,7 @@ func (g *Game) rent(pos int) int {
 			return 0
 		}
 	}
-	mod := 100 + g.parkBonus(pos)
+	mod := 100 + bonus
 	if s.Zone == g.Hot && s.Kind == "small" {
 		mod += 30
 	}
@@ -56,7 +60,7 @@ func (g *Game) rent(pos int) int {
 		mod += g.streetBonus(pos)
 		level = rentRates[b.Level]
 	}
-	return int((int64(s.Base)*int64(level)*int64(mod) + 5_000) / 10_000)
+	return int((int64(s.Base)*int64(level)*int64(mod)+5_000)/10_000) + g.cityRent(pos)
 }
 
 func (g *Game) change(who, delta int, format string, args ...any) {
@@ -80,6 +84,7 @@ func (g *Game) liquidate(who, pos int) {
 	b := &g.Plots[pos]
 	payout := g.value(pos) * 7 / 10
 	b.clearTitle()
+	g.checkoutGuests(pos)
 	g.change(who, payout, "按七折出售%s", Sites[pos].Name)
 }
 
@@ -209,12 +214,22 @@ func (g *Game) closePeriod() {
 	if g.Rules.Lottery && g.Round%DrawInterval == 0 {
 		g.draw()
 	}
+	// Post all ordinary payments and quotes before planning the bulletin.
+	if g.Rules.CityNews && g.Round == g.clock.Due {
+		g.publishCity()
+	}
+	if g.Round%MonthLength == 0 {
+		g.closeMonth()
+	}
 }
 
 func (g *Game) collectRent(pos int) {
 	b := &g.Plots[pos]
 	s := Sites[pos]
 	p := &g.Players[g.Current]
+	if b.Building == "park" {
+		return
+	}
 	fee := g.rent(pos)
 	kind, paid := "rent", 0
 	if fee == 0 {
@@ -225,7 +240,10 @@ func (g *Game) collectRent(pos int) {
 		g.cardEffect(g.Current, "pass", "免去%s租金 %d", s.Name, fee)
 		g.notice(g.Current, 0, "使用免租卡，免去%s租金 %d", s.Name, fee)
 	} else {
+		// Freeze the bill before a forced sale can change adjacent parks.
+		plan := g.parkDividends(pos, fee)
 		paid = g.pay(g.Current, b.Owner, fee, fmt.Sprintf("%s租金", s.Name))
+		g.shareRent(pos, plan, paid, fee)
 	}
 	if t := g.tracking; t != nil {
 		t.rentKind, t.paid = kind, paid

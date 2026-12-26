@@ -90,7 +90,7 @@ export const S = {
   mobileSide: false,
   name: get('name') || randomName(),
   limit: 4,
-  rounds: 45,
+  rounds: 120,
   mode: 'new',
   code: '',
   comment: '',
@@ -148,9 +148,9 @@ export function rollable() {
 }
 export const at = (site, p) =>
   p.owner >= 0 && !p.level
-    ? '空地'
-    : p.building
-      ? buildingName[p.building] + ' ' + p.level + ' 级'
+    ? '无主待售'
+    : p.level
+      ? (buildingName[p.building] || (site.kind === 'large' ? '大地建筑' : '住宅')) + ' ' + p.level + ' 级'
       : site.price
         ? '待开发'
         : kindName[site.kind]
@@ -196,6 +196,11 @@ export function locationName(p) {
 }
 export const isSmallScreen = () => matchMedia('(max-width:930px)').matches
 export const host = () => S.room?.you === S.room?.host
+export const roundChoices = [20, 30, 40, 45, 60, 80, 120, 150]
+export const victoryLabel = (rules) =>
+  rules?.wealthGoal ? '总资产先达 ' + num(rules.wealthGoal / 10000) + ' 万' : '期满按总资产排名'
+export const achieved = (g) =>
+  !!g.rules?.wealthGoal && !g.players[g.ranking[0]].out && g.players[g.ranking[0]].worth >= g.rules.wealthGoal
 export const settingsLabels = [
   ['hospital', '医院', '急诊格、地雷和事件可住院 3 天'],
   ['jail', '监狱', '稽查岗和事件可入狱 3 天'],
@@ -203,6 +208,7 @@ export const settingsLabels = [
   ['lottery', '彩票', '到站购买，每 15 期开奖，关闭时改为补给点'],
   ['damage', '建筑攻防', '允许拆楼、降层、申诉与加固'],
   ['streetEvents', '街区事件', '临时涨价，开启攻防时也会集体降级'],
+  ['cityNews', '园区新闻', '间隔 12–18 期，错开发奖和开奖，最后 5 期停播'],
   ['drawFirst', '每期抽先手', '第 2 期起随机换先手，优先选择其他可行动玩家，之后依座次轮流'],
 ]
 export function setRules(r) {

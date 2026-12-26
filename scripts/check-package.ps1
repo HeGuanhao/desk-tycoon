@@ -71,6 +71,7 @@ try {
     $config = $client.GetStringAsync("$url/api/config").GetAwaiter().GetResult() | ConvertFrom-Json
     if ($config.catalog.sites.Count -ne 120 -or $config.catalog.numbers -ne 99) { throw 'Invalid game data.' }
     if ($config.catalog.events.Count -lt 108 -or $config.catalog.eventMS -ne 3000) { throw 'Incomplete event catalogue.' }
+    if ($config.catalog.cityBook.Count -ne 12 -or $config.catalog.showTimes.month -lt 1000) { throw 'Incomplete news and monthly summaries.' }
     foreach ($event in $config.catalog.events) {
         if ($event.id -notmatch '^[a-zA-Z0-9]+$') { throw 'Invalid event image name.' }
         $img = $client.GetByteArrayAsync("$url/events/$($event.id).webp").GetAwaiter().GetResult()
@@ -78,11 +79,13 @@ try {
             throw "Missing event illustration: $($event.id)"
         }
     }
-    foreach ($path in @('/', '/app.js', '/vendor/three.module.min.js', '/table-renderer.js', '/construction.js', '/targeting.js', '/sound.js', '/lottery-crew.webp', '/updates.js', '/updates.css', '/events.js', '/events.css', '/backups.js', '/backups.css')) {
+    foreach ($path in @('/', '/app.js', '/vendor/three.module.min.js', '/table-renderer.js', '/construction.js', '/targeting.js', '/sound.js', '/lottery-crew.webp', '/updates.js', '/updates.css', '/events.js', '/events.css', '/backups.js', '/backups.css',
+        '/manual.html', '/manual.css', '/manual.js', '/manual.md', '/newspaper.js', '/newspaper.css',
+        '/city.webp', '/rounds.css', '/bulletins.js', '/reactions.js')) {
         $bytes = $client.GetByteArrayAsync($url + $path).GetAwaiter().GetResult()
         if ($bytes.Length -lt 100) { throw "Packaged resource is missing: $path" }
     }
-    foreach ($clip in @('tea', 'effects', 'voice-0', 'voice-1', 'voice-2', 'voice-3')) {
+    foreach ($clip in @('tea', 'effects', 'voice-0', 'voice-1', 'voice-2', 'voice-3', 'voice-more-1', 'voice-more-2', 'voice-more-3')) {
         $bytes = $client.GetByteArrayAsync("$url/audio/$clip.mp3").GetAwaiter().GetResult()
         if ($bytes.Length -lt 10000) { throw "Missing offline audio: $clip" }
     }

@@ -52,18 +52,22 @@ go vet ./...
 go test -race -p 1 -count=1 -ldflags '-s -w -linkmode=external -extldflags=-lsynchronization' ./internal/game ./internal/server
 ```
 
-可选的平衡性测试会让四名人机分别按固定顺序和随机先手完整对战，共 1,200 局。日志按座位列出胜场、平均净资产、步数和载具使用次数。第二条命令再跑 800 局，比较租金、彩票和股票的影响。第三条跑 400 局，统计涨跌分布、消息波动和持有到期的盈亏。第四条再跑 600 局，覆盖 2–4 人常规经营和逢地必买两种策略，按 20 期一段统计遇到待售地却买不起的比例。
+可选的平衡性测试会让四名人机分别按固定顺序和随机先手完整对战，共 1,200 局。日志按座位列出胜场、平均净资产、步数和载具使用次数。第二条命令再跑 800 局，比较租金、彩票和股票的影响。第三条跑 400 局，统计涨跌分布、消息波动和持有到期的盈亏。第四条再跑 600 局，覆盖 2–4 人常规经营和逢地必买两种策略，按 20 期一段统计遇到待售地却买不起的比例。第五条模拟 80、120、150 期的四人对局，分别开关新闻，共 600 局。
 
 ```sh
 go test -tags=balance -count=1 -v -run TestSeatBalance ./internal/game
 go test -tags=balance -count=1 -v -run TestSideIncome ./internal/game
 go test -tags=balance -count=1 -v -run TestMarketBalance ./internal/game
 go test -tags=balance -count=1 -v -run TestCashBalance ./internal/game
+go test -tags=balance -count=1 -v -run TestLongBalance ./internal/game
 ```
 
 ### 事件图鉴与恢复接口
 
 - [事件目录](../internal/game/event_book.go) 同时提供抽取、页面和文档的数据。新增事件时，在 `web/events/` 放入以事件 ID 命名的 WebP 插图，补齐抽取条件与实际效果。在根目录运行 `go run ./cmd/event-guide` 更新 [配图表格](events.md)。测试会核对表格、图片、好运比例和效果。
+- [园区新闻](../internal/game/city.go) 通过 `art` 对应 `web/city.webp` 的四列三行，从 0 起逐行编号。与问号格共用图鉴生成命令。修改图集时同时核对 `cityArt`、图鉴顺序与打包检查。
+- [月报](../internal/game/calendar.go) 按期初与期末快照计算。购地在实际购入时累计，三格共用一宗产权。未公开的期初余额、下次新闻日期仅随服务端存档保存。联机时按记录编号与期次区分新增、回看、重连。改弹窗时长要一并检查 `BulletinMS`、`BulletinDelay` 和人机等待。
+- [游戏说明书](../web/manual.md) 与网页、托盘共用，按二级标题分章。更改章节顺序时同步修改 `web/manual.js` 的章节锚点和检索测试。
 - 服务器只保存每个登录凭据的摘要。本机创建的对局会额外记住创建者席位。`POST /api/backups` 和 `POST /api/recover` 仅对直接回环连接开放。领取离线席位前检查房间版本，存档写入成功后原凭据失效。房主转移不会转移本机恢复权限。
 - 浏览器保存最近 16 个席位的重连信息。联机同事走常规的身份校验。请勿分享浏览器存储、原始网络请求或存档目录。
 
@@ -88,10 +92,12 @@ node --test web.test.mjs
 正式版的构建命令会嵌入网页、版本和多尺寸托盘图标，目标是 Windows x64。使用 Go 的 `-H=windowsgui` 隐藏终端。可从支持 Go 的平台在项目根目录运行以下命令。
 
 ```sh
-go run ./cmd/package-windows -version v1.3.1
+go run ./cmd/package-windows -version v1.4.0
 ```
 
 版本号可换成要发布的标签，留空为 `dev`。输出目录 `dist/` 包含可执行文件、带快速说明和 Three.js 许可的 ZIP，以及两个文件的 SHA-256 校验值。网页资源从 `web/` 嵌入，更新前端后需要重新构建。
+
+本地试玩可用 `go run ./cmd/package-windows -version dev -port 18732 -out dist/preview`，让正式版继续使用 8765。目录不同，存档也独立。开发包不自动更新，正式打包固定使用默认端口。可用 `./scripts/check-package.ps1 -Version dev -Directory dist/preview` 验证。
 
 图标来自游戏中的林晓模型，`icon_windows_amd64.syso` 由资源脚本生成，普通打包无需安装额外工具。如替换 `resources/desk-tycoon.ico`，用 MinGW-w64 的资源编译器更新对应文件。
 
@@ -102,7 +108,7 @@ windres.exe -I resources -i resources/icon.rc -O coff -o icon_windows_amd64.syso
 在 Windows 的 PowerShell 7 中运行以下命令可验证校验值、图形界面子系统、解压后的版本、回环端口启动和离线资源。验证使用临时端口、禁用存档，不会修改正在玩的对局。
 
 ```powershell
-./scripts/check-package.ps1 -Version v1.3.1
+./scripts/check-package.ps1 -Version v1.4.0
 ```
 
 ### 托盘与存档测试
@@ -121,7 +127,7 @@ try {
 
 ## GitHub 版本发布
 
-先在主分支检查本次修改和 [发布说明](release.md)，更新其中的版本与下载链接。推送形如 `v1.3.1` 的正式标签后，[发布工作流](../.github/workflows/release.yml) 依次执行三项任务。
+先在主分支检查本次修改和 [发布说明](release.md)，更新其中的版本与下载链接。推送形如 `v1.4.0` 的正式标签后，[发布工作流](../.github/workflows/release.yml) 依次执行三项任务。
 
 1. Windows 机器执行 Go 静态检查、后端测试、浏览器规则测试、打包和实际启动验证。只上传这一份 EXE、ZIP 和 `SHA256SUMS.txt` 供后续任务使用。
 2. 签名任务使用独立的 `desk-tycoon-release` 环境。先编译 [签名工具](../cmd/sign-update/)，校验 Windows 产物，再仅给签名步骤注入环境密钥。工具会对最终 EXE 计算摘要，生成 `desk-tycoon-update.json`，并用程序内置公钥立即验签。签名后禁止重新构建 EXE。
@@ -134,8 +140,8 @@ try {
 从同一正式版下载 `desk-tycoon.exe`、`desk-tycoon-update.json`、`desk-tycoon-windows-x64.zip` 和 `SHA256SUMS.txt`，放在 `dist` 目录。使用可信来源的仓库代码及内置公钥。下面的第一条命令只读取清单和 EXE，不需要私钥，也不运行下载的程序。第二条命令先验签，再检查 ZIP、校验值和 Windows 实际启动。
 
 ```powershell
-go run ./cmd/sign-update -verify -version v1.3.1 -dir dist
-./scripts/check-package.ps1 -Version v1.3.1 -Directory dist -RequireSignature
+go run ./cmd/sign-update -verify -version v1.4.0 -dir dist
+./scripts/check-package.ps1 -Version v1.4.0 -Directory dist -RequireSignature
 ```
 
 Ed25519 签名覆盖官方 Windows x64 更新程序的元数据。ZIP 和演示视频不在这份清单里。它也不会改变 Windows 的 Authenticode 发布者提示。
@@ -165,7 +171,7 @@ Ed25519 签名覆盖官方 Windows x64 更新程序的元数据。ZIP 和演示�
 
 [道具使用和奖励](../internal/game/effects.go) 使用单调递增的序号。前端只处理上一次同步后新增的记录，避免重连回放。施工特效使用地块中心的投影，切换地图、倍速和减少动态效果都需检查。
 
-声音使用 Web Audio。默认静音，选择开启后由浏览器按需加载 `web/audio/` 下的六个 MP3。乐曲、音效和四个虚构角色的普通话录音均随程序提供。[录音索引](../web/sound-cues.js) 中的起点与时长单位为秒。日夜切换控制同一音源的速度、音量和低通滤波，静音前根据实际速度累计播放位置。变更音频时同步核对索引、页面试听、报表静音和暂停恢复。
+声音使用 Web Audio。默认静音，选择开启后由浏览器按需加载 `web/audio/` 下的九个 MP3。乐曲、音效和四个虚构角色的普通话录音均随程序提供。[原录音索引](../web/sound-cues.js) 和[补充录音索引](../web/reactions.js) 中的起点与时长单位为秒。不同座位独立轮换同一场景的台词。日夜切换控制同一音源的速度、音量和低通滤波，静音前根据实际速度累计播放位置。变更音频时同步核对索引、页面试听、报表静音和暂停恢复。
 
 ## 实机演示
 

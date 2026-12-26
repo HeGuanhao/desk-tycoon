@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/HeGuanhao/desk-tycoon/internal/server"
@@ -69,10 +70,39 @@ func TestDoubleClickRecognisesOnlyOurServer(t *testing.T) {
 	}
 }
 func TestRequiredOfflineAssets(t *testing.T) {
-	for _, path := range []string{"web/app.js", "web/vendor/three.module.min.js", "web/vendor/LICENSE", "web/table-renderer.js", "web/lottery-crew.webp", "web/index.html"} {
+	for _, path := range []string{"web/app.js", "web/vendor/three.module.min.js", "web/vendor/LICENSE", "web/table-renderer.js", "web/lottery-crew.webp", "web/index.html",
+		"web/audio/voice-more-1.mp3", "web/audio/voice-more-2.mp3", "web/audio/voice-more-3.mp3", "web/reactions.js",
+		"web/newspaper.js", "web/newspaper.css", "web/city.webp", "web/bulletins.js", "web/rounds.css",
+		"web/manual.md", "web/manual.js", "web/manual.css", "web/manual.html",
+	} {
 		b, err := assets.ReadFile(path)
 		if err != nil || len(b) == 0 {
 			t.Errorf("missing %s: %v", path, err)
+		}
+	}
+}
+
+func TestOfflineManualAndNews(t *testing.T) {
+	web, err := fs.Sub(assets, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := server.New(web, nil)
+	for _, test := range []struct {
+		route      string
+		code       int
+		mime, text string
+	}{
+		{"/manual.md", 200, "text/markdown", "## 新闻与月报"},
+		{"/manual.html", 200, "text/html", "/manual.js"},
+		{"/city.webp", 200, "image/webp", "WEBP"},
+		{"/README.md", 404, "", ""},
+		{"/other/manual.md", 404, "", ""},
+	} {
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, test.route, nil))
+		if w.Code != test.code || !strings.HasPrefix(w.Header().Get("Content-Type"), test.mime) || !strings.Contains(w.Body.String(), test.text) {
+			t.Errorf("%s: status %d (%s)", test.route, w.Code, w.Header().Get("Content-Type"))
 		}
 	}
 }

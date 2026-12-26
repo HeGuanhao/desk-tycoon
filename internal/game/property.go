@@ -18,11 +18,11 @@ func (g *Game) propertyOffer() (phase string, cost int) {
 	case -1:
 		return "buy", g.ask(s.Anchor)
 	case g.Current:
-		if b.Level < s.Limit() {
+		if b.Level > 0 && b.Level < s.Limit() {
 			return "upgrade", g.improvementCost(s.Anchor)
 		}
 	default:
-		if b.Level == 1 && b.Due == 0 && !g.Used && p.has("take") {
+		if b.Building != "park" && b.Level == 1 && b.Due == 0 && !g.Used && p.has("take") {
 			return "take", s.Price * 3 / 2
 		}
 	}
@@ -30,7 +30,7 @@ func (g *Game) propertyOffer() (phase string, cost int) {
 }
 
 // Reject stale decisions, even after restoring a room. A prior turn's
-// position alone is never sufficient to buy, rebuild or upgrade.
+// position alone is never sufficient to buy or upgrade.
 func (g *Game) validPropertyOffer() bool {
 	m := g.Last
 	if m == nil || m.Serial != g.Serial || m.Who != g.Current || m.To != g.Players[g.Current].Pos {
@@ -108,7 +108,11 @@ func (g *Game) decideProperty(a Action) error {
 	case "take":
 		g.change(g.Current, -cost, "并购%s", s.Name)
 		g.change(b.Owner, cost, "转让%s", s.Name)
+		g.checkoutGuests(s.Anchor)
 		b.Owner, b.Entry, b.Invested = g.Current, cost, cost
+	}
+	if g.Phase == "buy" || g.Phase == "take" {
+		g.recordPurchase(g.Current, s.Kind == "large")
 	}
 	g.endTurn()
 	return nil
@@ -127,7 +131,7 @@ func (g *Game) upgradeWithCard(pos int) error {
 	}
 	i := Sites[pos].Anchor
 	s, before := g.site(i), g.Plots[i]
-	if before.Owner != who || before.Level >= s.Limit() {
+	if before.Owner != who || before.Level <= 0 || before.Building == "" || before.Level >= s.Limit() {
 		return errors.New("只能选择自有且未满级的地产")
 	}
 	if g.Phase == "upgrade" && p.Pos < Loop && Sites[p.Pos].Anchor == i {
@@ -164,8 +168,8 @@ func (g *Game) paidFloor(i int) {
 // Event grants have the same book value as paid floors, but are not refundable.
 func (g *Game) addFloor(i int) {
 	b := &g.Plots[i]
-	if b.Level == 0 {
-		b.Entry = g.value(i) + g.improvementCost(i)
+	if b.Owner < 0 || b.Level <= 0 || b.Building == "" || b.Level >= Sites[i].Limit() {
+		return
 	}
 	b.Level++
 	g.development[Sites[i].Zone]++
@@ -179,9 +183,7 @@ func (g *Game) visitOpponent(s Site) bool {
 		return true
 	}
 	b := g.Plots[s.Anchor]
-	if b.Building == "park" && b.Level > 0 {
-		g.notice(g.Current, 0, "%s公园免费通行，邻街住宅租金提高 %d%%", s.Name, b.Level*ParkRate)
-	} else {
+	if b.Building != "park" {
 		g.collectRent(s.Anchor)
 	}
 	return false

@@ -79,6 +79,9 @@ func (s *Server) tick(now time.Time) {
 }
 
 func (s *Server) create(a request, now time.Time) (*room, error) {
+	if a.Rules != nil && !a.Rules.ValidGoal() {
+		return nil, errors.New("总资产目标应为 121 至 9999 万的整数，或选择期满排名")
+	}
 	if !settings(a.Limit, a.Rounds) {
 		return nil, errors.New("人数应为 2 至 4，请选择有效的经营周期")
 	}
@@ -186,6 +189,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			h.Set("Content-Type", "audio/mpeg")
 		case ".svg":
 			h.Set("Content-Type", "image/svg+xml")
+		case ".md":
+			if route != "/manual.md" {
+				http.NotFound(w, req)
+				return
+			}
+			h.Set("Content-Type", "text/markdown; charset=utf-8")
 		case ".html":
 		default:
 			if route != "/" {

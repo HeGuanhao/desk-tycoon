@@ -230,20 +230,21 @@ export function updatePlan(g, c) {
   let icons = false
   for (const p of sites) {
     const b = g.plots[p.id]
-    const holder = (g.players[b.owner]?.name || '')
+    const owner = b.level ? b.owner : -1
+    const holder = (g.players[owner]?.name || '')
       .replaceAll('&', '&amp;')
       .replaceAll('<', '&lt;')
       .replaceAll('>', '&gt;')
-    const type = b.level ? labels[b.building] : b.owner < 0 ? '待开发' : '空地'
-    if (p.owner !== b.owner || p.holder !== holder || p.type !== type || p.level !== b.level) {
+    const type = b.level ? labels[b.building] || (p.big ? '大地建筑' : '住宅') : '待开发'
+    if (p.owner !== owner || p.holder !== holder || p.type !== type || p.level !== b.level) {
       lots.push(p)
       // Each stop carries the owner's colour and one dash per building level.
-      if (p.owner !== b.owner || p.level !== b.level) {
+      if (p.owner !== owner || p.level !== b.level) {
         const span = p.big ? 1 : 0
         for (let i = p.id - span; i <= p.id + span; i++) tiles.add(i)
       }
     }
-    p.owner = b.owner
+    p.owner = owner
     p.holder = holder
     p.type = type
     p.level = b.level

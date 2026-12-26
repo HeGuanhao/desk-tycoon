@@ -7,7 +7,7 @@ export function assetDetails(g, id, sites) {
   const player = g.players[id]
   const total = holdings(g, id, sites)
   const titles = g.plots.flatMap((b, i) =>
-    b.owner === id && sites[i]?.anchor === i ? [{ pos: i, site: sites[i], b }] : [],
+    b.owner === id && b.level !== 0 && sites[i]?.anchor === i ? [{ pos: i, site: sites[i], b }] : [],
   )
   const stocks = g.prices.flatMap((price, i) => {
     const row = position(player, i, price)
@@ -79,7 +79,7 @@ export function renderAssets({ shell, c, index, headings }) {
   if (budget) line('资金周转', budget, link('tab:logs', '经营流水'))
   line(
     '房产明细',
-    `小地 ${total.small} · 大地 ${total.large} · 空地 ${total.vacant}　大地三格计一宗`,
+    `小地 ${total.small} · 大地 ${total.large}　大地三格计一宗`,
     link('tab:ledger', '地块台账'),
   )
   if (titles.length) {

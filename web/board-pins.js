@@ -135,7 +135,7 @@ export function pins(root) {
       const state = p.wait
         ? (p.status === 'hospital' ? '住院' : '服刑') + p.wait
         : p.stay
-          ? '住店' + p.stay.left
+          ? '住店·停' + p.stay.left + '次'
           : p.detour
             ? '反向'
             : ''
@@ -170,7 +170,7 @@ export function pins(root) {
         21,
         label,
         colors[id],
-        'person-pin ' + (id === main ? 'active-pin ' : ''),
+        'person-pin ' + (p.stay ? 'sleeping-pin ' : '') + (id === main ? 'active-pin ' : ''),
         'person',
         id,
         false,
@@ -222,8 +222,8 @@ export function pins(root) {
           const [x, y] = project(p.x, p.y, 0.054)
           const lot = g.plots[p.id]
           const label = lot.level
-            ? buildingName[lot.building] + ' ' + lot.level + '级'
-            : (lot.owner >= 0 ? '空地' : '待开发') + ' · 3格'
+            ? (buildingName[lot.building] || '大地建筑') + ' ' + lot.level + '级'
+            : '待售 · 3格'
           const gap = Math.min(frame.ppu * 0.78, 148)
           add(
             'parcel' + p.id,

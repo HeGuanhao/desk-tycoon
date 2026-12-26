@@ -386,15 +386,19 @@ test('each building tier has distinct geometry, including demolished lots', () =
   }
   for (const p of sites) {
     const svg = lot({ ...p, owner: 0, level: 0, type: '空地', holder: '甲' })
-    assert.match(svg, /甲 · 空地 · 可重建/)
-    assert.doesNotMatch(svg, /undefined|NaN/)
+    assert.match(svg, /无主待售/)
+    assert.doesNotMatch(svg, /甲 ·|可重建|undefined|NaN/)
   }
 })
 
 test('disabled facilities, flag visibility and names containing markup', () => {
   const g = {
     players: [{ name: '甲<&>' }],
-    plots: road.map((p) => ({ owner: p.plot ? 0 : -1, building: p.plot ? 'house' : '', level: 0 })),
+    plots: road.map((p) => ({
+      owner: p.plot ? 0 : -1,
+      building: p.plot ? 'house' : '',
+      level: p.plot ? 1 : 0,
+    })),
   }
   const c = { sites: road.map((p) => ({ kind: p.plot ? 'small' : 'road' })) }
   updatePlan(g, c)
@@ -1363,7 +1367,6 @@ test('a three-stop estate has one entry, cash and equity never double-counted', 
     worth: 1169000,
     small: 1,
     large: 1,
-    vacant: 1,
     tickets: [5, 95],
     items: 3,
     points: 6,
@@ -1764,6 +1767,7 @@ test('the player recap spans a reshuffled first seat, keeps extras separate and 
     [2, 1],
   )
   assert.equal(premiums(row).length, 3)
+  assert.equal(premiums({ ...row, cityRent: 8000 }).at(-1), '巷口灯会 +8,000')
   assert.match(markerLabel(g, row), /−96,000 → 我  \+96,000/)
   assert.match(shortResult(g, row, 0, cat.sites), /付给你租金 96,000/)
   const book = recapWindow(g, 0)[1]
@@ -1808,4 +1812,261 @@ test('offline sound defaults to mute, clamps bad preferences and has complete cu
     assert.ok(clip.length > 10000)
     assert.equal(clip.subarray(0, 3).toString(), 'ID3')
   }
+})
+
+import {
+  cityArt,
+  cityMarkup,
+  freshIssues,
+  highlights,
+  issueArchive,
+  issueLink,
+  monthMarkup,
+} from './web/newspaper.js'
+import { drawLine, drawMarkup, freshDraws, freshStays, stayMarkup } from './web/bulletins.js'
+import { sections as manualSections, paragraphs, parkExample } from './web/manual.js'
+import { reactionChoices, nextReaction } from './web/sound.js'
+import { extras as voiceExtras } from './web/reactions.js'
+
+test('月报按期末资产排名，每月净赚单独评比，并列不漏人，回看能对账', () => {
+  const players = [{ name: '甲' }, { name: '乙' }, { name: '<丙>' }, { name: '丁' }]
+  const rows = [1, 2, 0, 3].map((who, i) => ({
+    who,
+    worth: 1600000 - i * 100000,
+    profit: [-60000, 90000, 90000, -23000][i],
+    cash: 630000,
+    delta: -170000,
+    rent: 20400,
+    small: i,
+    large: 1,
+  }))
+  const month = { from: 31, round: 60, serial: 237, rows }
+  const { first, last, most, least } = highlights(month)
+  assert.equal(first.who, 1)
+  assert.equal(last.who, 3)
+  assert.deepEqual(
+    most.map((r) => r.who),
+    [2, 0],
+  )
+  assert.equal(least[0].who, 1)
+  const card = monthMarkup({ month, players, ms: 7200 })
+  assert.match(card, /第 31 – 60 期/)
+  assert.match(card, /&lt;丙&gt;、甲/)
+  assert.match(card, /月报排名不发奖励/)
+  assert.match(card, /全员道具点 \+3/)
+  assert.match(card, /data-a="closeMonth"/)
+  assert.doesNotMatch(card, /<丙>|undefined|NaN|class="month-balances"/)
+  const archive = monthMarkup({ month: { ...month, partial: true }, players })
+  assert.match(archive, /从存档恢复时开始统计/)
+  assert.match(archive, /800,000 → 630,000/)
+  assert.match(archive, /1,660,000 → 1,600,000/)
+  assert.doesNotMatch(archive, /closeMonth|story-clock/)
+  const tied = monthMarkup({ month: { ...month, rows: rows.map((r) => ({ ...r, profit: 0 })) }, players })
+  assert.match(tied, /全员并列/)
+  assert.doesNotMatch(tied, /净赚最多|净赚最少/)
+  const game = { round: 61, rounds: 120, serial: 240, players, months: [month], rules: { cityNews: true } }
+  assert.match(issueLink(game), /下份 90 期/)
+  const old = { room: S.room, cat: S.cat }
+  try {
+    S.room = { game }
+    S.cat = { cityBook: [] }
+    assert.match(issueArchive()[1], /data-month="60"/)
+    game.rules.cityNews = false
+    game.months = []
+    assert.match(issueArchive()[1], /每满 30 期/)
+  } finally {
+    Object.assign(S, old)
+  }
+})
+
+test('本地收起月报不截断摇号，不影响其他客户端，结算只接续一次', () => {
+  const make = () => {
+    let shown
+    const tasks = new Map()
+    const clock = {
+      setTimeout(fn, ms) {
+        tasks.set(ms, fn)
+        return ms
+      },
+      clearTimeout(k) {
+        tasks.delete(k)
+      },
+    }
+    const queue = makeEventQueue(
+      (item) => {
+        shown = item
+      },
+      () => {
+        shown = undefined
+      },
+      clock,
+    )
+    const sequence = [
+      { draw: { round: 30 }, ms: 4200 },
+      { month: { round: 30 }, ms: 7200 },
+    ]
+    queue.enqueue(sequence)
+    let count = 0
+    queue.after(() => {
+      count++
+    })
+    return {
+      queue,
+      advance(ms) {
+        const fn = tasks.get(ms)
+        tasks.delete(ms)
+        fn()
+      },
+      tasks,
+      current: () => shown,
+      count: () => count,
+    }
+  }
+  const host = make(),
+    peer = make()
+  host.queue.closeMonth()
+  assert.ok(host.current().draw)
+  for (const ui of [host, peer]) {
+    ui.advance(4200)
+    assert.ok(ui.queue.busy() && ui.current().month)
+  }
+  host.queue.closeMonth()
+  host.queue.closeMonth()
+  assert.equal(host.count(), 1)
+  assert.equal(host.tasks.size, 0)
+  assert.equal(peer.count(), 0)
+  peer.advance(7200)
+  assert.equal(peer.count(), 1)
+  assert.equal(peer.queue.busy(), false)
+})
+
+test('新闻图集逐格取图，快讯、月报只显示新记录，旧房间和恢复连接不重播', () => {
+  const cityBook = Array.from({ length: 12 }, (_, art) => ({
+    art,
+    id: 'n' + art,
+    title: '<公告>',
+    lead: '正文',
+    good: art < 8,
+  }))
+  assert.equal(new Set(cityBook.map(cityArt)).size, 12)
+  assert.match(cityArt(cityBook[0]), /--cx:0%;--cy:0%/)
+  assert.match(cityArt(cityBook[11]), /--cx:100%;--cy:100%/)
+  const first = { id: 'n3', serial: 10, round: 12, result: '<测试>' }
+  const cat = { cityBook, showTimes: { city: 4000, month: 7200 }, mayorPoints: 3 }
+  const g = { serial: 98, players: [], months: [{ round: 30 }], city: [first] }
+  for (const p of [undefined, { serial: 100 }, { phase: 'done' }, g]) {
+    assert.deepEqual(freshIssues(g, p, cat), [])
+  }
+  const all = freshIssues(g, { serial: 1 }, cat)
+  assert.deepEqual(
+    all.map((i) => i.ms),
+    [4000, 7200],
+  )
+  assert.match(cityMarkup(all[0]), /&lt;测试&gt;/)
+  assert.doesNotMatch(cityMarkup(all[0]), /<公告>|<测试>/)
+  assert.equal(freshIssues(g, { serial: 89, city: [first] }, cat).length, 1)
+  assert.equal(freshIssues(g, g, cat).length, 0)
+})
+
+test('01–99 逐号核对滚轮落点、独占奖金、滚存和最终期', () => {
+  const players = [{ name: '林晓' }, { name: '<同事>' }]
+  const d = {
+    round: 30,
+    serial: 104,
+    guarantee: 200000,
+    stakes: 110000,
+    pool: 310000,
+    hits: [0, 0],
+    number: 7,
+  }
+  for (let n = 1; n <= 99; n++) {
+    const html = drawMarkup({ draw: { ...d, number: n }, players, rounds: 150, ms: 4200 })
+    const digits = Array.from(html.matchAll(/--land:-(\d+)em">(.+?)<\/b>/g), ([, land, strip]) => {
+      const values = Array.from(strip.matchAll(/<i>(\d)<\/i>/g), (v) => v[1])
+      assert.equal(values.length, Number(land) + 1)
+      return values[Number(land)]
+    })
+    assert.equal(digits.join(''), String(n).padStart(2, '0'))
+    assert.match(html, /410,000/)
+    assert.match(html, /号码和票款保留/)
+  }
+  const g = { serial: 104, round: 31, rounds: 120, players, draws: [{ ...d, round: 15 }, d] }
+  assert.deepEqual(freshDraws(g, { serial: 101, drawResult: { round: 15 } }), [d])
+  assert.deepEqual(freshDraws(g, null), [])
+  assert.deepEqual(freshDraws(g, g), [])
+  assert.match(drawLine({ ...g, rounds: 40 }, d), /本局开奖结束/)
+  assert.match(drawLine({ ...g, round: 30, phase: 'done' }, d), /本局开奖结束/)
+  const winner = drawMarkup({ draw: { ...d, hits: [0, 1], winners: 1 }, players, rounds: 150, ms: 4200 })
+  assert.match(winner, /&lt;同事&gt; 独得/)
+  assert.doesNotMatch(winner, /下期奖池|<同事>/)
+})
+
+test('宾馆分开显示转盘与每次停留，拆除和公园分成提示使用实际数字', () => {
+  const players = [{ name: '甲' }, { name: '乙' }]
+  const first = { serial: 55, id: 70, round: 22, who: 1, kind: 'hotel', pos: 9, stayDays: 2, paid: 68000 }
+  const g = { serial: 55, players, activity: [first] }
+  const old = { serial: 54, activity: [{ id: 69 }] }
+  assert.deepEqual(freshStays(g, old, 1), [])
+  assert.equal(freshStays(g, old, 0)[0].days, 2)
+  const latest = {
+    ...g,
+    activity: [
+      first,
+      { id: 71, serial: 56, staySteps: [{ who: 1, days: 2, day: 1, round: 23, anchor: 9, paid: 68000 }] },
+    ],
+  }
+  const [s] = freshStays(latest, g, 1)
+  const render = (stay) => stayMarkup({ stay, place: '青禾', actor: '乙', ms: 2600 })
+  assert.match(render(s), /停留 1\/2 天 · 跳过行动/)
+  assert.match(render({ ...s, day: 2 }), /下次可正常行动/)
+  assert.match(render({ ...s, early: true }), /提前退房/)
+  assert.match(markerLabel(g, { kind: 'buy', building: 'hotel', paid: 520000 }), /新建宾馆/)
+  assert.match(markerLabel(g, { kind: 'upgrade', building: 'hotel', level: 1 }), /新建宾馆 1 级/)
+  assert.match(
+    markerLabel(g, { kind: 'rent', paid: 65000, parkShares: [{ amount: 1500 }] }),
+    /房东 \+63,500 · 公园分成 \+1,500/,
+  )
+})
+
+test('说明书共用离线文字，公园每级加租，分成封顶，渲染不解析原始 HTML', () => {
+  const md = readFileSync(new URL('./web/manual.md', import.meta.url), 'utf8')
+  const chapters = manualSections(md)
+  assert.equal(chapters.length, 11)
+  assert.ok(chapters.find((c) => c.id === 'garden' && c.title === '公园'))
+  assert.match(chapters.find((c) => c.id === 'issues').body, /30、60、90、120、150/)
+  assert.match(paragraphs(chapters.find((c) => c.id === 'garden').body), /<table>/)
+  assert.doesNotMatch(paragraphs('**<script>**\n\n<img src=x>'), /<script>|<img/)
+  assert.deepEqual(parkExample(50000, 2), [65000, 63500, 1500])
+  assert.deepEqual(parkExample(200000, 3), [290000, 288000, 2000])
+  for (const level of [1, 2, 3]) {
+    const [paid, landlord, owner] = parkExample(35000, level)
+    assert.equal(paid, 35000 + 5250 * level)
+    assert.equal(landlord + owner, paid)
+    assert.ok(owner <= 2000)
+  }
+})
+
+test('四个角色各场景独立轮换，补充语音不串角色、片段不重叠', () => {
+  const kinds = 'stay leave buy upgrade collect pay street card ticket win good bad gas'.split(' ')
+  for (const [who, more] of voiceExtras.entries()) {
+    let lastEnd = 0
+    for (const [start, duration, text] of Object.values(more)) {
+      assert.ok(start >= lastEnd && duration > 0 && text.length > 1)
+      lastEnd = start + duration
+    }
+    if (lastEnd) {
+      const clip = readFileSync(new URL('./web/audio/voice-more-' + who + '.mp3', import.meta.url))
+      assert.ok(clip.length > 10000)
+      assert.equal(clip.subarray(0, 3).toString(), 'ID3')
+    }
+    for (const kind of kinds) {
+      const choices = reactionChoices(who, kind)
+      assert.ok(choices.length >= 2)
+      assert.ok(choices.every((c) => c.file.endsWith('-' + who)))
+      assert.equal(new Set(choices.map((c) => c.range[2])).size, choices.length)
+      const take = nextReaction(who, kind)
+      assert.notEqual(take.range, nextReaction(who, kind).range)
+    }
+  }
+  assert.deepEqual(reactionChoices(8, 'stay'), [])
 })

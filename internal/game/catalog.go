@@ -20,7 +20,16 @@ const (
 	JailExit     = 104
 )
 
+// A zero goal selects ordinary end-of-period scoring.
+const MaxWealthGoal = 99_990_000
+
+func (r Rules) ValidGoal() bool {
+	return r.WealthGoal == 0 || (r.WealthGoal > StartCash && r.WealthGoal <= MaxWealthGoal && r.WealthGoal%10000 == 0)
+}
+
 type Rules struct {
+	CityNews     bool `json:"cityNews"`
+	WealthGoal   int  `json:"wealthGoal,omitempty"`
 	DrawFirst    bool `json:"drawFirst"`
 	Hospital     bool `json:"hospital"`
 	Jail         bool `json:"jail"`
@@ -31,7 +40,7 @@ type Rules struct {
 }
 
 func DefaultRules() Rules {
-	return Rules{Hospital: true, Jail: true, Stocks: true, Lottery: true, Damage: true, StreetEvents: true}
+	return Rules{CityNews: true, Hospital: true, Jail: true, Stocks: true, Lottery: true, Damage: true, StreetEvents: true}
 }
 
 type Site struct {
@@ -158,14 +167,14 @@ var Tools = map[string]Tool{
 	"bike":    {"自行车", "掷两颗骰子，走 2–12 格。随后两期内不能使用载具。", ""},
 	"car":     {"汽车", "掷三颗骰子，走 3–18 格。随后三期内不能使用载具。", ""},
 	"meet":    {"路障", "在前方或后方 1–6 格放置，不限产权。你可以通过，下一名经过的对手必须停下并结算。", "road"},
-	"build":   {"指定升级卡", "自己回合任选一宗自有地产，按正常费用升一级或重建，不用停在该地。每回合一次，不占掷骰或其他用卡次数。", "upgrade"},
-	"take":    {"强制收购卡", "停在对手未被标记拆除的一级建筑时，可按基础地价的 150% 收购，代替本次缴费或入住。占用本期主动道具次数。", "landing"},
+	"build":   {"指定升级卡", "自己回合任选一宗自有地产，按正常费用升一级。无主地必须先落脚购买。每回合一次，不占掷骰或其他用卡次数。", "upgrade"},
+	"take":    {"强制收购卡", "停在对手未被标记拆除的一级住宅、宾馆或加油站时，可按基础地价的 150% 收购，代替本次缴费或入住。占用本期主动道具次数。", "landing"},
 	"pass":    {"免租卡", "自动抵扣一次住宅租金或一天房费，不能抵扣加油费。", "passive"},
 	"reverse": {"反向卡", "切换自己或一名对手的行进方向，持续到下次反向。用卡后仍可掷骰，回程支路始终单向。", "player"},
 	"proof":   {"免处罚卡", "坐牢或住院时自动使用，免去本次停留。", "passive"},
 	"pit":     {"地雷", "在前方或后方 1–6 格放置，不限产权。经过安全，下一位停在该格的人住院 3 天，包括你自己。", "road"},
 	"wreck":   {"拆楼卡", "标记对手建筑，下一期末拆除，地块重新开放购买。原业主全额收回购地和付费升级款。申诉或防拆盾可阻止拆除。", "demolish"},
-	"lower":   {"降级卡", "立即让对手的一栋建筑降低一级，降至空地后停收租金。", "occupied"},
+	"lower":   {"降级卡", "立即让对手的一栋建筑降低一级，降至零级时拆除，原业主收回购地和付费升级款，地块无主待售。", "occupied"},
 	"guard":   {"防拆盾", "自动抵挡一次拆除、降层或街区改造，每张保护一宗地。", "passive"},
 }
 var allCards = []string{"plan", "bike", "car", "meet", "build", "take", "pass", "reverse", "proof", "pit", "lower", "guard", "wreck"}
@@ -207,7 +216,7 @@ var rentRates = [...]int{0, 100, 180, 270, 400, 580}
 
 var Buildings = []Building{
 	{"hotel", "宾馆", "转盘入住 1–3 天，逐日付房费，每天停一次行动"},
-	{"park", "公园", "免费通行，两侧相邻街区所有住宅租金每级增加 15%"},
+	{"park", "公园", "建成即为两侧最近的住宅街加租 15% / 30% / 45%，分得加租部分的 10%，每笔合计最多 2,000。踩到无效果"},
 	{"gas", "加油站", "转盘抽 1–6 点，付相应倍数油费并禁用载具同等天数，不停留"},
 }
 var Hazards = map[string]string{"cash": "红包", "bag": "道具包", "pit": "地雷", "audit": "稽查", "ticket": "赠票", "detour": "反向"}
@@ -215,11 +224,12 @@ var Hazards = map[string]string{"cash": "红包", "bag": "道具包", "pit": "�
 func Catalog() any {
 	return map[string]any{
 		"events": EventBook, "eventMS": EventMS,
+		"cityBook": CityBook, "showTimes": BulletinMS,
 		"pointPrices": PointPrices, "shopBonus": ShopBonus, "mayorInterval": MayorInterval, "mayorPoints": MayorPoints, "rideRest": RideRest, "startPoints": StartPoints, "cards": allCards, "sites": Sites, "streets": Streets, "districts": Districts, "tools": Tools, "history": History, "stocks": Stocks,
 		"buildings": Buildings, "rentRates": rentRates, "hazards": Hazards, "ticketPrice": TicketPrice, "numbers": Numbers, "rules": DefaultRules(),
 		"ticketLimit": TicketLimit, "jackpotBase": JackpotBase, "drawInterval": DrawInterval, "shareLimit": ShareLimit, "priceLimit": PriceLimit, "shockLimit": ShockLimit,
-		"hotelRates": hotelRates, "fuelRates": fuelRates, "parkRate": ParkRate, "waitLimit": WaitLimit, "neighbors": parkNeighbors,
-		"startCash": StartCash, "handLimit": HandLimit, "lot": Lot,
+		"hotelRates": hotelRates, "fuelRates": fuelRates, "parkRate": ParkRate, "parkShare": ParkSharePercent, "parkCap": ParkShareCap, "waitLimit": WaitLimit, "neighbors": parkNeighbors,
+		"startCash": StartCash, "maxWealthGoal": MaxWealthGoal, "handLimit": HandLimit, "lot": Lot,
 		"stipend": Stipend, "reliefInterval": ReliefInterval, "liquidTarget": LiquidTarget, "reliefCap": ReliefCap,
 	}
 }

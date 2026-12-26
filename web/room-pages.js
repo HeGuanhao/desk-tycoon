@@ -90,7 +90,7 @@ export function roomPage() {
       <h4>当前席位 <small>${g ? '点头像查看资产，点道具查看卡包' : '成员加入后自动更新'}</small></h4>
       <div class="seat-grid">${Array.from({ length: r.limit }, (_, i) => seat(i)).join('')}</div>
       ${!done ? roomPace(r) : ''}
-      <p class="room-note">${g ? '已开局，仅原成员可重连。' + (r.saving ? (r.saveFailed ? '存档异常，请联系房主。' : '进度自动保存在房主电脑上。') : '当前为临时对局。') : host() ? '可直接开始，空位将由人机补齐。' : '等待房主开始，也可以先查看玩法设置。'}</p>
+      <p class="room-note">${r.rules?.wealthGoal ? '总资产先达 ' + r.rules.wealthGoal / 10000 + ' 万即胜。' : '期满按总资产排名。'}${g ? '已开局，仅原成员可重连。' + (r.saving ? (r.saveFailed ? '存档异常，请联系房主。' : '进度自动保存在房主电脑上。') : '当前为临时对局。') : host() ? '可直接开始，空位将由人机补齐。' : '等待房主开始，也可以先查看玩法设置。'}</p>
       ${footer(button('leave', '退出房间', 'leave-room') + (!g ? button('rules', '玩法设置', 'outline') : '') + close() + start + pause)}
     </section>`,
   ]

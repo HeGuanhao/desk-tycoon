@@ -30,6 +30,10 @@ var assets embed.FS
 // Set by the release build. Local go run builds are deliberately easy to distinguish.
 var version = "dev"
 
+// Preview packages may use their own port so a running release, its
+// browser storage and its saves remain independent.
+var defaultPort = "8765"
+
 // A physical LAN adapter is usually more useful than a host-only or VPN
 // network. Keep alternatives available for machines with several valid LANs.
 type lanAdapter struct {
@@ -129,6 +133,7 @@ var trayEnabled = flag.Bool("tray", runtime.GOOS == "windows" && (len(os.Args) =
 
 type trayOptions struct {
 	open       func()
+	manual     func()
 	saveExit   func() error
 	warn       func(string)
 	saving     bool
@@ -150,7 +155,7 @@ func main() {
 	resuming = restart
 	_ = os.Unsetenv(resumeKey)
 	printVersion := flag.Bool("version", false, "显示程序版本后退出")
-	addr := flag.String("addr", ":8765", "监听地址，可指定 127.0.0.1:8765 仅供本机使用")
+	addr := flag.String("addr", ":"+defaultPort, "监听地址，可指定 127.0.0.1:8765 仅供本机使用")
 	open := flag.Bool("open", runtime.GOOS == "windows", "启动后打开浏览器")
 	dev := flag.Bool("dev", false, "开发时从当前目录 web/ 读取前端文件")
 	defaultData := "desk-tycoon-data"
@@ -167,8 +172,8 @@ func main() {
 	}
 	listener, err := net.Listen("tcp", *addr)
 	if err != nil {
-		const localURL = "http://127.0.0.1:8765"
-		if *open && !*dev && *addr == ":8765" && len(os.Args) == 1 && alreadyRunning(localURL) {
+		localURL := "http://127.0.0.1:" + defaultPort
+		if *open && !*dev && *addr == ":"+defaultPort && len(os.Args) == 1 && alreadyRunning(localURL) {
 			fmt.Println("  已有协作服务在运行。正在打开", localURL)
 			openBrowser(localURL)
 			return
@@ -239,7 +244,7 @@ func main() {
 	launch := func() { go openBrowser(url) }
 	if *trayEnabled {
 		options := trayOptions{
-			open: launch, saveExit: saveExit, warn: showProblem,
+			open: launch, manual: func() { go openBrowser(url + "/manual.html") }, saveExit: saveExit, warn: showProblem,
 			saving: *data != "" && *data != "off",
 		}
 		if app.Updates != nil {

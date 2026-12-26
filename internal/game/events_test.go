@@ -33,7 +33,7 @@ func eventScenario(id string) *Game {
 	g.Players[3].Pos = 17
 	owned(g, 1, 0, 1, "house")
 	owned(g, 2, 0, 2, "house")
-	owned(g, 3, 0, 0, "house")
+	owned(g, 3, 0, 1, "house")
 	owned(g, 4, 1, 2, "house")
 	owned(g, 9, 1, 2, "hotel")
 	owned(g, 29, 0, 1, "hotel")
@@ -128,17 +128,21 @@ func TestDrawWindowsAndRules(t *testing.T) {
 			before := g.LastEvent
 			next := NewWithRules([]string{"甲", "乙", "丙"}, 45, 10, rules)
 			next.Serial, next.LastEvent, next.rng, next.Events = n, before, g.rng, g.Events
+			next.clock.Tile = g.clock.Tile
 			next.Players[0].Pos = 5
 			next.event()
 			g = next
 			if before == g.LastEvent || len(g.Events) != min(eventHistory, n) {
 				t.Fatal(n, g.LastEvent)
 			}
-			if !rules.Stocks && slices.Contains([]string{"news", "downturn", "choosePark", "ill", "jail", "audit", "checkup", "pit", "proof", "free", "nearestHospital", "nearestJail", "moon", "carnival", "wreck", "guard", "lower", "bulldozer", "scout"}, g.LastEvent) {
+			if !rules.Stocks && slices.Contains([]string{"news", "downturn", "rebuild", "choosePark", "ill", "jail", "audit", "checkup", "pit", "proof", "free", "nearestHospital", "nearestJail", "moon", "carnival", "wreck", "guard", "lower", "bulldozer", "scout"}, g.LastEvent) {
 				t.Fatal("disabled option drawn", g.LastEvent)
 			}
 			if !eventByID[g.LastEvent].Good {
 				twists++
+			}
+			if n%5 == 0 && twists != n/5 {
+				t.Fatal("wrong road-event mix", n, twists)
 			}
 			bad := 0
 			for _, e := range g.Events[max(0, len(g.Events)-4):] {
@@ -165,7 +169,7 @@ func TestEventOutcomes(t *testing.T) {
 	g.Players[0].Hand = []string{"guard"}
 	targets := g.eventTargets()
 	g.resolveEvent("overhaul", &targets)
-	if g.Plots[1].Level != 2 || g.Plots[2].Level != 0 || g.Plots[3].Level != 0 || g.Plots[3].Owner != 1 || g.Plots[9].Level != 2 || !strings.Contains(g.Events[0].Result, "青禾路") {
+	if g.Plots[1].Level != 2 || g.Plots[2].Level != 0 || g.Plots[3].Level != 0 || g.Plots[2].Owner != -1 || g.Plots[3].Owner != -1 || g.Plots[9].Level != 2 || !strings.Contains(g.Events[0].Result, "青禾路") {
 		t.Fatal(g.Events)
 	}
 	g = fresh()

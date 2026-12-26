@@ -29,6 +29,7 @@ const (
 	menuOpen       = 1001
 	menuQuit       = 1002
 	menuUpdate     = 1003
+	menuManual     = 1004
 	nimAdd         = 0
 	nimDelete      = 2
 	nimSetVersion  = 4
@@ -274,6 +275,10 @@ func (t *nativeTray) choose(id uintptr) {
 			t.lastOpen = time.Now()
 			t.open()
 		}
+	case menuManual:
+		if t.manual != nil {
+			t.manual()
+		}
 	case menuUpdate:
 		if t.updates != nil {
 			t.updates()
@@ -294,6 +299,9 @@ func (t *nativeTray) menu(hwnd uintptr) {
 	}
 	defer destroyMenu.Call(menu)
 	appendMenu.Call(menu, 0, menuOpen, uintptr(unsafe.Pointer(wide("打开工位大亨"))))
+	if t.manual != nil {
+		appendMenu.Call(menu, 0, menuManual, uintptr(unsafe.Pointer(wide("游戏说明书"))))
+	}
 	if t.updates != nil && t.updateText != nil {
 		appendMenu.Call(menu, 0, menuUpdate, uintptr(unsafe.Pointer(wide(t.updateText()))))
 	}

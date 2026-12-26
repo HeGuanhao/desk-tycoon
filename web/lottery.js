@@ -1,4 +1,5 @@
 import { nextStop } from './plan-data.js'
+import { drawLine } from './bulletins.js'
 import { S, game, mine, me, rollable, posCode, button, icon, esc, pad, netFee, colors } from './ui.js'
 
 export function ticketPool(tickets, size) {
@@ -51,7 +52,10 @@ export function drawReceipt(g, who) {
   } else if (record.winners) {
     label = `${n ? '你' : esc(g.players[first]?.name || '中奖者')}独得 ${netFee(record.pool)}`
   } else
-    label = record.round + 15 > g.rounds ? '无人中奖，本局开奖结束' : '无人中奖，号码和票款滚存，保底加 10 万'
+    label =
+      g.phase === 'done' || record.round + 15 > g.rounds
+        ? '无人中奖，本局开奖结束'
+        : '无人中奖，号码和票款滚存，保底加 10 万'
   return `第 ${record.round} 期开出 ${pad(g.lastDraw)} 号 · ${label}`
 }
 
@@ -239,9 +243,9 @@ export function lotteryWindow(raw) {
     )
   const base = g.guarantee ?? cat.jackpotBase
   const bar = `<div class="draw-slip">
-     <div class="slip-head">${icon('ticket', 20)}<b>${closed ? '本局奖池' : '累计奖池'}</b><span>${waiting}</span></div>
-     <strong>${netFee(g.pot)}</strong>
-     <div class="slip-prize"><div>保底 <b>${netFee(base)}</b></div><span>＋</span><div>购票款 <b>${netFee(g.stakes)}</b></div></div>
+     <div class="slip-head">${icon('ticket', 20)}<b>${closed ? '末次开奖奖金' : '累计奖池'}</b><span>${waiting}</span></div>
+     <strong>${netFee(closed && g.drawResult ? g.drawResult.pool : g.pot)}</strong>
+     <div class="slip-prize"><div>保底 <b>${netFee(closed ? (g.drawResult?.guarantee ?? base) : base)}</b></div><span>＋</span><div>购票款 <b>${netFee(closed ? (g.drawResult?.stakes ?? g.stakes) : g.stakes)}</b></div></div>
      <div class="slip-edge"></div>
      ${here ? `<div class="slip-picks">${picks}</div>` : `<div class="held-slip"><b>我的票根 · ${held.length} 注</b><div>${held.map((n) => '<i>' + pad(n) + '</i>').join('') || '<span>还没有号码</span>'}</div></div>`}
      <div class="slip-serial"><i></i>${String(g.round).padStart(3, '0')}　·　${here ? pad(chosen.length) + ' / ' + pad(limit) : '01 — 99'}</div>
@@ -262,6 +266,19 @@ export function lotteryWindow(raw) {
     <div class="ball-legend"><span><i></i>可选</span><span><i></i>已选</span><span><i></i>我持有</span><small>点下方小人查看对应号码</small></div>
    </div>`
        : routeCard(g, p, info)
+   }
+   ${
+     g.draws?.length
+       ? `<details class="lotto-history"><summary>历史开奖 · ${g.draws.length} 次</summary>
+    ${g.draws
+      .slice()
+      .reverse()
+      .map(
+        (d) =>
+          `<div><span>第 ${d.round} 期</span><b>${pad(d.number)}</b><span>奖金 ${netFee(d.pool)}</span><strong>${esc(drawLine(g, d))}</strong></div>`,
+      )
+      .join('')}</details>`
+       : ''
    }
    ${ticketHolders(g)}
    <footer class="station-footer">

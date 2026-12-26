@@ -57,6 +57,7 @@ export function premiums(r) {
     r.street && '同街 +' + r.street + '%',
     r.park && '邻街公园 +' + r.park + '%',
     r.hot && '热点 +30%',
+    r.cityRent && '巷口灯会 +' + num(r.cityRent),
   ].filter(Boolean)
 }
 const dice = (r) =>
@@ -78,12 +79,39 @@ export function shortResult(g, r, you, sites) {
     case 'buy':
       return name + '买下' + where + price
     case 'upgrade':
-      return name + '升级' + where + ' · ' + prop + ' ' + r.before + '→' + r.level + '级'
+      return (
+        name +
+        (r.before ? '升级' : '新建') +
+        where +
+        ' · ' +
+        prop +
+        ' ' +
+        (r.before ? r.before + '→' : '') +
+        r.level +
+        '级'
+      )
     case 'take':
       return name + '收购了' + other + '的' + where + price
     case 'rent':
+      if (r.parkShares?.length) {
+        const share = r.parkShares.reduce((sum, v) => sum + v.amount, 0)
+        return (
+          name +
+          '付租 ' +
+          num(r.paid) +
+          ' · ' +
+          other +
+          '实收 ' +
+          num(r.paid - share) +
+          ' · 公园分成 ' +
+          num(share)
+        )
+      }
       return name + '付给' + other + '租金 ' + num(r.paid || 0) + ' · ' + where
     case 'hotel':
+      if (r.stayDays)
+        return name + '在' + where + '强制住店 ' + r.stayDays + ' 天 · 首日房费 ' + num(r.paid || 0)
+    // Older saves may lack the number of nights.
     case 'gas':
       return r.paid
         ? name + '付给' + other + (r.kind === 'gas' ? '加油费' : '首日房费') + price
@@ -154,7 +182,9 @@ function receipt(g, r, you) {
       if (!S.cat.sites[c.pos]) return ''
       const verb =
         c.owner === -1
-          ? '出售'
+          ? r.kind === 'sell'
+            ? '出售'
+            : '拆除 · 无主待售'
           : c.level === 0
             ? '空地'
             : (buildingName[c.building] || '') +
@@ -165,6 +195,10 @@ function receipt(g, r, you) {
     })
     .join('')
   const tags = premiums(r)
+  for (const part of r.parkShares || [])
+    tags.push(
+      (g.players[part.owner]?.name || '园主') + ' · ' + posName(part.anchor) + '公园 +' + num(part.amount),
+    )
   if (r.rent && r.building) {
     const unit = r.building === 'gas' ? ' / 点' : r.building === 'hotel' ? ' / 天' : ''
     tags.unshift(

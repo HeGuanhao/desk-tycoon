@@ -89,7 +89,7 @@ func TestLotteryRolloverAndWin(t *testing.T) {
 	check(t, g, Action{Type: "accept", Picks: []int{num}})
 	before := g.Players[1].Cash
 	g.closePeriod()
-	want := DrawResult{Round: 45, Pool: 370_000, Winners: 1, Hits: [4]int{0, 1}}
+	want := DrawResult{Round: 45, Number: num, Guarantee: 300_000, Stakes: 70_000, Pool: 370_000, Winners: 1, Hits: [4]int{0, 1}}
 	if g.LastDraw != num || *g.DrawResult != want || g.Players[1].Cash != before+Stipend+370_000 || g.Guarantee != 100_000 || g.Pot != 100_000 || g.Stakes != 0 || len(g.availableTickets()) != 99 {
 		t.Fatal("wrong settlement", num, g.LastDraw, *g.DrawResult, g.Players[1].Cash-before)
 	}

@@ -4,11 +4,7 @@ import { team } from './people.js'
 import { buildingName } from './ui.js'
 
 export const displayLevel = (b) =>
-  b.level
-    ? tiers[buildingName[b.building]]?.[b.level - 1] || buildingName[b.building]
-    : b.owner >= 0
-      ? '待重建'
-      : '待开发'
+  b.level ? tiers[buildingName[b.building]]?.[b.level - 1] || buildingName[b.building] || '建筑' : '无主待售'
 const glyphs = {
   pay: 'pay',
   hospital: 'hospital',

@@ -1,3 +1,4 @@
+import { issueLink } from './newspaper.js'
 import { landingCardReady } from './targeting.js'
 import { briefing } from './holdings.js'
 import { rideTip, rideForecast, drawReceipt } from './commerce.js'
@@ -25,7 +26,8 @@ import {
 import { landingText } from './movement-notice.js'
 import { summaryStrip } from './activity.js'
 import { ticketStatus } from './lottery.js'
-import { waitLabelFor } from './visits.js'
+import { waitLabelFor, stayPanel } from './visits.js'
+import { roundChoices, victoryLabel, achieved, colors } from './ui.js'
 import { portrait } from './people.js'
 import { roomLinks } from './invite.js'
 import { miniature, displayLevel } from './symbols.js'
@@ -38,7 +40,7 @@ function heading() {
     ${ib('side', 'close', '收起面板', 16)}</div></div>`
 }
 function segments(a, values, selected, unit) {
-  return `<div class="segments">${values.map((n) => button(a + ':' + n, n + ' ' + unit, n === selected ? 'on' : '')).join('')}</div>`
+  return `<div class="segments ${a === 'rounds' ? 'round-choices' : ''}">${values.map((n) => button(a + ':' + n, n + ' ' + unit, n === selected ? 'on' : '')).join('')}</div>`
 }
 function shortcuts() {
   return `<div class="shortcuts"><div class="between"><b>快捷操作</b>${button('guide', '使用指南 ' + icon('right', 13), 'green')}</div>
@@ -58,8 +60,9 @@ function lobby() {
       ${
         create
           ? `<label>参与人数</label>${segments('limit', [2, 3, 4], S.limit, '人')}
-        <label>经营周期</label>${segments('rounds', [20, 30, 40, 45, 60], S.rounds, '期')}
-        ${button('rules', icon('settings', 16) + '玩法设置<span>' + Object.values(S.setup).filter(Boolean).length + ' 项已启用</span>' + icon('right', 14), 'options-link')}
+        <label>经营周期</label>${segments('rounds', roundChoices, S.rounds, '期')}
+        ${button('rules', '<span>胜利条件</span><b>' + victoryLabel(S.setup) + '</b>' + icon('right', 14), 'goal-edit')}
+        ${button('rules', icon('settings', 16) + '玩法设置<span>' + Object.values(S.setup).filter((v) => v === true).length + ' 项已启用</span>' + icon('right', 14), 'options-link')}
         <div class="launch-buttons">${main('create', icon('plus', 18) + '创建房间')}${sub('quick', '单人开始 · ' + (S.limit - 1) + ' 位人机')}</div>
         <p class="caption">创建后可邀请同一局域网的同事。开始时空位由人机补齐，真人回合不限时。</p>`
           : `<label for="roomcode">协作编号</label><input class="text-in" id="roomcode" maxlength="6" placeholder="输入 6 位房间号" inputmode="numeric" pattern="[0-9]{6}" value="${esc(S.code)}">
@@ -78,6 +81,7 @@ function lobby() {
       return `<div class="member-line">${m ? portrait(i, 31) : '<span class="placeholder">' + icon('plus', 15) + '</span>'}
        <div class="member-name">${m ? esc(m.name) : '空位 · 开始时人机补齐'}</div>${m ? `<small>${!m.online ? '离线' : i === r.host ? '房主' : i === r.you ? '我' : '在线'}</small>${isHost && i !== r.you ? ib('kick:' + i, 'close', '移除此成员', 13) : ''}` : ''}</div>`
     }).join('')}
+    <p class="caption">${victoryLabel(r.rules)}</p>
     ${button('rules', icon('settings', 16) + '玩法设置 <span>' + r.limit + ' 人 · ' + r.rounds + ' 期</span>' + icon('right', 14), 'options-link')}
     ${isHost ? main('start', empty ? '开始 · 补齐 ' + empty + ' 位人机' : '开始经营') : main('ready', '等待房主开始', true)}
     ${button('leave', '退出协作', 'muted leave-link')}
@@ -99,6 +103,8 @@ export function panel() {
       ${r.saveFailed ? '<div class="callout warn">本机存档写入失败。请提醒房主检查存档目录和可用空间。</div>' : ''}
       <div class="between period"><h3>第 ${pad(g.round)} <span>/ ${g.rounds} 期</span></h3>
       ${button('hot', '热点 · ' + S.cat.districts[g.hot] + ' ' + icon('info', 13), 'hot')}</div>
+      ${g.rules.wealthGoal ? goalProgress(g, r.you) : ''}
+      ${g.rules.cityNews || g.rounds >= 30 ? issueLink(g) : ''}
       <div class="people head"><span>${g.rules.drawFirst ? '本期行动顺序' : '参与成员'}</span><span>现金</span><span>总资产</span></div>
       ${order
         .map((i) => {
@@ -115,10 +121,20 @@ export function panel() {
         .join('')}
     </section>
     <div id="holding" data-focus="${target}">${briefing(g, target)}</div>
+    ${stayPanel(g, r.you)}
     <section class="operation">${decisions(g, p)}</section>
     ${feed(g)}
   </div>`
   )
+}
+function goalProgress(g, who) {
+  const amount = g.rules.wealthGoal
+  const gap = Math.max(0, amount - g.players[who].worth)
+  const lead = g.players[g.ranking[0]]
+  const progress = Math.min(100, (lead.worth * 100) / amount)
+  return `<div class="goal-progress" title="${esc(lead.name)} 领先 · 总资产 ${netFee(lead.worth)}">
+    <span>${victoryLabel(g.rules)}</span><b>${achieved(g) ? '已达标' : g.players[who].out ? '已退出' : '我还差 ' + netFee(gap)}</b>
+    <i><em style="width:${progress}%;background:${colors[g.ranking[0]]}"></em></i></div>`
 }
 function walkIcon() {
   return '<svg class="ic" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="14" cy="4" r="2"/><path d="M6 13l2-4 5-2 3 4 4 1M13 8l-2 6-5 7m5-7 5 2 1 6"/></svg>'
@@ -196,7 +212,7 @@ function choose(g, s, p) {
       )
     case 'upgrade': {
       const to = { ...b, level: b.level + 1 }
-      const label = b.level ? '升级' : '重建'
+      const label = '升级'
       return (
         decide(
           `<div class="hint-strip">${miniature(s.kind, to)}<span>${displayLevel(b)} ${b.level} → ${to.level} 级<br><small>本次落点 · 基础地价的 ${Math.round(g.cost / s.price * 100)}%</small></span></div>`,
@@ -216,7 +232,13 @@ function choose(g, s, p) {
     case 'target':
       return main(
         'eventPick',
-        g.choice === 'park' ? '指定一处大地改成公园' : g.choice === 'jail' ? '指定一人入狱' : '指定一人住院',
+        g.choice === 'convert'
+          ? '改建对手的一宗大地'
+          : g.choice === 'park'
+            ? '指定一处大地改成公园'
+            : g.choice === 'jail'
+              ? '指定一人入狱'
+              : '指定一人住院',
       )
     case 'lottery':
       return `<div class="decide">${main('ticket', '到站选号 · 最多 3 注')}${cancel}</div>`
@@ -232,7 +254,7 @@ function decisions(g, p) {
     m = r.members[r.you],
     current = r.members[g.current]
   if (g.phase === 'done') {
-    return `<h3>核算完成</h3><p class="caption">第一名 · ${esc(g.players[g.ranking[0]].name)}　总资产 ${netFee(g.players[g.ranking[0]].worth)}</p>
+    return `<h3>${achieved(g) ? '总资产达标 · 获胜' : '核算完成'}</h3><p class="caption">第一名 · ${esc(g.players[g.ranking[0]].name)}　总资产 ${netFee(g.players[g.ranking[0]].worth)}</p>
       ${main('results', '查看排名与结算')}${summaryStrip(g, r.you)}${host() ? button('restart', '再来一局', 'green leave-link') : ''}${button('leave', '退出协作', 'muted leave-link')}`
   }
   const active = mine(),

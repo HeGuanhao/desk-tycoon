@@ -8,7 +8,7 @@ const kinds = Object.keys(tiers)
 const details = {
   住宅: '同一街区每多一宗自己的小地，租金增加 20%。',
   宾馆: '转动转盘入住 1–3 天，按天支付房费，每天停一次行动。',
-  公园: '免费通行，前后相邻街区所有住宅每级加租 15%。',
+  公园: '建成即生效，落脚无效果。两侧最近住宅街每级加租 15%，每笔分成合计最多 2,000。',
   加油站: '停下转盘抽 1–6 点，油费和载具禁用天数均看点数。',
 }
 const footprint = (type) => (type === '住宅' ? '小地 · 1 格' : '大地 · 3 格')
@@ -73,7 +73,7 @@ function comparison(catalog, type, level, site) {
  <p>${details[type]}</p>
  <div class="tier-head"><span>${example ? esc(example.name) : '示例'} · 地价 ${num(price)}</span><span>${type === '公园' ? '邻街加租' : type === '宾馆' ? '每日房费' : isSmall ? '基础租金' : '每点油费'}</span></div>
  <div class="tier-list">${data}</div>
- <div class="tier-extra">${type === '公园' ? '停留费用' : type === '加油站' ? '转到 6 点时油费' : isSmall ? '同街多持一宗加租' : '住满 3 天总房费'}<strong>${type === '公园' ? '免费' : isSmall ? '+20%' : num(tierRent(catalog, type, level, price) * (type === '加油站' ? 6 : 3))}</strong></div>
+ <div class="tier-extra">${type === '公园' ? '公园分成' : type === '加油站' ? '转到 6 点时油费' : isSmall ? '同街多持一宗加租' : '住满 3 天总房费'}<strong>${type === '公园' ? '加租部分的 10%' : isSmall ? '+20%' : num(tierRent(catalog, type, level, price) * (type === '加油站' ? 6 : 3))}</strong></div>
  <p class="viewer-note">${type === '公园' && example ? '影响 ' + catalog.neighbors[example.anchor].join('、') + '。' : isSmall ? '未计同街、热点、公园与临时减免。' : '仅落在对手的营业地块时结算。'}切换等级仅供预览。</p>`
 }
 

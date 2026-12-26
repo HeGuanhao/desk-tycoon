@@ -512,12 +512,12 @@ export function parcel(type, level, ink, big = type !== '住宅') {
 
 export function lot(p) {
   const { x, y, owner, id, street, name, level, type, big } = p,
-    ink = team[owner]?.ink || '#93a59a'
+    ink = (level && team[owner]?.ink) || '#93a59a'
   const [u, v] = xy(x, y),
     [ox, oy] = xy(0, 0),
     d = big ? 0.8475 : 0.489
-  const label = level ? (tiers[type]?.[level - 1] || type) + ' ' + level + ' 级' : '空地 · 可重建'
-  const detail = owner < 0 ? '待开发' : p.holder + ' · ' + label
+  const label = level ? (tiers[type]?.[level - 1] || type) + ' ' + level + ' 级' : '无主待售'
+  const detail = owner < 0 || !level ? '无主待售' : p.holder + ' · ' + label
   return `<g class="plan-lot" data-plot="${id}"><title>${name} · ${big ? '大地 3 格' : '小地 1 格'} · ${detail}</title>
     <g transform="translate(${round(u - ox)} ${round(v - oy)})">${parcel(type, level, ink, big)}</g>
     <polygon class="boundary" points="${[

@@ -365,6 +365,12 @@ function render(what, old) {
   if (!commentOnly) draw()
   renderSide()
   if (r && S.dialog && /^(share|hand|inspectItem|person|property)(:|$)/.test(S.dialog)) dialog(S.dialog)
+  if (
+    S.dialog?.startsWith('issues') &&
+    g &&
+    (g.months?.length !== prev?.months?.length || g.city?.length !== prev?.city?.length)
+  )
+    dialog(S.dialog)
   if (S.dialog === 'recap' && g && (newTurn || g.activity?.at(-1)?.id !== prev?.activity?.at(-1)?.id))
     dialog('recap')
   if (moved && g.last.who === r.you && S.tab === 'ledger') showLast()
@@ -372,7 +378,15 @@ function render(what, old) {
     showDice(g, g.last, true)
   else if (!g || newRun) stopDice()
   if (g && prev && !newRun && !S.resuming && !document.hidden) {
-    receiveStories(g, prev, S.tab === 'map' ? onArrival : afterDice)
+    receiveStories(
+      g,
+      prev,
+      S.tab === 'map' ? onArrival : afterDice,
+      prev.phase === 'spin' &&
+        g.visit?.serial === prev.serial &&
+        g.visit.who === r.you &&
+        !old.members[r.you].auto,
+    )
     const receipt = g.activity?.at(-1)
     if (moved && g.last.card === 'plan') effect('card')
     else if (moved && g.last.dice?.length && (!S.movement || matchMedia('(prefers-reduced-motion: reduce)').matches))
@@ -381,7 +395,7 @@ function render(what, old) {
       const present = () => {
         if (S.room?.code !== r.code || S.report || document.hidden ||
             game()?.activity?.at(-1)?.id !== receipt.id) return
-        soundResult(g, receipt, r.you, g.drawResult?.round !== prev.drawResult?.round && g.drawResult)
+        soundResult(g, receipt, r.you)
         const mark = () => {
           if (S.room?.code === r.code && game()?.activity?.at(-1)?.id === receipt.id) markResult(receipt)
         }
@@ -569,6 +583,12 @@ async function action(a, node) {
     case 'sample':
       sample(v, Number(x))
       break
+    case 'closeMonth':
+      stories.closeMonth()
+      break
+    case 'manual':
+      window.open('/manual.html', '_blank', 'noopener,noreferrer')
+      break
     case 'updates':
     case 'checkUpdates':
     case 'updateAuto':
@@ -719,10 +739,18 @@ async function action(a, node) {
       renderSide()
       break
     case 'defaults':
+      $('#victory-rule').value = 'period'
+      $('#goal-field').hidden = true
+      $('#wealth-goal').value = '1200'
       for (const [k] of settingsLabels) $('#rule-' + k).checked = !!S.cat.rules[k]
       break
     case 'saveRules': {
       const rules = Object.fromEntries(settingsLabels.map(([k]) => [k, $('#rule-' + k).checked]))
+      if ($('#victory-rule').value === 'goal') {
+        const input = $('#wealth-goal')
+        if (!input.reportValidity()) return
+        rules.wealthGoal = Number(input.value) * 10000
+      }
       if (S.room) {
         const limit = +$('#new-limit').value,
           rounds = +$('#new-rounds').value
@@ -926,6 +954,7 @@ document.addEventListener('dblclick', (e) => {
   if (row && !S.report) dialog('property:' + row.dataset.pos)
 })
 document.addEventListener('change', (e) => {
+  if (e.target.id === 'victory-rule') $('#goal-field').hidden = e.target.value !== 'goal'
   if (e.target.id !== 'feed-player') return
   const seat = Number(e.target.value)
   S.feedPlayer = Number.isInteger(seat) && S.room?.game?.players[seat] ? seat : -1
@@ -971,7 +1000,10 @@ document.addEventListener('keydown', (e) => {
     return
   }
   if (!$('#event-flash').hidden) {
-    if (!e.ctrlKey && !e.metaKey && !e.altKey) e.preventDefault()
+    if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault()
+      if (e.key === 'Enter' && !e.repeat) stories.closeMonth()
+    }
     return
   }
   if (S.dialog) {

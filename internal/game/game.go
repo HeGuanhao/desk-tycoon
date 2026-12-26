@@ -39,6 +39,8 @@ type Player struct {
 }
 
 type Plot struct {
+	CityRent  int    `json:"cityRent,omitempty"`
+	ParkFee   int    `json:"parkFee,omitempty"`
 	ParkBonus int    `json:"parkBonus"`
 	Owner     int    `json:"owner"` // -1 means unowned
 	Level     int    `json:"level"`
@@ -90,12 +92,20 @@ type Move struct {
 
 // DrawResult records only settled wins. It never exposes a future draw.
 type DrawResult struct {
-	Round   int    `json:"round"`
-	Pool    int    `json:"pool"`
-	Winners int    `json:"winners"`
-	Hits    [4]int `json:"hits"`
+	Serial    int    `json:"serial"`
+	Number    int    `json:"number"`
+	Guarantee int    `json:"guarantee"`
+	Stakes    int    `json:"stakes"`
+	Round     int    `json:"round"`
+	Pool      int    `json:"pool"`
+	Winners   int    `json:"winners"`
+	Hits      [4]int `json:"hits"`
 }
 type Game struct {
+	City   []CityStory     `json:"city,omitempty"`
+	Months []MonthlyReport `json:"months,omitempty"`
+	clock  Calendar
+
 	Activity       []TurnResult `json:"activity,omitempty"`
 	tracking       *actionTrace
 	FinanceVersion int              `json:"financeVersion"`
@@ -103,6 +113,7 @@ type Game struct {
 	Guarantee      int              `json:"guarantee"`
 	Visit          *ServiceReceipt  `json:"visit,omitempty"`
 	Choice         string           `json:"choice,omitempty"`
+	Draws          []DrawResult     `json:"draws,omitempty"`
 	DrawResult     *DrawResult      `json:"drawResult,omitempty"`
 	First          int              `json:"first"`
 	MarketVersion  int              `json:"marketVersion"`
@@ -163,6 +174,8 @@ func NewWithRules(names []string, rounds int, seed int64, rules Rules) *Game {
 	g.notice(-1, 0, "本期热点：%s，小地租金上浮 30%%", Districts[g.Hot])
 	g.begin()
 	g.revalue()
+	g.openMonth(1)
+	g.scheduleCity(0)
 	return g
 }
 
@@ -231,6 +244,17 @@ func (g *Game) Apply(who int, a Action) error {
 	}
 	if err != nil {
 		return err
+	}
+	// A salary received en route is provisional while the landing still
+	// requires a payment, takeover decision, spin, or event target.
+	if !g.tracking.settled && g.Phase != "take" && g.Phase != "spin" && g.Phase != "target" && g.goalReached() {
+		// A salary or a refund can win before a pending purchase is answered.
+		if g.Phase != "roll" {
+			g.settleAction()
+		}
+		g.finishAction()
+		g.finish()
+		return nil
 	}
 	g.finishAction()
 	g.revalue()
@@ -309,7 +333,7 @@ func (g *Game) endTurn() {
 	g.Choice = ""
 	g.Offered = nil
 	g.Cost = 0
-	if g.activeCount() <= 1 {
+	if g.activeCount() <= 1 || g.goalReached() {
 		g.finish()
 		return
 	}
@@ -317,7 +341,7 @@ func (g *Game) endTurn() {
 		g.Current = (g.Current + 1) % len(g.Players)
 		if g.Current == g.First {
 			g.closePeriod()
-			if g.Round >= g.Rounds {
+			if g.Round >= g.Rounds || g.goalReached() {
 				g.finish()
 				return
 			}
@@ -343,7 +367,7 @@ func (g *Game) endTurn() {
 			continue
 		}
 		if g.restDay() {
-			if g.activeCount() <= 1 {
+			if g.activeCount() <= 1 || g.goalReached() {
 				g.finish()
 				return
 			}
@@ -378,10 +402,26 @@ func (g *Game) drawFirst(previous int) int {
 	return ready[g.rng.Intn(len(ready))]
 }
 
-func (g *Game) finish() {
-	g.Phase = "done"
+// Test only after a whole transaction, including both legs of a transfer.
+// Simultaneous results (e.g. the shared period close) use ordinary ranking.
+func (g *Game) goalReached() bool {
+	if g.Rules.WealthGoal <= 0 {
+		return false
+	}
 	g.revalue()
-	g.notice(-1, 0, "核算结束，%s 以总资产 %d 排名第一", g.Players[g.Ranking[0]].Name, g.Players[g.Ranking[0]].Worth)
+	first := g.Players[g.Ranking[0]]
+	return !first.Out && first.Worth >= g.Rules.WealthGoal
+}
+
+func (g *Game) finish() {
+	g.Phase, g.Choice, g.Cost, g.Offered = "done", "", 0, nil
+	g.revalue()
+	first := g.Players[g.Ranking[0]]
+	if goal := g.Rules.WealthGoal; goal > 0 && !first.Out && first.Worth >= goal {
+		g.notice(-1, 0, "%s 率先达成总资产 %d 目标，以 %d 获胜", first.Name, goal, first.Worth)
+		return
+	}
+	g.notice(-1, 0, "核算结束，%s 以总资产 %d 排名第一", first.Name, first.Worth)
 }
 
 func (g *Game) revalue() {
@@ -402,7 +442,14 @@ func (g *Game) revalue() {
 		b.UpgradeCost = g.improvementCost(i)
 		b.Bonus = g.streetBonus(i)
 		b.ParkBonus = g.parkBonus(i)
-		b.Rent = g.rent(i)
+		b.CityRent = g.cityRent(i)
+		b.Rent = g.rentWithParks(i, b.ParkBonus)
+		b.ParkFee = 0
+		if b.ParkBonus > 0 {
+			for _, part := range g.parkDividends(i, b.Rent) {
+				b.ParkFee += part.Amount
+			}
+		}
 		b.Value = g.value(i)
 		if b.Owner < 0 {
 			continue

@@ -63,12 +63,51 @@ func (g *Game) parkOptions(opponentsOnly bool) []int {
 }
 func (g *Game) convertPark(i int) {
 	b := &g.Plots[i]
+	g.checkoutGuests(i)
 	b.Building = "park"
 	sides := parkNeighbors[i]
 	g.bulletin("公园改造 · %s 的%s变为 %d 级公园，%s和%s住宅租金提高 %d%%", g.Players[b.Owner].Name, Sites[i].Name, b.Level, sides[0], sides[1], ParkRate*b.Level)
 }
 
+// A conversion choice identifies a single title and its new use. Send the
+// allowed pairs to the UI; never trust its index or its display labels.
+func (g *Game) conversionOptions() []int {
+	var ids []int
+	for i, b := range g.Plots {
+		if !canonical(i) || Sites[i].Kind != "large" || b.Owner < 0 || b.Owner == g.Current || b.Level <= 0 || b.Due > 0 {
+			continue
+		}
+		for j, target := range Buildings {
+			if target.ID != b.Building {
+				ids = append(ids, j*Loop+i)
+			}
+		}
+	}
+	return ids
+}
+
+func (g *Game) convertEstate(code int) {
+	i, target := code%Loop, Buildings[code/Loop]
+	b := &g.Plots[i]
+	from := ""
+	for _, old := range Buildings {
+		if old.ID == b.Building {
+			from = old.Name
+		}
+	}
+	if g.shield(i, "大地改建") {
+		g.bulletin("%s 的%s触发防拆盾，保留 %d 级%s", g.Players[b.Owner].Name, Sites[i].Name, b.Level, from)
+		return
+	}
+	g.checkoutGuests(i)
+	b.Building = target.ID
+	g.bulletin("%s 将 %s 的%s由%s改建为 %d 级%s，产权不变", g.Players[g.Current].Name, g.Players[b.Owner].Name, Sites[i].Name, from, b.Level, target.Name)
+}
+
 func (g *Game) targetOptions() []int {
+	if g.Choice == "convert" && g.Rules.Damage && g.Rules.StreetEvents {
+		return g.conversionOptions()
+	}
 	if g.Choice == "park" && g.Rules.Damage && g.Rules.StreetEvents {
 		return g.parkOptions(true)
 	}
@@ -87,7 +126,9 @@ func (g *Game) resolveTarget(i int) error {
 	if !slices.Contains(g.targetOptions(), i) {
 		return errors.New("请选择有效的对手或大地")
 	}
-	if g.Choice == "park" {
+	if g.Choice == "convert" {
+		g.convertEstate(i)
+	} else if g.Choice == "park" {
 		g.convertPark(i)
 	} else {
 		if g.detainAt(i, g.Choice, g.Players[g.Current].Name+" 指定 "+g.Players[i].Name) {

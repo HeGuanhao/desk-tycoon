@@ -30,7 +30,7 @@ export function chrome() {
     <span class="net ${S.connected ? '' : 'offline'}">${icon('cloud', 16)}${!show ? '本地数据' : S.connected ? '局域网已连接' : '连接中断'}</span></div>
     <div class="menus">${['文件', '编辑', '视图', '数据', '帮助'].map((s, i) => button('menu:' + i, s)).join('')}</div></div>
     <div class="header-actions">
-     ${show ? soundButton() : ''}
+     ${show ? button('manual', icon('help', 16) + '<span>说明书</span>', 'manual-open', 'title="打开游戏说明书" aria-label="游戏说明书"') + soundButton() : ''}
      ${show ? button('cover', icon('panels', 16) + '切换报表 <kbd>' + esc(S.shortcut) + '</kbd>', 'quiet') : button('returnBook', icon('undo', 15) + '返回台账', 'return-book', `title="返回原工作表（${esc(S.shortcut)}）"`)}
      ${show ? button('share', icon('userPlus', 17) + '<span>' + (r?.game ? '房间明细' : r ? '邀请协作' : '加入协作') + '</span>', 'primary share') : ''}
      ${button('profile', nameMark(person), 'profile', `aria-label="个人设置" title="${esc(person)}"`)}

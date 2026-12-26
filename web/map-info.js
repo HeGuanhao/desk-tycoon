@@ -40,7 +40,7 @@ export function mapHint(pos, parcel, g, cat, who = 0) {
   const name = site.name + ' · ' + (big ? '大地 3 格' : '小地')
   const p = road[id].plot
   const hot = !big && site.zone === g.hot
-  if (!owner) {
+  if (!owner || !b.level) {
     const price = b.asking || site.price
     const count = site.street
       ? cat.sites.filter((c, i) => c.street === site.street && g.plots[i].owner === who).length
@@ -49,6 +49,7 @@ export function mapHint(pos, parcel, g, cat, who = 0) {
       price > site.price ? '地价 +30%' : '',
       hot ? '热点 +30%' : '',
       b.parkBonus ? '公园 +' + b.parkBonus + '%' : '',
+      b.cityRent ? '灯会 +' + num(b.cityRent) : '',
       count ? '买入可享同街 +' + count * 20 + '%' : '',
     ].filter(Boolean)
     return {
@@ -58,25 +59,15 @@ export function mapHint(pos, parcel, g, cat, who = 0) {
       preview: { id, owner: who, type: big ? '宾馆' : '住宅' },
     }
   }
-  if (!b.level) {
-    return {
-      name,
-      detail: owner + ' · 待重建',
-      foot: '保留产权 · 暂不收租',
-      preview: {
-        id,
-        owner: b.owner,
-        type: { park: '公园', gas: '加油站', hotel: '宾馆' }[b.building] || '住宅',
-      },
-    }
-  }
   const tags = [
     tiers[p.type]?.[b.level - 1],
     hot ? '热点 +30%' : '',
     b.parkBonus ? '公园 +' + b.parkBonus + '%' : '',
+    b.cityRent ? '灯会 +' + num(b.cityRent) : '',
     b.bonus ? '同街 +' + b.bonus + '%' : '',
     b.due ? '第 ' + b.due + ' 期末待拆' : '',
-    g.players[b.owner].wait ? '暂停收租' : '',
+    b.parkFee ? '分给公园 ' + num(b.parkFee) : '',
+    g.players[b.owner].wait && b.building !== 'park' ? '暂停收租' : '',
   ]
   if (b.building === 'gas') tags.push('转盘 1–6 点 · 同等天数禁用载具')
   if (b.building === 'hotel') tags.push('转盘住 1–3 天，逐日付款')
@@ -89,7 +80,7 @@ export function mapHint(pos, parcel, g, cat, who = 0) {
       ' · ' +
       at(site, b) +
       (b.building === 'park'
-        ? '　免费'
+        ? '　落脚无效果'
         : (b.building === 'gas' ? '　每点 ' : b.building === 'hotel' ? '　每天 ' : '　租金 ') + num(b.rent)),
     foot: tags.filter(Boolean).join(' · '),
   }

@@ -90,7 +90,7 @@ func (g *Game) personalReward(id string, t *eventTargets) string {
 	case "neighbors":
 		return give(t.sameStreet*10000, 0)
 	case "vacancy":
-		return give(min(3, len(t.vacant))*20000, 0, "build")
+		return give(20000, 0, "build")
 	case "rentAward":
 		return give(min(80000, max(10000, p.RentEarned/10)), 0)
 	case "skyline":

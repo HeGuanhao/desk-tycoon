@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>游戏说明书 · 工位大亨</title>
+    <link rel="icon" type="image/svg+xml" href="/sheet.svg">
+    <link rel="stylesheet" href="/manual.css">
+    <script type="module" src="/manual.js"></script>
+  </head>
+  <body>
+    <header class="bar">
+      <div class="wrap"><a class="brand" href="#top"><span>工</span>工位大亨 <i></i> 游戏说明书</a>
+      <button type="button" id="return">返回游戏</button></div>
+    </header>
+    <main class="wrap" id="top">
+      <aside>
+        <label for="query">查找规则</label>
+        <div class="search"><input type="search" id="query" placeholder="公园、房费、开奖…" autocomplete="off"><kbd>/</kbd></div>
+        <nav id="contents" aria-label="说明书目录"></nav>
+      </aside>
+      <article>
+        <header id="cover">
+          <div class="cover-top"><span>DESK TYCOON</span><span>经营手册</span></div>
+          <h1>从一栋小楼开始</h1>
+          <p>点下方建筑，查看升级费用、收费规则与结算示例。</p>
+          <div id="buildings"></div>
+        </header>
+        <div id="match" role="status">正在读取本机说明书…</div>
+        <div id="text"></div>
+        <footer><a href="#top">回到目录 ↑</a><span>工位大亨 · 游戏说明书</span></footer>
+        <noscript>请开启 JavaScript 或直接阅读 <a href="/manual.md">文字版</a>。</noscript>
+      </article>
+    </main>
+  </body>
+</html>

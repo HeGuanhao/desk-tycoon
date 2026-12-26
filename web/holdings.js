@@ -9,16 +9,14 @@ export const stockValue = (p, prices) =>
   p?.shares?.reduce((sum, qty, j) => sum + qty * (prices?.[j] || 0), 0) || 0
 
 // Three road slots can point at a single property. Counting only the
-// title cell also keeps an empty plot distinct from a finished building.
+// title cell keeps demolished and unclaimed land out of the inventory.
 export function holdings(g, id, sites) {
   const p = g.players[id]
   let small = 0,
-    large = 0,
-    vacant = 0
+    large = 0
   for (const [j, b] of g.plots.entries()) {
-    if (!b || b.owner !== id || sites[j]?.anchor !== j) continue
-    if (!b.level) vacant++
-    else if (sites[j].kind === 'large') large++
+    if (!b?.level || b.owner !== id || sites[j]?.anchor !== j) continue
+    if (sites[j].kind === 'large') large++
     else small++
   }
   return {
@@ -28,7 +26,6 @@ export function holdings(g, id, sites) {
     worth: p.worth,
     small,
     large,
-    vacant,
     items: p.cards || 0,
     points: p.points || 0,
     tickets: [...(p.tickets || [])].sort((a, b) => a - b),
@@ -54,7 +51,7 @@ export function allocation(totals, highest) {
   )
 }
 export function properties(totals) {
-  return `小房子 ${totals.small}　大房子 ${totals.large}${totals.vacant ? '　空地 ' + totals.vacant : ''}`
+  return `小房子 ${totals.small}　大房子 ${totals.large}`
 }
 export function numbers(tickets) {
   return tickets.length ? tickets.map((n) => `<span>${pad(n)}</span>`).join('') : '暂无'

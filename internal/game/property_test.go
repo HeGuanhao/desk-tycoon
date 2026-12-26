@@ -109,6 +109,12 @@ func TestDecliningTakeoverDoesNotSkipVisit(t *testing.T) {
 		g.Players[0].Hand = []string{"take"}
 		g.Plots[pos].Meeting = true
 		g.move(12, nil)
+		if kind == "park" {
+			if g.Phase != "roll" || g.Current != 1 || !g.Last.Blocked || !g.Players[0].has("take") {
+				t.Fatal("park must not trigger a takeover", g.Phase)
+			}
+			continue
+		}
 		if g.Phase != "take" || !g.Last.Blocked {
 			t.Fatalf("%s %s", kind, g.Phase)
 		}
@@ -210,7 +216,7 @@ func TestPropertyPaymentsOnlyTransferAssets(t *testing.T) {
 			}
 			g.damage(anchor, true, "test")
 			g.revalue()
-			if p.Realty != Sites[pos].Price/2 {
+			if p.Realty != 0 || p.Count != 0 || g.Plots[anchor].Owner != -1 {
 				t.Fatal("cleared land")
 			}
 			g.Current = 0
@@ -219,8 +225,8 @@ func TestPropertyPaymentsOnlyTransferAssets(t *testing.T) {
 			g.move(pos, nil)
 			before = *p
 			check(t, g, Action{Type: "accept"})
-			if p.Worth != before.Worth || p.Realty-before.Realty != g.improvementCost(pos) {
-				t.Fatal("rebuild changed total")
+			if p.Worth != before.Worth || p.Realty-before.Realty != g.ask(anchor) {
+				t.Fatal("repurchase changed total")
 			}
 			g.Current = 0
 			g.begin()

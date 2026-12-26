@@ -1,26 +1,33 @@
-## 工位大亨 v1.3.1
+## 工位大亨 v1.4.0
 
-**[下载 Windows 64 位单文件版](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.3.1/desk-tycoon.exe)**　·　[免安装 ZIP](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.3.1/desk-tycoon-windows-x64.zip)　·　[有声实机演示](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.3.1/desk-tycoon-3d.mp4)
+**[下载 Windows 64 位单文件版](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.4.0/desk-tycoon.exe)**　·　[免安装 ZIP](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.4.0/desk-tycoon-windows-x64.zip)　·　[有声实机演示](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.4.0/desk-tycoon-3d.mp4)
 
 把程序放在可写文件夹中双击，浏览器会自动打开。房主建房后分享邀请链接，同一可信局域网内的朋友用浏览器加入即可。单人开局可由人机补位。
 
-### 放路障、用指定步数，再轮到下一位
+### 长局、目标和园区月报
 
-- 地雷、路障可以放在自己前方或后方 1–6 格的空闲路面。看地图上的绿、蓝标记，或从列表选择。三格大地能单独选一格。
-- 使用地雷、路障、反向卡后，仍可用指定步数卡代替掷骰。自己的回合可以另用一次指定升级卡，选择远处的自有地产并按正常价格付费。使用结果会通知全桌。
-- 默认按座位轮流。可选的每期抽先手会避开刚行动的玩家。其他玩家均在休息导致再次轮到同一人时，流水会有说明。
+- 新开局默认 120 期，新增 80、120、150 期选项，同时保留 20–60 期的短局。房主可以选择期满排名，或设定总资产目标。现金、房产和股票市值合计达标即可提前获胜，期满无人达标则按总资产排名。
+- 每满 30 期，全房收到同一份[园区月报](https://github.com/HeGuanhao/desk-tycoon/blob/v1.4.0/docs/screenshots/month.png)。总资产榜首、末位和当月净赚最多、最少分开评。可逐人核对购入地块、租金、现金和总资产变化。排名不发奖励，点侧栏「新闻与月报」可回看。
+- 开启彩票后每 15 期全房一起看摇号。首期保底 10 万加全体购票款，没人中奖则号码和票款顺延，保底再加 10 万。同期开奖时先摇号，再看月报，最后显示终局排名。
 
-### 到店再买，经营留点现金
+### 不踩问号也有新故事
 
-- 开局有 6 道具点。停在商店先领 3 点，再买一件或离开。价目表可随时查阅。每满 10 期，市长给全员各发 3 点。拆楼卡降至 9 点，拆除时向业主退还购地、付费升级和重建投入，地块重新待售。
-- 南园广场与三格路面相邻，大地的三格、楼房和面板同步更新等级。新对局大地 48–60 万，升级费为地价的 40%。旧局保留旧价格。没有历史实付明细的旧存档，以恢复时的房产账面价值作为此前投入。
-- 每 5 期末发完下期预算后，现金与股票市值合计低于 70 万，按差额补贴最多 25 万。最后一期不再发放下期预算和补贴。
-- 建设时能看到烟雾、扳手和钳子。切换夜景时，同一首背景乐会放慢、变轻。
+- 新增 [12 条带插图的园区新闻](https://github.com/HeGuanhao/desk-tycoon/blob/v1.4.0/docs/events.md#园区新闻)。每隔 12–18 期自动播出，避开发奖、开奖及其前后一期，最后 5 期停播。房主可在开局前关闭新闻，月报照常出现。
+- 园区新闻和问号格各自每组 5 条有 4 条利好和 1 条波折。巷口灯会为一条街加租 3 期，每笔最多加 8,000。限富令最多转 1 万，个股新闻只影响当期收盘。
+
+### 地产经营与配音
+
+- 宾馆转到几天就停几次行动。首日当场付费，之后逐日结算，退房不再扣费。增加住店倒数、停留回执与角色反应，三位角色补充 54 句普通话语音。
+- 公园建成即为两侧最近住宅街加租 15%、30%、45%。园主只从加租部分分得 10%，每笔合计封顶 2,000。停在公园没有额外效果。
+- 建筑完全拆除后退还实际购地和付费升级款，地块恢复无主待售，指定升级卡不能复建。修复重新建宾馆时名称显示异常。问号事件「机器人改建队」可改变对手大地的用途。
+- 网页顶部和 Windows 托盘新增[游戏说明书](https://github.com/HeGuanhao/desk-tycoon/blob/v1.4.0/web/manual.md)，支持离线查阅和公园分成试算。
 
 ### 更新和存档
 
-v1.3.0 可在 **帮助 → 版本与更新** 或右下角托盘检查更新，确认后自动下载、验签、保存并重启。v1.1.0、v1.2.0 首次升级沿用 SHA-256 校验。v1.0.0 请先退出旧程序，再下载新版。手动替换 EXE 时保留原来的 `desk-tycoon-data` 文件夹。
+**v1.3.1 和 v1.3.0** 的房主在开服电脑上点 **帮助 → 版本与更新 → 检查更新** 或使用托盘菜单。确认后自动下载、验签、保存进行中的对局并重启。准备区、已结算房间和批注会清除。原有对局保留原期数和胜利条件，首次月报从恢复时开始统计。建议新建房间体验完整新规则。
 
-[签名清单](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.3.1/desk-tycoon-update.json) 用于程序内更新，EXE 未签署 Windows Authenticode。手动下载可对照 [SHA-256 校验值](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.3.1/SHA256SUMS.txt)。
+v1.1.0、v1.2.0 首次升级沿用 SHA-256 校验。v1.0.0 请先退出旧程序，再下载新版。手动替换 EXE 时保留原来的 `desk-tycoon-data` 文件夹。
 
-[完整图文说明](https://github.com/HeGuanhao/desk-tycoon/blob/v1.3.1/README.md) · [道具价格、现金规则与模拟](https://github.com/HeGuanhao/desk-tycoon/blob/v1.3.1/docs/rules.md) · [随机事件表](https://github.com/HeGuanhao/desk-tycoon/blob/v1.3.1/docs/events.md)
+[签名清单](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.4.0/desk-tycoon-update.json) 用于程序内更新，EXE 未签署 Windows Authenticode。手动下载可对照 [SHA-256 校验值](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.4.0/SHA256SUMS.txt)。
+
+[完整图文说明](https://github.com/HeGuanhao/desk-tycoon/blob/v1.4.0/README.md) · [道具价格、现金规则与模拟](https://github.com/HeGuanhao/desk-tycoon/blob/v1.4.0/docs/rules.md) · [随机事件表](https://github.com/HeGuanhao/desk-tycoon/blob/v1.4.0/docs/events.md)

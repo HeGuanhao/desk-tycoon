@@ -14,9 +14,20 @@ export function markerLabel(g, r) {
     case 'take':
       return '收购' + prop + '  −' + fee
     case 'upgrade':
-      return prop + ' ' + r.before + ' → ' + r.level + ' 级' + (r.paid ? '  −' + fee : ' · 免费')
+      return (
+        (r.before ? prop + ' ' + r.before + ' → ' : '新建' + prop + ' ') +
+        r.level +
+        ' 级' +
+        (r.paid ? '  −' + fee : ' · 免费')
+      )
     case 'rent':
+      if (r.parkShares?.length) {
+        const share = r.parkShares.reduce((sum, v) => sum + v.amount, 0)
+        return '房东 +' + num(r.paid - share) + ' · 公园分成 +' + num(share)
+      }
+      return r.paid ? '−' + fee + ' → ' + other + '  +' + fee : '本次免付'
     case 'hotel':
+      return '强制住店' + (r.stayDays ? ' ' + r.stayDays + ' 天' : '') + (r.paid ? ' · 首日 −' + fee : '')
     case 'gas':
       return r.paid ? '−' + fee + ' → ' + other + '  +' + fee : '本次免付'
     case 'lottery':
