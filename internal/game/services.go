@@ -12,15 +12,15 @@ const (
 
 // A hotel stay averages two nights, fuel averages 3.5 units. Use small,
 // fixed increments: a three-cell title already gets three chances per lap.
-var hotelRates = [4]int{0, 78_000, 86_000, 94_000}
-var fuelRates = [4]int{0, 50_000, 54_000, 58_000}
+var hotelRates = [4]int{0, 76_000, 110_000, 150_000}
+var fuelRates = [4]int{0, 45_000, 62_000, 80_000}
 
 const FuelStep = 2_000
 
 // Rates are fixed at check-in. Honour existing bookings after a tariff change.
 func validNightlyRate(rate int) bool {
 	switch rate {
-	case hotelRates[1], hotelRates[2], hotelRates[3], 68_000, 124_000, 182_000:
+	case hotelRates[1], hotelRates[2], hotelRates[3], 78_000, 86_000, 94_000, 68_000, 124_000, 182_000:
 		return true
 	}
 	return false
@@ -110,7 +110,7 @@ func (g *Game) resolveVisit() error {
 	if b.Building == "gas" {
 		r.Roll = 1 + g.rng.Intn(6)
 		r.Step = FuelStep
-		g.pay(id, b.Owner, r.Rate+r.Step*r.Roll, fmt.Sprintf("%s加油费 · 基础费 %d + %d 点 × %d", Sites[i].Name, r.Rate, r.Roll, r.Step))
+		g.charge(id, Debt{Kind: "gas", To: b.Owner, Amount: r.Rate + r.Step*r.Roll, Reason: fmt.Sprintf("%s加油费 · 基础费 %d + %d 点 × %d", Sites[i].Name, r.Rate, r.Roll, r.Step)})
 	} else {
 		r.Roll = 1 + g.rng.Intn(3)
 		p.Stay = &HotelStay{Anchor: i, Rate: r.Rate, Days: r.Roll, Left: r.Roll}
@@ -127,7 +127,7 @@ func (g *Game) billNight(id, owner int, s HotelStay) bool {
 		g.cardEffect(id, "pass", "免去%s，节省 %d", label, s.Rate)
 		return true
 	}
-	g.pay(id, owner, s.Rate, label)
+	g.charge(id, Debt{Kind: "hotel", To: owner, Amount: s.Rate, Reason: label})
 	return false
 }
 
@@ -215,6 +215,10 @@ func (g *Game) restDay() bool {
 		owner := g.Plots[s.Anchor].Owner
 		before := g.Players[owner].RentEarned
 		step.Waived = g.billNight(id, owner, *s)
+		if g.Debt != nil {
+			g.Debt.Kind, g.Debt.Night = "stay", &step
+			return true
+		}
 		step.Paid = g.Players[owner].RentEarned - before
 	}
 	g.recordStay(step)

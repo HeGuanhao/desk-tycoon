@@ -1,7 +1,9 @@
+import { roleFor } from './roles.js'
 import { S, $, button, esc, get, icon, put, toast } from './ui.js'
-import { portrait } from './people.js'
-import { effects, lines } from './sound-cues.js'
+import { portrait, team } from './people.js'
+import { effects, lines, drawCues } from './sound-cues.js'
 import { extras, stockLines } from './reactions.js'
+import { special } from './special-voices.js'
 
 const defaults = { music: 26, effect: 55, voice: 72 }
 export const channels = Object.keys(defaults)
@@ -53,7 +55,7 @@ async function recording(file) {
       .then((b) => ctx.decodeAudioData(b))
       .catch(() => {
         cache.delete(file)
-        if (!failed && allowed()) toast('声音资源加载失败，可在声音设置中重试')
+        if (!failed && allowed()) toast('[DT-W504] 声音资源加载失败，可在声音设置中重试')
         failed = true
         return null
       })
@@ -171,7 +173,7 @@ export function unlock() {
     if (!active) syncSound()
     if (mix.effect && !cache.has('effects')) void recording('effects')
   } catch {
-    if (!failed) toast('当前浏览器不支持播放声音')
+    if (!failed) toast('[DT-W504] 当前浏览器不支持播放声音')
     failed = true
   }
 }
@@ -201,7 +203,7 @@ export function bindSound() {
     put('volume.' + id, mix[id])
     e.target.closest('label').querySelector('output').textContent = mix[id] + '%'
     for (const btn of document.querySelectorAll('[data-a^="sample:"]'))
-      btn.disabled = !mix.enabled || !mix[btn.dataset.a.startsWith('sample:voice:') ? 'voice' : 'effect']
+      btn.disabled = !mix.enabled || !mix[/^sample:(voice:|draw$)/.test(btn.dataset.a) ? 'voice' : 'effect']
     syncSound()
   })
 }
@@ -281,6 +283,8 @@ const scenes = {
   ],
 }
 export function reactionChoices(who, kind) {
+  if (special[who] && Object.hasOwn(special[who], kind))
+    return special[who][kind].map((range) => ({ file: 'voice-special-' + who, range }))
   if (stockLines[who] && Object.hasOwn(stockLines[who], kind))
     return stockLines[who][kind].map((range) => ({ file: 'voice-market-' + who, range }))
   if (!lines[who] || !Object.hasOwn(scenes, kind)) return []
@@ -306,17 +310,22 @@ export function nextReaction(who, kind) {
   return choices[next]
 }
 // Keep each exchange together even when one of the two voice banks is
-// uncached. Only one later exchange waits, so fast-forward cannot leave
-// several turns of old dialogue playing over the current turn.
+// uncached. Keep the latest ordinary exchange and preserve explicit notices
+// (salary, admission and draw) if they arrive in the same move.
 function cancelVoices() {
   speaking++
-  waiting = null
+  waiting.length = 0
   conversation = null
   speech?.stop()
   speech = null
 }
-let conversation = null,
-  waiting = null
+let conversation = null
+const waiting = []
+function queueVoice(item) {
+  if (!conversation) return void talk(item)
+  if (!waiting.at(-1)?.important) waiting.pop()
+  waiting.push(item)
+}
 async function talk(item) {
   conversation = item
   const version = speaking
@@ -338,26 +347,24 @@ async function talk(item) {
         if (speech === source) speech = null
         resolve()
       }
-      const start = i ? ctx.currentTime + 0.09 : Math.max(ctx.currentTime, item.start)
+      const start = i ? ctx.currentTime + (item.lines[i].gap ?? 0.09) : Math.max(ctx.currentTime, item.start)
       source.start(start, range[0], range[1])
     })
   }
   if (version !== speaking) return
   conversation = null
   volumes()
-  const next = waiting
-  waiting = null
-  if (next && ctx.currentTime - next.start < 4.5) void talk(next)
+  while (waiting.length) {
+    const next = waiting.shift()
+    if (next.important || ctx.currentTime - next.start < 4.5) return void talk(next)
+  }
 }
-function say(group, { delay = 0.15, preview = false, priority = false } = {}) {
+function say(group, { delay = 0.15, priority = false, important = false } = {}) {
   if (!active || !allowed() || !mix.voice || !group.length) return
-  if (preview) cancelVoices()
-  if (conversation && group.length === 1 && !priority) return
-  const lines = group.map(([who, kind]) => nextReaction(who, kind)).filter(Boolean)
+  if (conversation && group.length === 1 && !priority && !important) return
+  const lines = group.map(([who, kind]) => nextReaction(roleFor(who), kind)).filter(Boolean)
   if (!lines.length) return
-  const item = { lines, start: ctx.currentTime + delay }
-  if (conversation) waiting = item
-  else void talk(item)
+  queueVoice({ lines, start: ctx.currentTime + delay, important })
 }
 export function reaction(who, kind, options) {
   say([[who, kind]], options)
@@ -371,6 +378,10 @@ function pair(who, kind, other, reply) {
 // so each player hears their own seat react to the affected stock.
 export function eventVoices(event, good, viewer = S.room?.you) {
   if (event.pending) return []
+  if (event.detained?.length)
+    return [[event.detained.includes(viewer) ? viewer : event.detained[0], event.detention || 'bad']]
+  if (['flu', 'raid', 'ill', 'jail', 'audit', 'checkup', 'nearestJail', 'nearestHospital',
+    'chooseHospital', 'chooseJail'].includes(event.id)) return []
   if (event.duel) return pair(event.duel.winner, 'good', event.duel.loser, 'bad')
   if (['news', 'downturn', 'liftoff', 'typo'].includes(event.id)) {
     const who = event.who ?? viewer
@@ -385,7 +396,7 @@ export function eventVoices(event, good, viewer = S.room?.you) {
 }
 export function soundStory({ event, info }, resolved = false) {
   if (!resolved) effect(info.good || event.id === 'news' ? 'good' : 'bad')
-  say(eventVoices(event, info.good), { priority: !!event.stock })
+  say(eventVoices(event, info.good), { priority: !!event.stock, important: !!event.detained?.length })
 }
 export function soundCity(city) {
   if (city.duel || city.stock) say(eventVoices(city, false), { priority: !!city.stock })
@@ -394,14 +405,25 @@ export function soundReport(month) {
   const bonus = month.rows.find((r) => r.bonus)
   if (bonus) say(pair(month.rows[0].who, 'good', bonus.who, 'bad'), { delay: 0.3 })
 }
+export function drawLines({ draw, rounds, finished }) {
+  const n = draw.number
+  if (!Number.isInteger(n) || n < 1 || n > 99) return []
+  const ending = draw.winners ? 'win' : !finished && draw.round + 15 <= rounds ? 'carry' : 'end'
+  return ['intro', 'n' + Math.floor(n / 10), 'u' + (n % 10), ending].map((id, i) => ({
+    file: 'voice-draw', range: drawCues[id], gap: i === 3 ? 0.075 : 0.015,
+  }))
+}
+export function announceDraw(item) {
+  if (!active || !allowed() || !mix.voice) return
+  const lines = drawLines(item)
+  if (!lines.length) return
+  // Start with the reels. No unrelated reaction can interrupt the two digits.
+  if (!conversation?.important && !waiting.some((q) => q.important)) cancelVoices()
+  queueVoice({ lines, start: ctx.currentTime, important: true })
+}
 export function soundDraw(draw) {
   effect(draw.winners ? 'win' : 'stamp')
-  if (draw.winners)
-    reaction(
-      draw.hits.findIndex((v) => v > 0),
-      'win',
-      { priority: true },
-    )
+  if (draw.winners) reaction(draw.hits.findIndex((v) => v > 0), 'win', { priority: true })
 }
 export const actionEffect = (r) =>
   ({
@@ -420,16 +442,18 @@ export const actionEffect = (r) =>
     waived: 'pass',
     discard: 'card',
     card:
-      { lower: 'damage', reverse: 'reverse', wreck: 'stamp', meet: 'block', pit: 'block' }[r.card] || 'card',
+      { lower: 'damage', reverse: 'reverse', wreck: 'stamp', meet: 'block', pit: 'block', steal: 'cash' }[r.card] || 'card',
   })[r.kind]
 export function resultVoices(r) {
   const { kind, who, other, card, trap } = r
+  if (kind !== 'event' && r.detained?.length) return [[r.detained[0], r.detention || 'bad']]
   switch (kind) {
     case 'rent':
       return r.paid ? pair(who, 'pay', other, 'collect') : []
     case 'waived':
-      return pair(who, 'good', other, 'bad')
+      return pair(who, 'waived', other, 'bad')
     case 'hotel':
+      if (r.waived) return pair(who, 'waived', other, 'bad')
       return pair(who, 'stay', other, r.paid ? 'collect' : 'bad')
     case 'gas':
       return pair(who, 'gas', other, 'good')
@@ -448,21 +472,22 @@ export function resultVoices(r) {
         const damaged = r.changes?.some((c) => c.pos === r.pos && c.level < c.before)
         return damaged ? pair(who, 'card', other, 'bad') : pair(who, 'bad', other, 'good')
       }
-      if (card === 'reverse') return pair(who, 'card', other, 'bad')
+      if (card === 'reverse' || card === 'steal') return pair(who, 'card', other, 'bad')
       return [[who, 'card']]
   }
   if (trap) return pair(who, trap.protected ? 'good' : 'bad', trap.by, trap.protected ? 'bad' : 'good')
   return []
 }
-export function soundResult(g, r) {
+export function soundResult(g, r, salary = false) {
   if (r.kind === 'event') return // timed by the shared illustration
   const s = actionEffect(r)
   if (s) effect(s)
-  else if (r.cash?.[r.who] > 0) effect('cash')
+  else if (r.cash?.[r.who] > 0 && !salary) effect('cash')
   else if (g.players[r.who].wait) effect('bad')
   if (r.blocked || r.trap) effect('block')
   const spin = r.kind === 'hotel' || r.kind === 'gas'
-  say(resultVoices(r), spin ? { priority: true, delay: 0.65 } : {})
+  const important = !!r.detained?.length || r.kind === 'waived' || !!r.waived
+  say(resultVoices(r), spin ? { priority: true, important, delay: 0.65 } : { important })
 }
 
 export function soundButton() {
@@ -485,12 +510,38 @@ export function toggleSound() {
   if (anchor) anchor.outerHTML = soundButton()
 }
 const demo = lines.map(() => 0)
-const samples = ['stay', 'leave', 'collect', 'card', 'upgrade', 'good', 'bad', 'gas', 'ticket', 'win', 'stockUp', 'stockDown', 'missedRise', 'avoidedLoss']
+const samples = ['waived', 'salary', 'hospital', 'jail', 'stay', 'leave', 'collect', 'card', 'upgrade', 'good', 'bad', 'gas', 'ticket', 'win', 'stockUp', 'stockDown', 'missedRise', 'avoidedLoss']
+const previewScenes = [
+  ['', '轮流播放'], ['waived', '免租卡'], ['salary', '财务中心'], ['hospital', '住院'],
+  ['jail', '入狱'], ['collect', '收租'], ['upgrade', '升级'], ['win', '中奖'],
+]
+export const voiceLabel = () => !mix.voice ? '语音音量为零' : mix.enabled ? '试听语音' : '开启声音并试听'
+export function previewVoice(role) {
+  if (!mix.voice) return toast('请先在声音设置中调高角色语音音量')
+  if (!mix.enabled) toggleSound()
+  sample('voice', role)
+}
+export function stopVoicePreview() {
+  if (S.dialog === 'characters') cancelVoices()
+}
 export function sample(id, index) {
   if (!mix.enabled) return
   unlock()
-  if (id === 'voice') reaction(index, samples[demo[index]++ % samples.length], { preview: true, delay: 0 })
-  else effect(id)
+  if (id !== 'voice' && id !== 'draw') return void effect(id)
+  if (!active || !allowed() || !mix.voice) return
+  // A preview button identifies a model directly, even when its seat differs.
+  // Only actual game events use the seat-to-role translation in say().
+  let preview
+  if (id === 'draw') {
+    preview = drawLines({ draw: { number: 9, winners: 1 } })
+  } else {
+    if (!team[index]) return
+    const kind = $('#preview-scene')?.value || samples[demo[index]++ % samples.length]
+    preview = [nextReaction(index, kind)].filter(Boolean)
+  }
+  if (!preview.length) return
+  cancelVoices()
+  queueVoice({ lines: preview, start: ctx.currentTime })
 }
 export function soundWindow() {
   const slider = (id, title) =>
@@ -502,7 +553,7 @@ export function soundWindow() {
     ['build', '盖楼'],
     ['cash', '收租'],
   ]
-  const names = ['林晓', '周宁', '陈一凡', '苏禾']
+  const names = team.map((_, i) => team[roleFor(i)].name)
   return [
     '声音设置',
     `<div class="sound-settings">
@@ -511,9 +562,11 @@ export function soundWindow() {
     ${slider('music', '背景音乐')}${slider('effect', '动作音效')}${slider('voice', '角色语音')}
     <h4>音效试听</h4>
     <div>${previews.map(([id, title]) => button('sample:' + id, title, 'outline', mix.enabled && mix.effect ? '' : 'disabled')).join('')}</div>
-    <h4>角色试听 <small>从住店开始，每次换一句</small></h4>
-    <div>${names.map((name, i) => button('sample:voice:' + i, portrait(i, 23) + esc(S.room?.game?.players[i]?.name || name), 'outline', mix.enabled && mix.voice ? '' : 'disabled')).join('')}</div>
-    <p>夜景沿用同一首曲子，自动放慢、降低音量，音效与语音不变。设置仅保存在本浏览器。切到费用报表或其他标签页会立即静音，返回后继续播放音乐。</p>
+    <h4 class="sound-previews"><label for="preview-scene">角色试听</label>
+    <select id="preview-scene" aria-label="试听场景">${previewScenes.map(([id, name]) => `<option value="${id}">${name}</option>`).join('')}</select>
+    ${button('sample:draw', icon('speaker', 13) + '开奖示例 · 09 号', 'outline', mix.enabled && mix.voice ? '' : 'disabled')}</h4>
+    <div>${names.map((name, i) => button('sample:voice:' + roleFor(i), portrait(i, 23) + esc(S.room?.game?.players[i]?.name || name), 'outline', mix.enabled && mix.voice ? '' : 'disabled')).join('')}</div>
+    <p>夜景沿用同一首曲子，自动放慢、降低音量，音效与语音不变。开服电脑的设置随本机存档保存，访客保存在自己的浏览器中。切到费用报表或其他标签页会立即静音，返回后继续播放音乐。</p>
   </div>`,
   ]
 }

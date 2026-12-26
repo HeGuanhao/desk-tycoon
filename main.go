@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"runtime"
 	"sort"
 	"strconv"
@@ -21,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/HeGuanhao/desk-tycoon/internal/diagnostic"
 	"github.com/HeGuanhao/desk-tycoon/internal/server"
 )
 
@@ -105,7 +105,12 @@ func openBrowser(url string) {
 		cmd = exec.Command("xdg-open", url)
 	}
 	if err := cmd.Run(); err != nil {
-		log.Printf("请手动访问 %s", url)
+		diagnostic.Record(logDir, version, diagnostic.Browser)
+		message := "[DT-S305] 无法自动打开浏览器，请手动访问 " + url
+		log.Print(message)
+		if desktop == "1" && *trayEnabled {
+			showProblem(message)
+		}
 	}
 }
 
@@ -129,6 +134,7 @@ func alreadyRunning(base string) bool {
 // starts it in a different working directory.
 var desktop = "0"
 var resuming bool
+var logDir string
 var trayEnabled = flag.Bool("tray", runtime.GOOS == "windows" && (len(os.Args) == 1 || desktop == "1"), "在 Windows 通知区域显示托盘图标")
 
 type trayOptions struct {
@@ -141,8 +147,9 @@ type trayOptions struct {
 	updateText func() string
 }
 
-func startupError(format string, args ...any) {
-	msg := fmt.Sprintf(format, args...)
+func startupError(code, format string, args ...any) {
+	diagnostic.Record(logDir, version, code)
+	msg := "[" + code + "] " + fmt.Sprintf(format, args...)
 	log.Print(msg)
 	if !resuming && runtime.GOOS == "windows" && (len(os.Args) == 1 || (desktop == "1" && *trayEnabled)) {
 		showProblem(msg)
@@ -151,6 +158,11 @@ func startupError(format string, args ...any) {
 }
 
 func main() {
+	defer func() {
+		if recover() != nil {
+			startupError(diagnostic.Panic, "游戏意外停止，请重新启动并从备份恢复对局。若问题重复出现，请提供版本和错误码。")
+		}
+	}()
 	resumeCount, restart := os.LookupEnv(resumeKey)
 	resuming = restart
 	_ = os.Unsetenv(resumeKey)
@@ -158,18 +170,29 @@ func main() {
 	addr := flag.String("addr", ":"+defaultPort, "监听地址，可指定 127.0.0.1:8765 仅供本机使用")
 	open := flag.Bool("open", runtime.GOOS == "windows", "启动后打开浏览器")
 	dev := flag.Bool("dev", false, "开发时从当前目录 web/ 读取前端文件")
-	defaultData := "desk-tycoon-data"
-	if desktop == "1" {
-		if exe, err := os.Executable(); err == nil {
-			defaultData = filepath.Join(filepath.Dir(exe), defaultData)
-		}
-	}
-	data := flag.String("data", defaultData, "进行中对局的存档目录，设为 off 仅使用内存")
+	data := flag.String("data", "desk-tycoon-data", "对局和本机偏好目录，安装版默认使用安装时选定的路径，设为 off 仅使用内存")
 	flag.Parse()
 	if *printVersion {
 		fmt.Printf("Desk Tycoon %s\n", version)
 		return
 	}
+	useDefault := desktop == "1"
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "data" {
+			useDefault = false
+		}
+	})
+	if useDefault {
+		exe, err := os.Executable()
+		if err != nil {
+			startupError(diagnostic.Path, "无法定位程序目录，%v", err)
+		}
+		*data, err = desktopDataPath(exe)
+		if err != nil {
+			startupError(diagnostic.Path, "无法定位存档目录，%v", err)
+		}
+	}
+	logDir = *data
 	listener, err := net.Listen("tcp", *addr)
 	if err != nil {
 		localURL := "http://127.0.0.1:" + defaultPort
@@ -178,7 +201,7 @@ func main() {
 			openBrowser(localURL)
 			return
 		}
-		startupError("无法监听 %s，请检查端口占用或使用 -addr :8766 选择其他端口。详细信息 %v", *addr, err)
+		startupError(diagnostic.Port, "无法监听 %s，请检查端口占用或使用 -addr :8766 选择其他端口。详细信息 %v", *addr, err)
 	}
 	bind, port, _ := net.SplitHostPort(listener.Addr().String())
 	links := func() []string { return addresses(bind, port) }
@@ -196,12 +219,12 @@ func main() {
 	if *data != "" && *data != "off" {
 		count, err := app.Load(*data)
 		if err != nil {
-			startupError("无法打开存档目录 %s，请把程序移至可写文件夹，或指定 -data off 临时运行。详细信息 %v", *data, err)
+			startupError(diagnostic.Data, "无法打开存档目录 %s，请把程序移至可写文件夹，或指定 -data off 临时运行。详细信息 %v", *data, err)
 		}
 		if resuming {
 			n, e := strconv.Atoi(resumeCount)
 			if e != nil || count < n {
-				startupError("新版无法恢复全部对局，正在返回旧版。")
+				startupError(diagnostic.Room, "新版无法恢复全部对局，正在返回旧版。")
 			}
 		}
 		fmt.Printf("  进行中对局保存在 %s，已恢复 %d 场。\n", *data, count)
@@ -267,15 +290,26 @@ func main() {
 		closeTray, err := startTray(options)
 		if err != nil {
 			_ = listener.Close()
-			startupError("无法在 Windows 通知区域显示工位大亨。请检查资源管理器是否正常运行，或用 -tray=false 在命令行启动。\n%v", err)
+			startupError(diagnostic.Tray, "无法在 Windows 通知区域显示工位大亨。请检查资源管理器是否正常运行，或用 -tray=false 在命令行启动。\n%v", err)
 		}
 		defer closeTray()
+	}
+	if desktop == "1" && runtime.GOOS == "windows" && *data != "" && *data != "off" {
+		endSession, interrupted, err := diagnostic.Begin(*data, version)
+		if err != nil {
+			startupError(diagnostic.Data, "无法写入游戏数据，请检查 %s 目录权限和可用空间。%v", *data, err)
+		}
+		defer endSession()
+		if interrupted {
+			app.Interrupted = time.Now().UnixMilli()
+			log.Printf("[%s] 上次程序未正常退出。已尝试恢复存档。", diagnostic.Interrupted)
+		}
 	}
 	go app.Run(ctx)
 	service.serve(listener)
 	if resuming {
 		fmt.Println(readyLine(version))
-	} else if app.Updates != nil && *trayEnabled && len(os.Args) == 1 {
+	} else if app.Updates != nil && *trayEnabled && (len(os.Args) == 1 || (len(os.Args) == 2 && os.Args[1] == "-open=false")) {
 		app.Updates.Start()
 	}
 	fmt.Printf("\n  园区资产运营表  |  局域网协作服务  %s\n\n  本机     %s\n", version, url)
@@ -294,7 +328,7 @@ func main() {
 		select {
 		case <-signals:
 			if err := saveExit(); err != nil {
-				log.Printf("存档失败，服务仍在运行。修复后请重试。%v", err)
+				log.Printf("[DT-D201] 存档失败，服务仍在运行。修复后请重试。%v", err)
 			}
 		case job := <-jobs:
 			hostLock.Lock()
@@ -319,7 +353,7 @@ func main() {
 		case err := <-service.served:
 			if err != nil && err != http.ErrServerClosed {
 				_ = app.SaveAndStop()
-				startupError("服务已停止，%v", err)
+				startupError(diagnostic.Server, "服务已停止，%v", err)
 			}
 			return
 		}

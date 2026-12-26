@@ -50,14 +50,10 @@ func (g *Game) roadName(pos int) string {
 	return fmt.Sprintf("%03d · %s", pos+1, g.site(pos).Name)
 }
 
-func (b *Plot) blocks(who int) bool {
-	if b == nil || !b.Meeting {
-		return false
-	}
-	if b.MeetingBy == nil {
-		return b.Owner != who // Before v1.3.1 only the landlord could place it.
-	}
-	return *b.MeetingBy != who
+// A roadblock is consumed by the first person through its square.
+// Ownership records the placement in the activity log, not immunity.
+func (b *Plot) blocks() bool {
+	return b != nil && b.Meeting
 }
 
 func (g *Game) clearBlock(pos int) {
@@ -77,9 +73,9 @@ type TrapHit struct {
 
 // Consume the physical square before resolving the underlying property,
 // branch, immunity or any action that can end this turn.
-func (g *Game) stopAtBlock(pos, who int) *TrapHit {
+func (g *Game) stopAtBlock(pos int) *TrapHit {
 	b := g.roadAt(pos)
-	if !b.blocks(who) {
+	if !b.blocks() {
 		return nil
 	}
 	by := b.Owner

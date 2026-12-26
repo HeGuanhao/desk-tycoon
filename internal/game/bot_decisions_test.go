@@ -101,7 +101,7 @@ func TestBotPlansOnlyReachableSquaresAfterPlayingCard(t *testing.T) {
 	p := &g.Players[0]
 	p.Pos, p.Hand = 4, []string{"wreck", "plan"}
 	g.Plots[7].Meeting = true
-	blocker := 2
+	blocker := 0
 	g.Plots[7].MeetingBy = &blocker
 	before, _ := json.Marshal(g.Checkpoint())
 	first := g.BotAction()

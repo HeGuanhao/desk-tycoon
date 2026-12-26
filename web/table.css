@@ -5,11 +5,7 @@
 }
 .board-surface,
 .board-labels,
-.board-loading-message,
-.three-board #city,
-.three-board #cast,
-.board-loading #city,
-.board-loading #cast {
+.board-loading-message {
   display: none;
 }
 .three-board .board-surface,
@@ -19,6 +15,19 @@
   inset: 0;
   width: 100%;
   height: 100%;
+}
+.board-error:not([hidden]) {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 12px;
+  background: #f2f6f4;
+  z-index: 5;
+}
+.board-error span {
+  color: var(--muted);
 }
 .board-loading .board-loading-message {
   position: absolute;

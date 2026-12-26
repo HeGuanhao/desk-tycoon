@@ -37,7 +37,7 @@ func TestOnlyTheCurrentStopCanBeDeveloped(t *testing.T) {
 	rejectProperty(t, g, remote...)
 	rejectProperty(t, g, Action{Type: "card", Card: "take", Arg: 2}, Action{Type: "accept", Card: "build"})
 	check(t, g, Action{Type: "accept"})
-	if g.Plots[1].Level != 1 || g.Plots[2].Level != 3 || p.Cash != StartCash-Sites[2].Price/4 || len(p.Hand) != 2 {
+	if g.Plots[1].Level != 1 || g.Plots[2].Level != 3 || p.Cash != StartCash-g.site(2).Price*70/100 || len(p.Hand) != 2 {
 		t.Fatal("wrong title or price")
 	}
 	g.Current = 0
@@ -73,9 +73,30 @@ func TestLandingOnEachPartOfAnEstate(t *testing.T) {
 		g.Players[0].Hand = []string{"take"}
 		g.move(pos, nil)
 		check(t, g, Action{Type: "card", Card: "take", Arg: pos})
-		if g.Plots[9].Owner != 0 || g.Players[0].Stay != nil || g.Players[0].Cash != StartCash-Sites[9].Price*3/2 {
+		if g.Plots[9].Owner != 0 || g.Players[0].Stay != nil || g.Players[0].Cash != StartCash-g.site(9).Price*13/10 {
 			t.Fatal("wrong takeover", pos)
 		}
+	}
+}
+
+func TestLegacyTakeoverPromptIsRepricedOnce(t *testing.T) {
+	g := fresh()
+	g.LandVersion = 1
+	owned(g, 9, 1, 2, "hotel")
+	g.Players[0].Hand = []string{"take"}
+	g.move(8, nil)
+	price, floors := g.site(9).Price, g.improvementCost(9)
+	if g.Phase != "take" {
+		t.Fatal(g.Phase)
+	}
+	g.Cost = price*3/2 + floors
+	h := continueGame(t, g)
+	if h.Cost != price*13/10+floors {
+		t.Fatal("old takeover not repriced", h.Cost)
+	}
+	check(t, h, Action{Type: "card", Card: "take", Arg: 9})
+	if h.Plots[9].Entry != price*13/10 || h.Plots[9].Level != 2 {
+		t.Fatal("premium applied to floors", h.Plots[9])
 	}
 }
 
@@ -86,7 +107,7 @@ func TestLandingCardsRespectActiveItemLimit(t *testing.T) {
 	check(t, g, Action{Type: "card", Card: "plan", Arg: 2})
 	rejectProperty(t, g, Action{Type: "card", Card: "build", Arg: 2})
 	check(t, g, Action{Type: "accept"})
-	if g.Players[0].Cash != StartCash-Sites[2].Price/4 || !g.Players[0].has("build") {
+	if g.Players[0].Cash != StartCash-g.site(2).Price*70/100 || !g.Players[0].has("build") {
 		t.Fatal("second card used")
 	}
 	g = fresh()
@@ -193,7 +214,7 @@ func TestPropertyPaymentsOnlyTransferAssets(t *testing.T) {
 			before := g.Players[0]
 			g.move(pos, nil)
 			price := g.Cost
-			if pos == 2 && premium && price != Sites[2].Price*13/10 {
+			if pos == 2 && premium && price != g.site(2).Price*13/10 {
 				t.Fatal("bad premium")
 			}
 			check(t, g, Action{Type: "accept"})
@@ -241,22 +262,23 @@ func TestPropertyPaymentsOnlyTransferAssets(t *testing.T) {
 	g.Players[0].Hand = []string{"take"}
 	g.move(1, nil)
 	check(t, g, Action{Type: "card", Card: "take", Arg: 1})
-	if g.Players[0].Worth != StartCash || g.Players[0].Realty != Sites[1].Price*3/2 {
+	if g.Players[0].Worth != StartCash || g.Players[0].Realty != g.site(1).Price*13/10 {
 		t.Fatal("takeover changed buyer wealth")
 	}
 }
 
 func TestResumePreEntryValuation(t *testing.T) {
 	g := fresh()
+	g.LandVersion = 1
 	owned(g, 1, 0, 3, "house")
-	g.Plots[1].Value = Sites[1].Price * 2
+	g.Plots[1].Value = g.site(1).Price * 2
 	saved, err := g.Checkpoint().Restore(1)
-	if err != nil || saved.Players[0].Realty != Sites[1].Price*2 {
+	if err != nil || saved.Players[0].Realty != g.site(1).Price*2 {
 		t.Fatal("legacy valuation", err)
 	}
 	saved.move(1, nil)
 	check(t, saved, Action{Type: "accept"})
-	if saved.Players[0].Worth != StartCash+Sites[1].Price*2 {
+	if saved.Players[0].Worth != StartCash+g.site(1).Price*2 {
 		t.Fatal("new upgrade after legacy restore")
 	}
 }
@@ -274,7 +296,7 @@ func TestTakeoverAnyLevelOnePricePerTitle(t *testing.T) {
 				g.Players[0].Cash = 2_000_000
 				g.Players[0].Hand = []string{"take"}
 				g.revalue()
-				price := Sites[anchor].Price*3/2 + (level-1)*g.improvementCost(anchor)
+				price := g.site(anchor).Price*13/10 + (level-1)*g.improvementCost(anchor)
 				before, other := g.Players[0], g.Players[1]
 				g.move(pos, nil)
 				if g.Phase != "take" || g.Cost != price {

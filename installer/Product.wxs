@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <?define Registration="Software\HeGuanhao\DeskTycoon\$(var.ProfileId)" ?>
+  <?if $(var.TestPackage) = 1 ?>
+    <?define RunKey="$(var.Registration)\TestRun" ?>
+  <?else?>
+    <?define RunKey="Software\Microsoft\Windows\CurrentVersion\Run" ?>
+  <?endif?>
+  <Product Id="$(var.ProductId)" Name="$(var.Title)" Language="2052" Codepage="936"
+           Version="$(var.Version)" Manufacturer="HeGuanhao" UpgradeCode="$(var.FamilyId)">
+    <Package InstallerVersion="500" Platform="x64" InstallPrivileges="limited" InstallScope="perUser"
+             Compressed="yes" SummaryCodepage="936" Description="$(var.Title) $(var.Version)" />
+    <MajorUpgrade Schedule="afterInstallInitialize" AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="已安装更新的版本，请保留当前版本。" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high"/>
+    <Icon Id="DeskTycoon.ico" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="DeskTycoon.ico"/>
+    <Property Id="ARPNOMODIFY" Value="1"/>
+    <Property Id="ARPNOREPAIR" Value="1"/>
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/HeGuanhao/desk-tycoon"/>
+    <Property Id="MSIRESTARTMANAGERCONTROL" Value="Disable"/>
+    <!-- Restore custom paths on removal through Windows Settings. Only the
+         program files below are components. The data folder is never owned by MSI. -->
+    <Property Id="INSTALLFOLDER" Secure="yes">
+      <RegistrySearch Id="PreviousLocation" Root="HKCU" Key="$(var.Registration)" Name="InstallLocation" Type="raw" Win64="yes" />
+    </Property>
+    <Property Id="PROFILEDIR" Secure="yes"/>
+    <Property Id="DESKTOPLINK" Secure="yes" Value="1"/>
+    <Property Id="MENULINK" Secure="yes" Value="1"/>
+    <Property Id="AUTORUN" Secure="yes" Value="0"/>
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" Sequence="execute"/>
+    <Condition Message="请通过工位大亨安装向导选择安装位置。">Installed OR PROFILEDIR</Condition>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <?if $(var.TestPackage) = 0 ?>
+      <Directory Id="DesktopFolder" />
+      <Directory Id="ProgramMenuFolder" />
+      <?endif?>
+      <Directory Id="LocalAppDataFolder">
+          <Directory Id="INSTALLFOLDER" Name="DeskTycoon">
+            <?if $(var.TestPackage) = 1 ?>
+              <Directory Id="TestDesktop" Name="TestDesktop"/>
+              <Directory Id="TestMenu" Name="TestMenu"/>
+            <?endif?>
+            <Component Id="Program" Guid="$(var.Components)-25EC-4E35-A716-4EA3F03CC1B8" Win64="yes">
+              <File Id="DeskGame" Source="$(var.Payload)\desk-tycoon.exe" Checksum="yes"/>
+              <File Id="InstallMarker" Source="$(var.Payload)\desk-tycoon.install"/>
+              <File Id="License" Source="$(var.Payload)\Three.js-LICENSE.txt"/>
+              <File Id="Intro" Source="$(var.Payload)\快速开始.txt"/>
+              <RegistryKey Root="HKCU" Key="$(var.Registration)">
+                <RegistryValue Name="InstallLocation" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes"/>
+                <RegistryValue Name="DataDirectory" Type="string" Value="[PROFILEDIR]"/>
+                <RegistryValue Name="ProductCode" Type="string" Value="[ProductCode]"/>
+                <RegistryValue Name="Version" Type="string" Value="[ProductVersion]"/>
+              </RegistryKey>
+              <RemoveFile Id="PreviousAutoUpdate" Name="desk-tycoon.exe.bak" On="uninstall"/>
+              <RemoveFolder Id="RemoveEmptyProgramFolder" On="uninstall"/>
+              <?if $(var.TestPackage) = 1 ?>
+                <RemoveFolder Id="RemoveTestDesktop" Directory="TestDesktop" On="uninstall"/>
+                <RemoveFolder Id="RemoveTestMenu" Directory="TestMenu" On="uninstall"/>
+              <?endif?>
+            </Component>
+            <Component Id="DesktopLink" Guid="$(var.Components)-AB62-49B4-88AA-D586DDF42840" Transitive="yes" Win64="yes">
+              <Condition>DESKTOPLINK = "1"</Condition>
+              <Shortcut Id="DesktopShortcut" Directory="$(var.Desktop)" Name="$(var.Title)" WorkingDirectory="INSTALLFOLDER"
+                        Target="[INSTALLFOLDER]desk-tycoon.exe" Icon="DeskTycoon.ico" IconIndex="0"/>
+              <RegistryValue Root="HKCU" Key="$(var.Registration)" Name="DesktopLink" Type="integer" Value="1" KeyPath="yes"/>
+            </Component>
+            <Component Id="MenuLink" Guid="$(var.Components)-CA38-4264-B4DD-326F279B8815" Transitive="yes" Win64="yes">
+              <Condition>MENULINK = "1"</Condition>
+              <Shortcut Id="MenuShortcut" Directory="$(var.StartMenu)" Name="$(var.Title)" WorkingDirectory="INSTALLFOLDER"
+                        Target="[INSTALLFOLDER]desk-tycoon.exe" Icon="DeskTycoon.ico" IconIndex="0"/>
+              <RegistryValue Root="HKCU" Key="$(var.Registration)" Name="MenuLink" Type="integer" Value="1" KeyPath="yes"/>
+            </Component>
+            <Component Id="StartAtLogin" Guid="$(var.Components)-4DAC-43DF-9DFF-00AA7DAE85D7" Transitive="yes" Win64="yes">
+              <Condition>AUTORUN = "1"</Condition>
+              <RegistryValue Root="HKCU" Key="$(var.RunKey)" Name="DeskTycoon" Type="string"
+                             Value="&quot;[INSTALLFOLDER]desk-tycoon.exe&quot; -open=false" KeyPath="yes"/>
+              <RegistryValue Root="HKCU" Key="$(var.Registration)" Name="AutoRun" Type="integer" Value="1"/>
+            </Component>
+          </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="App" Title="$(var.Title)" Level="1">
+      <ComponentRef Id="Program"/>
+      <ComponentRef Id="DesktopLink"/>
+      <ComponentRef Id="MenuLink"/>
+      <ComponentRef Id="StartAtLogin"/>
+    </Feature>
+  </Product>
+</Wix>

@@ -52,11 +52,14 @@ export function startNotice(g, m, ride, replay = false) {
     count.textContent = step + ' / ' + planned + ' 格'
   }
 }
+export function salaryStep(m) {
+  return m?.steps > 0 && m.path ? m.path.indexOf(0) + 1 : 0
+}
 export function landingText(p, m, kind, name) {
   const path = m.path || []
   const total = (m.dice || []).reduce((sum, value) => sum + value, 0)
   const notes = []
-  if (m.steps > 0 && path.includes(0)) notes.push('发薪 +16 万 · 道具点 +2')
+  if (salaryStep(m)) notes.push('发薪 +16 万 · 道具点 +2')
   if (m.blocked || total > path.length) notes.push('路障截停后已撤除 · 实走 ' + path.length + ' 格')
   const outcome = m.outcome || ''
   if (m.trap?.card === 'pit' && !outcome.includes('地雷已消耗')) notes.push('地雷已消耗')
@@ -72,6 +75,7 @@ export function finishNotice(g, m) {
     if (el) el.hidden = true
     return
   }
+  el.hidden = false
   const p = g.players[m.who]
   const kind = S.cat.sites[m.to]?.kind
   const message = landingText(p, m, kind, posName(m.to))

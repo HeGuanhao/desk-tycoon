@@ -251,7 +251,7 @@
   justify-self: center;
 }
 .point-line,
-.cooldown,
+.ride-note,
 .turn-news {
   font-size: 12px;
   margin-top: 8px;
@@ -260,7 +260,7 @@
 .point-line b {
   color: #16684d;
 }
-.cooldown {
+.ride-note {
   display: flex;
   gap: 5px;
   align-items: center;

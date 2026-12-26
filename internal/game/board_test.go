@@ -18,7 +18,7 @@ func TestCanonicalOwnership(t *testing.T) {
 	g.move(8, nil)
 	check(t, g, Action{Type: "accept", Arg: 2})
 	for _, n := range []int{8, 9, 10} {
-		if g.Plots[n].Owner != 0 || g.Plots[n].Value != Sites[9].Price {
+		if g.Plots[n].Owner != 0 || g.Plots[n].Value != g.site(9).Price {
 			t.Fatal("split title", n)
 		}
 	}
@@ -52,12 +52,12 @@ func TestStreetModifiers(t *testing.T) {
 		owned(g, i, 0, 1, "house")
 	}
 	owned(g, 9, 0, 1, "hotel")
-	if g.Plots[1].Bonus != 40 || g.Plots[12].Bonus != 0 || g.Plots[9].Bonus != 0 || g.rent(1) != 19600 {
+	if g.Plots[1].Bonus != 40 || g.Plots[12].Bonus != 0 || g.Plots[9].Bonus != 0 || g.rent(1) != g.site(1).Base*140/100 {
 		t.Fatal("incorrect street bonus")
 	}
 	g.Expensive, g.Until = Sites[4].Street, 2
 	g.move(4, nil)
-	if g.Cost != Sites[4].Price*13/10 || g.ask(9) != Sites[9].Price {
+	if g.Cost != g.site(4).Price*13/10 || g.ask(9) != g.site(9).Price {
 		t.Fatal("incorrect premium")
 	}
 	g = fresh()

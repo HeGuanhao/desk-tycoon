@@ -4,7 +4,21 @@ import { colors, esc, num, pad, S, signed, buildingName, posName } from './ui.js
 import { road, coordinates } from './plan-data.js'
 import { xy } from './town.js'
 
-export function markerLabel(g, r) {
+const incomeNames = { salary: '财务中心', attendance: '全勤奖', packet: '红包', inspection: '巡视补贴' }
+function incomeEntries(r) {
+  const items = []
+  for (const e of r.notes || []) {
+    if (e.who === r.who && e.delta > 0 && Object.hasOwn(incomeNames, e.source))
+      items.push([incomeNames[e.source], signed(e.delta)])
+  }
+  return items
+}
+
+export function landingIncome(r, entries = incomeEntries(r)) {
+  return entries.map(item => item.join(' ')).join(' · ')
+}
+
+export function markerLabel(g, r, credits = landingIncome(r)) {
   const other = g.players[r.other]?.name || ''
   const fee = num(r.paid || 0)
   const prop = buildingName[r.building] || '住宅'
@@ -44,11 +58,14 @@ export function markerLabel(g, r) {
     case 'event':
       return r.changes?.length ? r.changes.length + ' 处房产变动' : ''
     default:
-      return r.cash?.[r.who] ? '现金 ' + signed(r.cash[r.who]) : ''
+      return credits || (r.cash?.[r.who] ? '现金 ' + signed(r.cash[r.who]) : '')
   }
 }
 
 let timer, live
+export function locatingProperty() {
+  return !!live?.manual
+}
 export function clearMarkers() {
   clearTimeout(timer)
   live?.root.remove()
@@ -81,11 +98,27 @@ function ring(pos, lot, color, active, change = '') {
   live.root.append(node)
   live.marks.set(key, { node, point: place, big: !!site?.big })
 }
+export function showTitle(host, g, pos) {
+  const lot = road[pos]?.plot
+  if (!lot || !host?.isConnected || S.report || document.hidden || S.tab !== 'map') return
+  const b = g.plots[lot.id]
+  const color = colors[b.owner] || '#087d61'
+  const owner = b.owner < 0 ? '当前待售' : '现属 ' + g.players[b.owner].name + ' · ' + b.level + ' 级'
+  makeLayer(host, 5300, '<b>' + esc(posName(pos)) + '</b>', color, owner)
+  live.manual = true
+  live.root.classList.add('property-focus')
+  live.target = xy(lot.x, lot.y)
+  live.height = Math.min(210, 78 + b.level * 24)
+  ring(pos, true, color, true)
+}
 export function showResult(host, g, r, manual) {
+  if (live?.manual && !manual) return
   if (!host?.isConnected || S.report || document.hidden || S.tab !== 'map') return
-  const text = markerLabel(g, r)
+  const entries = incomeEntries(r)
+  const credits = landingIncome(r, entries)
+  const text = markerLabel(g, r, credits) || credits
   if (!manual && !text) return
-  const roadOnly = r.kind === 'card' && ['reverse', 'meet', 'pit'].includes(r.card)
+  const roadOnly = r.kind === 'card' && ['reverse', 'meet', 'pit', 'steal'].includes(r.card)
   const pos = r.pos
   if (pos == null || pos < 0 || pos > 129) return
   const changed = r.changes?.[0]?.pos
@@ -95,17 +128,25 @@ export function showResult(host, g, r, manual) {
   const who = g.players[r.who].name
   const linked = r.street ? '同街租金 +' + r.street + '%' : ''
   const park = r.park ? '公园 +' + r.park + '%' : ''
-  const extras = [linked, park].filter(Boolean).join(' · ')
-  makeLayer(host, manual ? 5300 : 3200, `<b>${esc(who)}</b> ${esc(text || posName(pos))}`, color, extras)
+  // Keep each amount next to its source, even on narrow screens.
+  const grouped = entries.length > 1
+  const extras = [!grouped && credits !== text ? credits : '', linked, park].filter(Boolean).join(' · ')
+  const title = grouped && text === credits ? '到账 ' + entries.length + ' 笔' : text || posName(pos)
+  let label = `<b>${esc(who)}</b> ${esc(title)}`
+  if (grouped) {
+    const rows = entries.map(([name, amount]) => `<span>${esc(name)}</span><strong>${esc(amount)}</strong>`).join('')
+    label += `<div class="map-receipts">${rows}</div>`
+  }
+  makeLayer(host, manual ? 5300 : grouped ? 4000 : 3200, label, color, extras)
   const focus = lot ? xy(lot.x, lot.y) : coordinates(at)
   live.target = focus
   live.height = lot ? Math.min(210, 78 + (g.plots[lot.id]?.level || 0) * 24) : 95
   const owner = g.plots[lot?.id]?.owner
-  ring(at, !roadOnly, colors[owner] || color, true)
   for (const c of r.changes || []) {
     const delta = c.level - c.before
     ring(c.pos, true, delta < 0 ? '#b85137' : colors[c.owner] || color, true, delta ? signed(delta) : '')
   }
+  ring(at, !roadOnly, colors[owner] || color, true)
   for (const i of r.linked || []) ring(i, true, colors[g.plots[i]?.owner] || color, false)
   return true
 }
@@ -147,6 +188,19 @@ export function highlightDrops(host, cells = []) {
   drops = { root, pins }
   dropTimer = setTimeout(() => highlightDrops(), 2850)
 }
+// Movement notices sit at the bottom on phones and at the top on desktop.
+// In particular a receipt above a phone notice already has enough space.
+export function fitBubble(left, top, half, height, w, h, x, box) {
+  if (!box.width || top <= box.top - 6 || top - height >= box.bottom + 6 ||
+      left - half >= box.right + 6 || left + half <= box.left - 6) return [left, top]
+  const right = box.right + 6, edge = box.left - 6
+  if (x > right + 10 && right + 2 * half + 6 <= w) return [right + half, top]
+  if (x < edge - 10 && edge > 2 * half + 6) return [edge - half, top]
+  const above = box.top - 6, below = box.bottom + height + 6
+  if (above >= height + 7 && (below > h - 10 || top - above < below - top)) return [left, above]
+  return [left, Math.min(h - 10, below)]
+}
+
 export function positionMarkers(project, scale) {
   if (!live && !drops) return
   if (live && !live.host.isConnected) clearMarkers()
@@ -180,13 +234,14 @@ export function positionMarkers(project, scale) {
   const canvas = host.getBoundingClientRect()
   for (const el of host.querySelectorAll('.map-nav, .orbit-tools, #move-notice:not([hidden])')) {
     const box = el.getBoundingClientRect()
-    const bottom = box.bottom - canvas.top + 6
-    const right = box.right - canvas.left + 6,
-      edge = box.left - canvas.left - 6
-    if (!box.width || top - height >= bottom || left - half >= right || left + half <= edge) continue
-    if (x > right + 10 && right + 2 * half + 6 <= w) left = right + half
-    else if (x < edge - 10 && edge > 2 * half + 6) left = edge - half
-    else top = bottom + height
+    const local = {
+      width: box.width,
+      left: box.left - canvas.left,
+      right: box.right - canvas.left,
+      top: box.top - canvas.top,
+      bottom: box.bottom - canvas.top,
+    }
+    ;[left, top] = fitBubble(left, top, half, height, w, h, x, local)
   }
   label.style.left = left + 'px'
   label.style.top = top + 'px'

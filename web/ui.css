@@ -430,6 +430,14 @@
 #search small {
   color: var(--muted);
 }
+button.quit-game {
+  color: #fff;
+  background: #ad4234;
+  padding: 8px 14px;
+}
+button.quit-game:hover:not(:disabled) {
+  background: #913326;
+}
 button.danger {
   color: #b75850;
 }
@@ -533,3 +541,40 @@ button.danger {
     height: auto;
   }
 }
+
+.profile-import {
+  margin: auto;
+  border: 1px solid #dce8e5;
+  border-radius: 14px;
+  color: #233b39;
+  width: min(420px, calc(100vw - 32px));
+  padding: 24px;
+  box-shadow: 0 10px 50px #183b332f;
+}
+.profile-import::backdrop { background: #18372e52 }
+.profile-import h2 { font-size: 18px; margin: 0 0 10px }
+.profile-import p { margin: 14px 0; line-height: 1.65; font-size: 14px }
+.profile-import code { display: block; padding: 10px; background: #edf7f3; color: #0d7158; overflow-wrap: anywhere }
+.profile-import footer { display: flex; gap: 12px; justify-content: flex-end; margin-top: 22px }
+.profile-import button { padding: 8px 18px; min-height: 36px }
+
+body.masked #problem { display: none }
+#problem {
+  position: fixed;
+  z-index: 115;
+  left: 16px;
+  bottom: 32px;
+  width: min(365px, calc(100vw - 32px));
+  padding: 14px 18px;
+  background: #fff;
+  border: 1px solid #e0e5e4;
+  border-left: 4px solid #cb702b;
+  box-shadow: 0 4px 30px #1e382d24;
+  border-radius: 9px;
+  line-height: 1.55;
+  user-select: text;
+}
+#problem strong { font: bold 15px monospace; color: #9a490b; user-select: all }
+#problem p { margin: 8px 0 12px }
+#problem a { color: #087358; margin-left: 12px }
+#problem [data-close-problem] { float: right; margin: -9px -12px 0 0; font-size: 20px }

@@ -8,31 +8,59 @@ import (
 	"testing"
 )
 
-func TestRideCooldownIsShared(t *testing.T) {
-	for _, card := range []string{"bike", "car"} {
-		g := New([]string{"甲", "乙"}, 20, 18)
-		p := &g.Players[0]
-		p.Hand = []string{card, "bike", "car"}
-		// Isolate the ride from random gifts on the destination tile.
-		for i := range g.Plots {
-			g.Plots[i].Hazard = ""
+func TestMarketChartsVaryWithTheRoomAndResume(t *testing.T) {
+	seen := make(map[string]bool)
+	future := make(map[[4]int]bool)
+	for seed := int64(1); seed <= 64; seed++ {
+		g := New([]string{"甲", "乙"}, 150, seed)
+		if g.Prices != openingPrices {
+			t.Fatal("unexpected opening prices", g.Prices)
 		}
-		check(t, g, Action{Type: "card", Card: card})
-		if p.RideReady != 2+RideRest[card] {
-			t.Fatal(p.RideReady)
-		}
-		g.Current = 0
-		hand := append([]string(nil), p.Hand...)
-		for g.Round = 2; g.Round < p.RideReady; g.Round++ {
-			p.Wait = 0
-			g.begin()
-			for _, k := range []string{"bike", "car"} {
-				if g.Apply(0, Action{Type: "card", Card: k}) == nil || !reflect.DeepEqual(p.Hand, hand) || g.Used {
-					t.Fatalf("card=%s attempted=%s ready=%d round=%d hand=%v used=%v", card, k, p.RideReady, g.Round, p.Hand, g.Used)
+		for i, h := range g.History {
+			if len(h) != 12 || h[len(h)-1] != g.Prices[i] {
+				t.Fatal("chart is disconnected from actual prices", h)
+			}
+			for j := 1; j < len(h); j++ {
+				if h[j] == h[j-1] || absRate(h[j]-h[j-1])*100 > h[j-1]*PriceLimit {
+					t.Fatal("invalid opening chart", h)
 				}
 			}
+			b, _ := json.Marshal(h)
+			if seen[string(b)] {
+				t.Fatal("identical opening chart", seed, h)
+			}
+			seen[string(b)] = true
 		}
-		check(t, g, Action{Type: "card", Card: "bike"})
+		g.reprice()
+		future[g.Prices] = true
+		r := continueGame(t, g)
+		if r.Prices != g.Prices || !reflect.DeepEqual(r.History, g.History) {
+			t.Fatal("resume changed past quotes")
+		}
+	}
+	if len(future) < 60 {
+		t.Fatal("fixed first round", len(future))
+	}
+}
+
+func TestVehicleCardsUsableEveryTurn(t *testing.T) {
+	for _, first := range []string{"bike", "car"} {
+		for _, second := range []string{"bike", "car"} {
+			g := fresh()
+			p := &g.Players[0]
+			p.Hand = []string{first, second}
+			for turn, card := range []string{first, second} {
+				g.Current, g.Round, p.Pos = 0, turn+1, 10 // avoid event at 5 on this seed
+				g.begin()
+				check(t, g, Action{Type: "card", Card: card})
+				if len(g.Last.Dice) != map[string]int{"bike": 2, "car": 3}[card] || len(p.Hand) != 1-turn {
+					t.Fatalf("round %d, %s: %v / %v", g.Round, card, g.Last.Dice, p.Hand)
+				}
+			}
+			g.Current = 0
+			g.begin()
+			rejectProperty(t, g, Action{Type: "card", Card: second})
+		}
 	}
 }
 func TestStoreCurrencyAndRestore(t *testing.T) {
@@ -58,12 +86,12 @@ func TestStoreCurrencyAndRestore(t *testing.T) {
 	if err != nil || !restored.ShopAwarded || restored.Players[0].Points != 9 {
 		t.Fatal(err)
 	}
-	check(t, restored, Action{Type: "accept", Arg: len(restored.Offered) - 1})
+	check(t, restored, Action{Type: "accept", Arg: slices.Index(restored.Offered, "wreck")})
 	if restored.Players[0].Cash != 0 || restored.Players[0].Points != 0 || !restored.Players[0].has("wreck") {
 		t.Fatal("incorrect store debit")
 	}
 	g.Rules.Damage = false
-	if g.Apply(0, Action{Type: "accept", Arg: len(g.Offered) - 1}) == nil {
+	if g.Apply(0, Action{Type: "accept", Arg: slices.Index(g.Offered, "wreck")}) == nil {
 		t.Fatal("rule bypass")
 	}
 }

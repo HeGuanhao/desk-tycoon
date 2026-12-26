@@ -1,5 +1,5 @@
-import { $, S, esc, icon, button, colors, game, toast } from './ui.js'
-import { effect, soundStory, soundDraw, reaction, soundReport, soundCity } from './sound.js'
+import { $, S, esc, icon, button, num, colors, game, toast } from './ui.js'
+import { effect, soundStory, soundDraw, announceDraw, reaction, soundReport, soundCity } from './sound.js'
 import { freshIssues, cityMarkup, monthMarkup, productionSummary } from './newspaper.js'
 import { drawMarkup, freshDraws, freshStays, stayMarkup } from './bulletins.js'
 import { itemArt } from './item-art.js'
@@ -31,11 +31,11 @@ export function newReports(g, prev) {
 // One independent layer for the whole room. The underlying dialog remains
 // mounted (including unsent orders, notes and scroll positions).
 export function makeEventQueue(show, hide, clock = globalThis) {
-  let current, timer, gate, fallback
+  let current, timer, gate, fallback, revealing
   const queue = [],
     callbacks = []
   function advance() {
-    if (current || (gate && gate === queue[0])) return
+    if (current || revealing || (gate && gate === queue[0])) return
     if (!queue.length) {
       for (const callback of callbacks.splice(0)) callback()
       return
@@ -47,11 +47,20 @@ export function makeEventQueue(show, hide, clock = globalThis) {
   function hideCurrent() {
     clock.clearTimeout(timer)
     hide()
+    const finished = current
     current = null
+    return finished?.after?.()
   }
   function finish() {
-    hideCurrent()
-    advance()
+    // Let the damaged buildings settle before a refund, the next broadcast,
+    // or the monthly report covers them again.
+    const ms = hideCurrent()
+    if (!(ms > 0)) return advance()
+    revealing = true
+    timer = clock.setTimeout(() => {
+      revealing = false
+      advance()
+    }, ms)
   }
   function arrive() {
     clock.clearTimeout(fallback)
@@ -90,14 +99,16 @@ export function makeEventQueue(show, hide, clock = globalThis) {
     },
     arrive,
     after(fn) {
-      if (current || queue.length) callbacks.push(fn)
+      if (current || revealing || queue.length) callbacks.push(fn)
       else fn()
     },
-    busy: () => !!((current && !current.compact) || queue.some((item) => !item.compact)),
+    busy: () => !!(revealing || (current && !current.compact) || queue.some((item) => !item.compact)),
     clear() {
       clock.clearTimeout(timer)
       clock.clearTimeout(fallback)
+      for (const item of [current, ...queue]) item?.after?.(true)
       queue.length = callbacks.length = 0
+      revealing = false
       current = gate = null
       hide()
     },
@@ -141,13 +152,13 @@ export function effectMarkup({ notice, actor, title, ms, players }) {
       <div class="story-scene">${artwork({ id: 'giveaway', title: '市长颁奖' })}
         <span class="story-tag">${icon('star', 15)} 园区公告 <i></i> 第 ${round} 期</span>
       </div>
-      <div class="story-text"><h2>市长颁发大亨奖金</h2><p>${notice.output?.length ? '本期建筑产出已结算' : '十期经营辛苦了！本次奖励已经发到每个人的道具包。'}</p>${productionSummary(notice.output, players || [])}
-        <div class="story-outcome">全员道具点 +${S.cat.mayorPoints}</div></div>
+      <div class="story-text"><h2>十期经营补贴已到账</h2><p>${notice.output?.length ? '本期建筑产出已结算' : '每位在场玩家都收到相同的现金和道具点。'}</p>${productionSummary(notice.output, players || [])}
+        <div class="story-outcome">${notice.mayorCash ? '现金 +' + num(notice.mayorCash) + ' · ' : ''}全员道具点 +${S.cat.mayorPoints}</div></div>
       <div class="story-clock" aria-hidden="true"></div></article>`
   }
   return `<article class="effect-slip" data-card="${esc(card)}" style="--story-time:${ms}ms;--story-edge:${colors[who]}">
-    <div class="effect-art">${itemArt(card === 'refund' ? 'wreck' : card)}</div>
-    <div><div class="effect-person">${portrait(who, 22)}<b>${esc(actor)}</b>${card === 'refund' ? '收到' : '使用'}<strong>${esc(title)}</strong></div>
+    <div class="effect-art">${card === 'debt' ? icon('wallet', 32) : itemArt(card === 'refund' ? 'wreck' : card)}</div>
+    <div><div class="effect-person">${portrait(who, 22)}<b>${esc(actor)}</b>${card === 'refund' ? '收到' : card === 'debt' ? '·' : '使用'}<strong>${esc(title)}</strong></div>
     <p>${esc(text)}</p></div><div class="story-clock" aria-hidden="true"></div></article>`
 }
 
@@ -172,6 +183,7 @@ function showStory(item, update) {
   } else if (item.draw) {
     root.innerHTML = drawMarkup(item)
     if (!item.replay) effect('wheel')
+    announceDraw(item)
     const card = root.querySelector('.lotto-show')
     const delay = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 1680
     card.style.setProperty('--reel-time', delay + 'ms')
@@ -190,7 +202,9 @@ function showStory(item, update) {
     }, delay)
   } else if (item.stay) {
     root.innerHTML = stayMarkup(item)
-    if (!item.stay.arrival && (item.stay.early || item.stay.day === item.stay.days) && !item.departed)
+    if (!item.stay.arrival && item.stay.waived)
+      reaction(item.stay.who, 'waived', { important: true })
+    else if (!item.stay.arrival && (item.stay.early || item.stay.day === item.stay.days) && !item.departed)
       reaction(item.stay.who, 'leave')
   } else {
     root.innerHTML = item.notice ? effectMarkup(item) : storyMarkup(item)
@@ -216,7 +230,7 @@ function drawStory(g, draw, replay = false) {
     rounds: g.rounds,
     you: S.room?.you,
     finished: g.phase === 'done' && draw.round === g.round,
-    ms: S.cat.showTimes?.draw || 5600,
+    ms: S.cat.showTimes?.draw || 6000,
   }
 }
 
@@ -227,7 +241,7 @@ export function replayDraw(round) {
   if (draw && !S.report && !stories.busy()) stories.enqueue([drawStory(g, draw, true)])
 }
 
-export function receiveStories(g, prev, landing, spinReceipt = false) {
+export function receiveStories(g, prev, landing, spinReceipt = false, afterEvent) {
   if (S.report || !prev || !g) return
   const pending = prev.events?.at(-1)
   if (pending?.pending) {
@@ -244,7 +258,7 @@ export function receiveStories(g, prev, landing, spinReceipt = false) {
     if (notice.card === 'mayor' && reports.has(notice.round)) continue
     const actor = g.players[notice.who]?.name
     const mayor = notice.card === 'mayor'
-    const title = notice.card === 'refund' ? '拆楼退款' : S.cat.tools[notice.card]?.name
+    const title = ({ refund: '拆楼退款', debt: '抵债结算' })[notice.card] || S.cat.tools[notice.card]?.name
     if (!mayor && (!actor || !title)) continue
     const ms = mayor
       ? S.cat.showTimes?.mayor || 3000
@@ -257,7 +271,8 @@ export function receiveStories(g, prev, landing, spinReceipt = false) {
     if (!info || !actor) continue
     const image = new Image()
     image.src = '/events/' + encodeURIComponent(info.id) + '.webp'
-    batch.push({ event, info, actor, image, ms: S.cat.eventMS || 3000 })
+    batch.push({ event, info, actor, image, ms: S.cat.eventMS || 3000,
+      after: (cancelled) => afterEvent?.(event.serial, cancelled) })
   }
   for (const draw of freshDraws(g, prev)) batch.push(drawStory(g, draw))
   for (const stay of freshStays(g, prev, S.room?.you))

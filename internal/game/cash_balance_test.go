@@ -3,97 +3,131 @@
 package game
 
 import (
+	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
 
-// Keep these diagnostics reproducible. Missing a quote for lack of cash is
-// different from a player deliberately skipping an affordable purchase.
+// Sample every seat's cash at the first action of each period. Compare
+// actual offers separately, so a voluntary skip is never a cash shortage.
 func TestCashBalance(t *testing.T) {
+	games, _ := strconv.Atoi(os.Getenv("LIQUIDITY_GAMES"))
+	if games <= 0 {
+		games = 100
+	}
+	type window struct {
+		cash                                             []int
+		offers, missed, bought, upgraded, large, bigMiss int
+		available, stuck, longest, forced, closed        int
+		takes, takeCost                                  int
+	}
+	totalOffers, totalMissed := 0, 0
 	for _, aggressive := range []bool{false, true} {
-		name := "常规"
-		if aggressive {
-			name = "逢地必买"
-		}
-		t.Run(name, func(t *testing.T) { sampleLiquidity(t, aggressive) })
-	}
-}
-
-func sampleLiquidity(t *testing.T, aggressive bool) {
-	const games = 100
-	type sample struct {
-		cash                       []int
-		buy, missed, low, forced   int
-		large, missedLarge, repeat int
-	}
-	for seats := 2; seats <= 4; seats++ {
-		var data [3]sample
-		out := 0
-		for seed := 1; seed <= games; seed++ {
-			lastMiss := make([]bool, seats)
-			g := New([]string{"甲", "乙", "丙", "丁"}[:seats], 60, int64(seed*131))
-			for n := 0; g.Phase != "done"; n++ {
-				if n > 12*60*seats {
-					t.Fatalf("stalled %d %d", seats, seed)
-				}
-				d := &data[(g.Round-1)/20]
-				who, serial, start := g.Current, g.Serial, len(g.Log)
-				a := g.BotAction()
-				cash := g.Players[who].Cash
-				if g.Phase == "buy" {
-					d.buy++
-					lastMiss[who] = false
-					if g.site(g.Players[who].Pos).Kind == "large" {
-						d.large++
+		for seats := 2; seats <= 4; seats++ {
+			var periods [5]window
+			out, short := 0, 0
+			for trial := 1; trial <= games; trial++ {
+				g := New([]string{"甲", "乙", "丙", "丁"}[:seats], 150, int64(trial*131))
+				last, consecutive := 0, 0
+				for step := 0; g.Phase != "done"; step++ {
+					if step > 150*seats*12 {
+						t.Fatal("stalled", trial, g.Round, g.Phase)
 					}
-				}
-				if aggressive && (g.Phase == "buy" || g.Phase == "upgrade") && cash >= g.Cost && a.Type == "skip" {
-					a = Action{Type: "accept"}
-				}
-				if err := g.Apply(who, a); err != nil {
-					t.Fatalf("seed=%d, action=%+v, %v", seed, a, err)
-				}
-				if serial != g.Serial {
-					d.cash = append(d.cash, cash)
-					if cash < 150000 {
-						d.low++
+					w := &periods[(g.Round-1)/30]
+					if last != g.Round {
+						last = g.Round
+						best, cheapest := 0, 0
+						for _, p := range g.Players {
+							if !p.Out {
+								w.cash = append(w.cash, p.Cash)
+								best = max(best, p.Cash)
+							}
+						}
+						for i, b := range g.Plots {
+							if b.Owner == -1 && Sites[i].Land() && canonical(i) && (cheapest == 0 || g.ask(i) < cheapest) {
+								cheapest = g.ask(i)
+							}
+						}
+						if cheapest > 0 {
+							w.available++
+						} else {
+							w.closed++
+						}
+						if best < cheapest {
+							consecutive++
+							w.stuck++
+							w.longest = max(w.longest, consecutive)
+						} else {
+							consecutive = 0
+						}
 					}
-				}
-				for _, record := range g.Log[start:] {
-					if strings.HasPrefix(record.Text, "预算不足，未能购入") {
-						d.missed++
+					phase, who, start := g.Phase, g.Current, len(g.Log)
+					a := g.BotAction()
+					if phase == "buy" && a.Card != "steal" {
+						w.offers++
 						if g.site(g.Players[who].Pos).Kind == "large" {
-							d.missedLarge++
+							w.large++
 						}
-						if lastMiss[who] {
-							d.repeat++
-						}
-						lastMiss[who] = true
 					}
-					if strings.HasPrefix(record.Text, "按七折出售") {
-						d.forced++
+					if aggressive && (phase == "buy" || phase == "upgrade") && a.Type == "skip" && g.Players[who].Cash >= g.Cost {
+						a = Action{Type: "accept"}
+					}
+					if phase == "take" && a.Card == "take" {
+						w.takes++
+						w.takeCost += g.Cost
+					}
+					if phase == "buy" && a.Type == "accept" {
+						w.bought++
+					}
+					if phase == "upgrade" && a.Type == "accept" || a.Card == "build" {
+						w.upgraded++
+					}
+					if err := g.Apply(who, a); err != nil {
+						t.Fatal(err, trial, g.Round, a)
+					}
+					for _, r := range g.Log[start:] {
+						switch {
+						case strings.HasPrefix(r.Text, "预算不足，未能购入"):
+							w.offers++
+							w.missed++
+							if g.site(g.Players[who].Pos).Kind == "large" {
+								w.large++
+								w.bigMiss++
+							}
+						case strings.Contains(r.Text, "周转补贴"), strings.Contains(r.Text, "下期经营预算"):
+							t.Fatalf("unexpected automatic stipend: %+v", r)
+						case strings.HasPrefix(r.Text, "抵债按半价出售"):
+							w.forced++
+						}
 					}
 				}
-			}
-			for _, p := range g.Players {
-				if p.Out {
-					out++
+				for _, p := range g.Players {
+					if p.Out {
+						out++
+					}
+				}
+				if g.Round < 150 {
+					short++
 				}
 			}
-		}
-		for period, d := range data {
-			slices.Sort(d.cash)
-			attempts := d.buy + d.missed
-			if attempts == 0 || len(d.cash) == 0 {
-				t.Fatal("no land offers or turns recorded")
+			t.Logf("agg=%t seats=%d games=%d early=%d out=%d", aggressive, seats, games, short, out)
+			last := periods[len(periods)-1]
+			totalOffers += last.offers
+			totalMissed += last.missed
+			for i, w := range periods {
+				slices.Sort(w.cash)
+				if len(w.cash) == 0 {
+					t.Fatal("no samples")
+				}
+				t.Logf("%d-%d cashP10/P50=%.1f/%.1f miss=%.2f%% (%d/%d) large=%.2f%% bought=%.2f upgrades=%.2f stuck=%d/%d longest=%d noSupply=%d forced=%d takes=%d takeCost=%d",
+					i*30+1, (i+1)*30, float64(w.cash[len(w.cash)/10])/10000, float64(w.cash[len(w.cash)/2])/10000,
+					100*float64(w.missed)/float64(max(1, w.offers)), w.missed, w.offers, 100*float64(w.bigMiss)/float64(max(1, w.large)),
+					float64(w.bought)/float64(seats*games), float64(w.upgraded)/float64(seats*games), w.stuck, w.available, w.longest, w.closed,
+					w.forced, w.takes, w.takeCost)
 			}
-			t.Logf("席位 %d · 第 %d 段 · 小地不足 %.1f%% · 大地不足 %.1f%% · 连续不足占全部机会 %.1f%%", seats, period+1,
-				float64(d.missed-d.missedLarge)*100/float64(max(1, attempts-d.large-d.missedLarge)),
-				float64(d.missedLarge)*100/float64(max(1, d.large+d.missedLarge)), float64(d.repeat)*100/float64(attempts))
-			t.Logf("%d人 %02d–%02d期 行动前现金中位数 %.1f 万，低于15万 %.1f%%，买不起 %.1f%% (%d/%d)，每百局清售 %d 次，最终出局 %d/%d 人", seats, period*20+1, (period+1)*20,
-				float64(d.cash[len(d.cash)/2])/10000, float64(100*d.low)/float64(len(d.cash)),
-				float64(100*d.missed)/float64(max(1, d.buy+d.missed)), d.missed, d.buy+d.missed, d.forced, out, games*seats)
 		}
 	}
+	t.Logf("121–150 期购地现金不足 %.2f%% (%d/%d)", float64(100*totalMissed)/float64(max(1, totalOffers)), totalMissed, totalOffers)
 }

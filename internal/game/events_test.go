@@ -23,8 +23,11 @@ func eventScenario(id string) *Game {
 		g.Players[i].Hand = nil
 	}
 	p := &g.Players[0]
-	p.Pos, p.Cash, p.RideReady, p.RentEarned = 5, 200000, 4, 10000
+	p.Pos, p.Cash, p.RentEarned = 5, 200000, 10000
 	p.Hand = []string{"plan"}
+	if id == "express" {
+		p.Hand = append(p.Hand, "bike")
+	}
 	if id == "backOnTrack" {
 		p.Detour = 1
 	}
@@ -356,6 +359,20 @@ func TestStockNewsCapturesTheAffectedStockAtEventTime(t *testing.T) {
 		g.Players[0].adjustShares((ticker+1)%4, Lot, 100)
 		if !news.Holders[1] || g.stockNews(ticker).Holders[0] || g.stockNews(ticker).Holders[1] {
 			t.Fatal("wrong stock or live holdings")
+		}
+	}
+}
+
+func TestDamageGetsAVisibleWindowAfterTheStory(t *testing.T) {
+	g := New([]string{"甲", "乙"}, 150, 66)
+	g.Events = []EventReport{{ID: "overhaul", Serial: 21}}
+	if g.EventDelay(20) != 0 || g.EventDelay(21) != EventMS {
+		t.Fatal("stale report or standard hold")
+	}
+	for _, level := range []int{0, 2} {
+		g.Activity = []TurnResult{{Serial: 21, Changes: []PlotChange{{Pos: 12, Before: level + 1, Level: level}}}}
+		if g.EventDelay(21) != EventMS+DamageMS {
+			t.Fatal("demolition or downgrade was hidden")
 		}
 	}
 }

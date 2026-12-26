@@ -8,6 +8,7 @@ import (
 
 const (
 	JackpotBase  = 100_000
+	SoldOutGift  = 50_000
 	DrawInterval = 15
 	TicketLimit  = 3
 )
@@ -88,8 +89,8 @@ func (g *Game) awardTicket(who int) string {
 	}
 	available := g.availableTickets()
 	if len(available) == 0 {
-		g.change(who, TicketPrice, "彩票已售罄，赠票折现")
-		return "售罄折现 1 万"
+		g.change(who, SoldOutGift, "彩票已售罄，赠票折现")
+		return "售罄折现 " + eventMoney(SoldOutGift)
 	}
 	n := available[g.rng.Intn(len(available))]
 	p := &g.Players[who]

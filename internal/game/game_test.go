@@ -84,7 +84,7 @@ func TestLargeAndSmall(t *testing.T) {
 		g := fresh()
 		g.move(9, nil)
 		check(t, g, Action{Type: "accept", Arg: choice})
-		if b := g.Plots[9]; b.Level != 1 || b.Building != building.ID || b.Owner != 0 || g.Players[0].Cash != StartCash-Sites[9].Price || g.Players[0].Worth != StartCash {
+		if b := g.Plots[9]; b.Level != 1 || b.Building != building.ID || b.Owner != 0 || g.Players[0].Cash != StartCash-g.site(9).Price || g.Players[0].Worth != StartCash {
 			t.Fatal(b)
 		}
 		for level := 2; level <= 3; level++ {
@@ -95,7 +95,7 @@ func TestLargeAndSmall(t *testing.T) {
 			}
 			g.Players[0].Pos = 7
 			g.move(level-1, nil)
-			if g.Phase != "upgrade" || g.Cost != Sites[9].Price*2/5 {
+			if g.Phase != "upgrade" || g.Cost != g.site(9).Price*80/100 {
 				t.Fatal("onsite price")
 			}
 			check(t, g, Action{Type: "accept"})
@@ -123,7 +123,7 @@ func TestLargeAndSmall(t *testing.T) {
 			t.Fatal(i)
 		}
 	}
-	if g.Plots[1].Rent != Sites[1].Base*180/100 {
+	if g.Plots[1].Rent != g.site(1).Base*360/100 {
 		t.Fatal("top rent")
 	}
 }
@@ -137,7 +137,7 @@ func TestDistinctIncomeAndDebt(t *testing.T) {
 	}
 	owned(g, 29, 2, 3, "park")
 	g.closePeriod()
-	if g.Players[2].Cash != StartCash+Stipend {
+	if g.Players[2].Cash != StartCash {
 		t.Fatal("park income")
 	}
 	g = fresh()
@@ -147,13 +147,13 @@ func TestDistinctIncomeAndDebt(t *testing.T) {
 	}
 	g.Players[0].Cash = 1000
 	g.Players[0].Shares[0] = 100
-	owned(g, 2, 0, 1, "house")
-	g.pay(0, 1, 180000, "欠款")
-	if p := g.Players[0]; p.Cash != 26000 || p.Shares[0] != 0 || g.Plots[2].Owner != -1 || p.Out {
+	recoverable := 101_000
+	g.charge(0, Debt{To: 1, Amount: 100000, Reason: "欠款"})
+	if p := g.Players[0]; p.Cash != recoverable-100000 || p.Shares[0] != 0 || g.Plots[2].Owner != -1 || p.Out {
 		t.Fatal(p)
 	}
-	g.pay(0, 1, 100000, "欠款")
-	if !g.Players[0].Out || g.Players[1].Cash != StartCash+206000 {
+	g.charge(0, Debt{To: 1, Amount: 100000, Reason: "欠款"})
+	if !g.Players[0].Out || g.Players[1].Cash != StartCash+recoverable {
 		t.Fatal("incorrect recovery")
 	}
 }
@@ -213,7 +213,7 @@ func TestToolsMeetAndPass(t *testing.T) {
 	g.Players[2].Hand = []string{"take"}
 	g.move(2, nil)
 	check(t, g, Action{Type: "card", Card: "take", Arg: 2})
-	if g.Plots[2].Owner != 2 || g.Players[0].Cash != StartCash+Stipend+225000 || g.Players[2].Cash != StartCash+Stipend-225000 {
+	if g.Plots[2].Owner != 2 || g.Players[0].Cash != StartCash+g.takeoverCost(2) || g.Players[2].Cash != StartCash-g.takeoverCost(2) {
 		t.Fatal("takeover")
 	}
 }

@@ -1,4 +1,5 @@
-import { $, S, colors, esc, get } from './ui.js'
+import { roleFor } from './roles.js'
+import { $, S, colors, esc } from './ui.js'
 import { effect } from './sound.js'
 import { playbackRate } from './camera.js'
 import { diceLine } from './movement-notice.js'
@@ -20,7 +21,7 @@ function dispose() {
 function prepare() {
   if (S.tab === 'map' && document.querySelector('.three-board')) return
   if (studio?.lost()) dispose()
-  if (studio || loading || denied || !canPlay() || get('depth', '1') === '0') return
+  if (studio || loading || denied || !canPlay()) return
   loading = import('./throw-stage.js')
     .then(({ buildThrowStage }) => {
       if (!canPlay()) return
@@ -74,7 +75,7 @@ export function showDice(g, m, sheet = false, callback = null, replay = false, t
   const root = document.createElement('div')
   root.className = 'throw-card ' + (sheet ? 'ledger-throw' : 'map-throw')
   root.style.setProperty('--owner', colors[m.who])
-  root.style.setProperty('--slot', (m.who * 100) / 3 + '%')
+  root.style.setProperty('--slot', (roleFor(m.who) * 100) / 3 + '%')
   if (sheet) {
     root.style.width = Math.min(275, area.width - 22) + 'px'
     root.style.left = area.left + area.width / 2 + 'px'
@@ -128,7 +129,7 @@ export function showDice(g, m, sheet = false, callback = null, replay = false, t
       }
       if (closeUp && studio && !studio.lost()) {
         try {
-          studio.prepare(m.who, values)
+          studio.prepare(roleFor(m.who), values)
           view.prepend(studio.canvas)
           root.classList.add('throw-live')
           useStage = true
@@ -162,7 +163,7 @@ export function showDice(g, m, sheet = false, callback = null, replay = false, t
     }
     if (useStage) studio.frame(t)
     else if (!board) {
-      // Lightweight mode keeps the same release, arcs, totals and timing.
+      // The worksheet dice overlay keeps the same release, arcs, totals and timing.
       for (const [i, face] of faces.entries()) {
         const { flight, jump, angle } = throwTiming(t, i)
         const k = i - (faces.length - 1) / 2

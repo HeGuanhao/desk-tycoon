@@ -37,8 +37,23 @@
 .sound-settings h4 {
   margin: 18px 0 9px;
 }
-.sound-settings h4 small {
-  color: var(--muted);
+.sound-settings .sound-previews {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sound-previews label {
+  margin: 0;
+}
+.sound-previews select,
+.sound-previews .outline {
+  font-size: 12px;
+  min-height: 32px;
+  padding: 4px 6px;
+}
+.sound-previews .outline {
+  margin-left: auto;
   font-weight: normal;
 }
 .sound-settings > div {

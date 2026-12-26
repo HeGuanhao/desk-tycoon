@@ -21,7 +21,6 @@ type Player struct {
 	Stay          *HotelStay   `json:"stay,omitempty"`
 	Points        int          `json:"points"`
 	Garage        []string     `json:"garage,omitempty"`
-	RideReady     int          `json:"rideReady"`
 	Basis         [4]int       `json:"basis"`
 	Name          string       `json:"name"`
 	Pos           int          `json:"pos"`
@@ -51,6 +50,7 @@ type Plot struct {
 	// Entry is the level-one value, including any acquisition premium.
 	Entry       int    `json:"entry,omitempty"`
 	Invested    int    `json:"invested,omitempty"` // Actual purchase + paid building costs, even after damage.
+	BasePrice   int    `json:"basePrice,omitempty"`
 	UpgradeCost int    `json:"upgradeCost,omitempty"`
 	Value       int    `json:"value"`
 	Asking      int    `json:"asking"`
@@ -64,10 +64,12 @@ type Plot struct {
 }
 
 type Record struct {
-	Round int    `json:"round"`
-	Who   int    `json:"who"`
-	Text  string `json:"text"`
-	Delta int    `json:"delta"`
+	Source string `json:"source,omitempty"` // optional label for distinct cash pickups on one trip
+	Plot   int    `json:"plot,omitempty"`   // canonical title, zero is the finance center
+	Round  int    `json:"round"`
+	Who    int    `json:"who"`
+	Text   string `json:"text"`
+	Delta  int    `json:"delta"`
 }
 
 // MovePace is the presentation time at 1×, independent of any client clock.
@@ -113,6 +115,8 @@ type DrawResult struct {
 	Seats     []DrawSeat `json:"seats,omitempty"`
 }
 type Game struct {
+	Debt   *Debt           `json:"debt,omitempty"`
+	Theft  *TheftOffer     `json:"theft,omitempty"`
 	City   []CityStory     `json:"city,omitempty"`
 	Months []MonthlyReport `json:"months,omitempty"`
 	clock  Calendar
@@ -144,7 +148,7 @@ type Game struct {
 	Round          int             `json:"round"`
 	Rounds         int             `json:"rounds"`
 	Current        int             `json:"current"`
-	Phase          string          `json:"phase"` // roll, buy, upgrade, take, supply, shop, lottery, spin, target, done
+	Phase          string          `json:"phase"` // roll, debt, buy, upgrade, take, supply, shop, lottery, spin, target, done
 
 	Players     []Player         `json:"players"`
 	Plots       [len(Sites)]Plot `json:"plots"`
@@ -169,11 +173,9 @@ func New(names []string, rounds int, seed int64) *Game {
 	return NewWithRules(names, rounds, seed, DefaultRules())
 }
 func NewWithRules(names []string, rounds int, seed int64, rules Rules) *Game {
-	g := &Game{LandVersion: 1, MarketVersion: 1, Rules: rules, Rounds: rounds, Round: 1, FinanceVersion: 1, Pot: JackpotBase, Guarantee: JackpotBase, rng: rand.New(rand.NewSource(seed))}
-	for i, h := range History {
-		g.History[i] = append([]int(nil), h...)
-		g.Prices[i] = h[len(h)-1]
-	}
+	g := &Game{LandVersion: 2, MarketVersion: 1, Rules: rules, Rounds: rounds, Round: 1, FinanceVersion: 1, Pot: JackpotBase, Guarantee: JackpotBase, rng: rand.New(rand.NewSource(seed))}
+	g.History = openingHistory(seed)
+	g.Prices = openingPrices
 	for i := range g.Plots {
 		g.Plots[i].Owner = -1
 	}
@@ -191,7 +193,13 @@ func NewWithRules(names []string, rounds int, seed int64, rules Rules) *Game {
 }
 
 func (g *Game) notice(who, delta int, format string, args ...any) {
-	g.Log = append(g.Log, Record{g.Round, who, fmt.Sprintf(format, args...), delta})
+	g.Log = append(g.Log, Record{Round: g.Round, Who: who, Text: fmt.Sprintf(format, args...), Delta: delta})
+}
+
+// A log entry keeps its original title even after a sale or demolition.
+func (g *Game) plotChange(who, pos, delta int, format string, args ...any) {
+	g.change(who, delta, format, args...)
+	g.Log[len(g.Log)-1].Plot = Sites[pos].Anchor
 }
 
 func (g *Game) begin() {
@@ -213,7 +221,7 @@ func (g *Game) Apply(who int, a Action) error {
 	g.tracking = g.traceAction(a)
 	defer func() { g.tracking = nil }()
 	var err error
-	if a.Type == "card" && a.Card == "build" {
+	if g.Phase != "debt" && a.Type == "card" && a.Card == "build" {
 		if err := g.upgradeWithCard(a.Arg); err != nil {
 			return err
 		}
@@ -232,6 +240,8 @@ func (g *Game) Apply(who int, a Action) error {
 		return nil
 	}
 	switch g.Phase {
+	case "debt":
+		err = g.sellForDebt(a)
 	case "roll":
 		switch a.Type {
 		case "roll":
@@ -262,7 +272,7 @@ func (g *Game) Apply(who int, a Action) error {
 	g.collectGarage()
 	// A salary received en route is provisional while the landing still
 	// requires a payment, takeover decision, spin, or event target.
-	if !g.tracking.settled && g.Phase != "take" && g.Phase != "spin" && g.Phase != "target" && g.goalReached() {
+	if g.Debt == nil && !g.tracking.settled && g.Phase != "take" && g.Phase != "spin" && g.Phase != "target" && g.goalReached() {
 		// A salary or a refund can win before a pending purchase is answered.
 		if g.Phase != "roll" {
 			g.settleAction()
@@ -354,6 +364,9 @@ func (g *Game) activeCount() int {
 }
 
 func (g *Game) endTurn() {
+	if g.Debt != nil {
+		return
+	}
 	g.settleAction()
 	previous := g.Current
 	g.Choice = ""
@@ -392,6 +405,9 @@ func (g *Game) endTurn() {
 			continue
 		}
 		if g.restDay() {
+			if g.Debt != nil {
+				return
+			}
 			if g.activeCount() <= 1 || g.goalReached() {
 				g.finish()
 				return
@@ -464,6 +480,7 @@ func (g *Game) revalue() {
 			continue
 		}
 		b := &g.Plots[i]
+		b.BasePrice = g.site(i).Price
 		b.Asking = g.ask(i)
 		b.UpgradeCost = g.improvementCost(i)
 		b.Bonus = g.streetBonus(i)
@@ -492,6 +509,13 @@ func (g *Game) revalue() {
 			view.Meeting, view.MeetingBy = slot.Meeting, slot.MeetingBy
 			view.Hazard, view.Placed, view.PitBy = slot.Hazard, slot.Placed, slot.PitBy
 			g.Plots[i] = view
+		}
+	}
+	g.Theft = nil
+	if !g.Used && g.Players[g.Current].has("steal") && (g.Phase == "roll" || g.canBridge(g.Phase, g.Cost)) {
+		offer := g.nearestCash()
+		if offer.Who >= 0 {
+			g.Theft = &offer
 		}
 	}
 	sort.Slice(g.Ranking, func(i, j int) bool {

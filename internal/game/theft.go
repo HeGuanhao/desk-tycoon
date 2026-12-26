@@ -1,0 +1,73 @@
+package game
+
+import (
+	"errors"
+	"fmt"
+)
+
+// Preview and settlement use the same rule. A tied distance goes to the
+// lowest seat number, so opening a dialog never advances the random stream.
+type TheftOffer struct {
+	Who      int `json:"who"`
+	Distance int `json:"distance"`
+	Amount   int `json:"amount"`
+}
+
+func (g *Game) nearestCash() TheftOffer {
+	best := TheftOffer{Who: -1, Distance: Loop}
+	from := g.Players[g.Current].Pos
+	for i, p := range g.Players {
+		if i == g.Current || p.Out {
+			continue
+		}
+		if d := distanceToStop(from, p.Pos); d < best.Distance {
+			best.Who, best.Distance = i, d
+		}
+	}
+	if best.Who >= 0 {
+		n := 0
+		for i, b := range g.Plots {
+			if canonical(i) && b.Owner == best.Who {
+				n++
+			}
+		}
+		best.Amount = min(g.Players[best.Who].Cash, 50_000+10_000*n, 200_000)
+	}
+	return best
+}
+
+// Keep an otherwise unaffordable landing open only if a single card can
+// cover the entire shortfall. A takeover already needs its own active card.
+func (g *Game) canBridge(phase string, cost int) bool {
+	p := &g.Players[g.Current]
+	return (phase == "buy" || phase == "upgrade") && !g.Used && p.Cash < cost &&
+		p.has("steal") && p.Cash+g.nearestCash().Amount >= cost
+}
+
+// A cash transfer never sells assets, triggers bankruptcy or counts as rent.
+func (g *Game) transferCash(offer TheftOffer, source string) string {
+	who, other := g.Current, offer.Who
+	me, target := g.Players[who].Name, g.Players[other].Name
+	g.change(other, -offer.Amount, "%s · 被%s偷走现金", source, me)
+	g.change(who, offer.Amount, "%s · 从%s处偷得现金", source, target)
+	return fmt.Sprintf("%s 从最近的 %s 处偷得 %s", me, target, eventMoney(offer.Amount))
+}
+
+func (g *Game) useSteal(arg int) error {
+	p := &g.Players[g.Current]
+	if arg != 0 || g.Used || !p.has("steal") || (g.Phase != "roll" && !g.canBridge(g.Phase, g.Cost)) {
+		return errors.New("只能在掷骰前或买地、升级差钱时使用偷窃卡，目标自动选择")
+	}
+	offer := g.nearestCash()
+	if offer.Amount <= 0 {
+		return errors.New("最近的对手没有现金，偷窃卡已保留")
+	}
+	p.remove("steal")
+	g.Used = true
+	if g.tracking != nil {
+		g.tracking.arg = offer.Who
+	}
+	result := g.transferCash(offer, Tools["steal"].Name)
+	g.cardEffect(g.Current, "steal", "%s", result)
+	return nil
+}

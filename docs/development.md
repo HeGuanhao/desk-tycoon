@@ -1,6 +1,6 @@
 # 开发、测试和发布
 
-[返回首页](../README.md) · [下载 Windows 免安装版](https://github.com/HeGuanhao/desk-tycoon/releases/latest)
+[返回首页](../README.md) · [下载 Windows 安装包和便携版](https://github.com/HeGuanhao/desk-tycoon/releases/latest)
 
 ## 从源码运行
 
@@ -52,13 +52,13 @@ go vet ./...
 go test -race -p 1 -count=1 -ldflags '-s -w -linkmode=external -extldflags=-lsynchronization' ./internal/game ./internal/server
 ```
 
-可选的平衡性测试会让四名人机分别按固定顺序和随机先手完整对战，共 1,200 局。日志按座位列出胜场、平均净资产、步数和载具使用次数。第二条命令再跑 800 局，比较租金、彩票和股票的影响。第三条跑 400 局，统计涨跌分布、消息波动和持有到期的盈亏。第四条再跑 600 局，覆盖 2–4 人常规经营和逢地必买两种策略，按 20 期一段统计遇到待售地却买不起的比例。第五条模拟 80、120、150 期的四人对局，分别开关新闻，共 600 局。第六条另跑 120 局四人对战，按生效记录检查全部道具是否用过，并检查三件购物、每只股票的买入和卖出以及交易盈亏。[查看样本结果](rules.md#人机会用哪些道具)。
+可选的平衡性测试分别检查先手顺序、副收入、股票、现金、新闻和道具使用。第四条命令默认跑 600 局，覆盖 2–4 人、常规及积极扩张两类策略，按 30 期一段统计现金和购地机会。用 PowerShell 设置 `$env:LIQUIDITY_GAMES = '600'` 后会跑 3,600 局，每局 150 期。完整比较见[长局模拟](rules.md#150-期还能买到房吗)和[人机行为](rules.md#人机会用哪些道具)。
 
 ```sh
 go test -tags=balance -count=1 -v -run TestSeatBalance ./internal/game
 go test -tags=balance -count=1 -v -run TestSideIncome ./internal/game
 go test -tags=balance -count=1 -v -run TestMarketBalance ./internal/game
-go test -tags=balance -count=1 -v -run TestCashBalance ./internal/game
+go test -tags=balance -count=1 -timeout 25m -v -run TestCashBalance ./internal/game
 go test -tags=balance -count=1 -v -run TestLongBalance ./internal/game
 go test -tags=balance -count=1 -v -run TestBotDecisions ./internal/game
 ```
@@ -85,7 +85,10 @@ node --test web.test.mjs
 | [resources](../resources/) | 多尺寸人物图标和 Windows 资源描述 |
 | [internal/game](../internal/game/) | 地图、回合、地产经济、事件、工具和人机策略 |
 | [internal/server](../internal/server/) | 房间、席位、长轮询、存档和恢复 |
-| [web](../web/) | 表格、园区地图、人物建筑、邀请弹窗和报表模式 |
+| [web](../web/) | 表格、园区地图、角色模型、离线音频、事件图鉴和说明书 |
+| [installer](../installer/) | 单路径安装向导、旧版识别、备份和按用户安装的 MSI |
+| [internal/diagnostic](../internal/diagnostic/) | 异常中断和诊断记录 |
+| [internal/update](../internal/update/) | 发布检查、可选自动安装、下载与签名验证 |
 | [docs/rules.md](rules.md) | 完整规则、道具效果、收益和结算方式 |
 
 ## 打包 Windows 版
@@ -93,7 +96,7 @@ node --test web.test.mjs
 正式版的构建命令会嵌入网页、版本和多尺寸托盘图标，目标是 Windows x64。使用 Go 的 `-H=windowsgui` 隐藏终端。可从支持 Go 的平台在项目根目录运行以下命令。
 
 ```sh
-go run ./cmd/package-windows -version v1.5.1
+go run ./cmd/package-windows -version v1.6.0
 ```
 
 版本号可换成要发布的标签，留空为 `dev`。输出目录 `dist/` 包含可执行文件、带快速说明和 Three.js 许可的 ZIP，以及两个文件的 SHA-256 校验值。网页资源从 `web/` 嵌入，更新前端后需要重新构建。
@@ -109,8 +112,23 @@ windres.exe -I resources -i resources/icon.rc -O coff -o icon_windows_amd64.syso
 在 Windows 的 PowerShell 7 中运行以下命令可验证校验值、图形界面子系统、解压后的版本、回环端口启动和离线资源。验证使用临时端口、禁用存档，不会修改正在玩的对局。
 
 ```powershell
-./scripts/check-package.ps1 -Version v1.5.1
+./scripts/check-package.ps1 -Version v1.6.0
 ```
+
+### Windows 安装包
+
+在 Windows 64 位主机上用 PowerShell 7 构建。工具包括 .NET Framework 4.x 的 64 位 C# 编译器和 WiX 3.14.1 的 `candle.exe`、`light.exe`。将 `WIX_BIN` 指向 WiX 的工具目录，或通过 `-WixPath` 指定。默认查找 `%USERPROFILE%\.nuget\packages\wix\3.14.1\tools`。运行时无需 WiX 或 Go。
+
+```powershell
+./scripts/build-installer.ps1 -Version v1.6.0 -Directory dist
+./scripts/test-installer.ps1 -Version v1.6.0 -Directory dist
+```
+
+[构建脚本](../scripts/build-installer.ps1)核对 ZIP 和独立 EXE 的校验值、版本及二进制一致性，再封装安装文件。输出 `desk-tycoon-setup-windows-x64.exe` 和同名 `.sha256`。安装包中的游戏和便携版共用一个二进制。安装位置从所选父目录推导，数据固定使用同级的 `desk-tycoon-data`。安装向导只匹配已知旧版目录，确认后先备份、再复制缺少的文件。既有数据优先，保留旧版原件，不导入自动安装许可。
+
+[集成测试](../scripts/test-installer.ps1)使用随机测试产品编号、独立目录、测试快捷方式和模拟启动项，安装后验证 Windows 的卸载登记，并在结束前移除测试产品。可加 `-LegacyExe 'D:\测试\v1.5.1\desk-tycoon.exe'` 让上个正式版在隔离目录创建真实的待购地存档，验证安装后恢复座次、价格、现金和待办。脚本保留测试目录便于检查。不要上传测试目录、旧存档或任何凭据。
+
+存档、个人偏好、更新开关、安装备份和诊断日志与程序目录一起管理。MSI 只拥有程序组件和系统集成项，卸载不会删除玩家档案。本机偏好接口仅允许直接回环访问，提交时合并白名单字段。浏览器首次导入需要确认，登录凭据不迁移到偏好文件。诊断码含义见[说明书](../web/manual.md#安装更新与错误码)。
 
 ### 托盘与存档测试
 
@@ -128,12 +146,19 @@ try {
 
 ## GitHub 版本发布
 
-先在主分支检查本次修改和 [发布说明](release.md)，更新其中的版本与下载链接。推送形如 `v1.5.1` 的正式标签后，[发布工作流](../.github/workflows/release.yml) 依次执行三项任务。
+先在主分支检查本次修改和 [发布说明](release.md)，更新其中的版本与下载链接。推送形如 `v1.6.0` 的正式标签后，[发布工作流](../.github/workflows/release.yml) 依次执行三项任务。
 
 1. Windows 机器执行 Go 静态检查、后端测试、浏览器规则测试、打包和实际启动验证。只上传这一份 EXE、ZIP 和 `SHA256SUMS.txt` 供后续任务使用。
 2. 签名任务使用独立的 `desk-tycoon-release` 环境。先编译 [签名工具](../cmd/sign-update/)，校验 Windows 产物，再仅给签名步骤注入环境密钥。工具会对最终 EXE 计算摘要，生成 `desk-tycoon-update.json`，并用程序内置公钥立即验签。签名后禁止重新构建 EXE。
 3. 发布任务独占仓库内容写入权限，无权读取签名密钥。它复核清单和两个下载包，创建草稿，上传这四项附件与 `desk-tycoon-3d.mp4`。逐一核对 GitHub 返回的文件名、上传状态和摘要，五项都通过后才将草稿设为最新正式版。
+4. 工作流发布五项附件后，从相同标签下载上面三项 Windows 产物与签名清单，按下节命令验签并执行安装测试。使用该份 ZIP 与 EXE 生成向导，上传安装包和独立摘要，再核对 GitHub 返回的两个文件摘要。保留便携更新清单和校验文件原样。
 
+```powershell
+./scripts/check-package.ps1 -Version v1.6.0 -Directory dist -RequireSignature
+./scripts/test-installer.ps1 -Version v1.6.0 -Directory dist
+./scripts/build-installer.ps1 -Version v1.6.0 -Directory dist
+gh release upload v1.6.0 dist/desk-tycoon-setup-windows-x64.exe dist/desk-tycoon-setup-windows-x64.exe.sha256
+```
 如签名任务失败，先核实密钥与公钥是否匹配。若已生成草稿但发布前检查失败，核对草稿和工作流日志，修复后重新验证所有附件。保持已公开版本的附件和标签不变，修订使用新版本号。
 
 ### 验证正式版
@@ -141,11 +166,11 @@ try {
 从同一正式版下载 `desk-tycoon.exe`、`desk-tycoon-update.json`、`desk-tycoon-windows-x64.zip` 和 `SHA256SUMS.txt`，放在 `dist` 目录。使用可信来源的仓库代码及内置公钥。下面的第一条命令只读取清单和 EXE，不需要私钥，也不运行下载的程序。第二条命令先验签，再检查 ZIP、校验值和 Windows 实际启动。
 
 ```powershell
-go run ./cmd/sign-update -verify -version v1.5.1 -dir dist
-./scripts/check-package.ps1 -Version v1.5.1 -Directory dist -RequireSignature
+go run ./cmd/sign-update -verify -version v1.6.0 -dir dist
+./scripts/check-package.ps1 -Version v1.6.0 -Directory dist -RequireSignature
 ```
 
-Ed25519 签名覆盖官方 Windows x64 更新程序的元数据。ZIP 和演示视频不在这份清单里。它也不会改变 Windows 的 Authenticode 发布者提示。
+Ed25519 清单绑定正式游戏 EXE 的版本、长度及 SHA-256。安装向导、ZIP 和演示视频不在该清单中。向导另附 SHA-256。清单签名也不改变 Windows Authenticode 的发布者状态。
 
 ### 维护发布密钥
 
@@ -157,7 +182,7 @@ Ed25519 签名覆盖官方 Windows x64 更新程序的元数据。ZIP 和演示�
 ### Windows 版的更新流程
 
 [版本检查](../internal/update/)面向打包的 Windows x64 正式版。双击启动时异步查询本仓库最新正式版，比较稳定版标签的三个数字段。手动入口位于帮助菜单和托盘。启动检查的关闭标记是存档目录里的 `updates-disabled`。源码调试、只监听局域网网卡或 `-data off` 时不提供就地更新。
-
+「空闲时自动安装」为用户单独开启的选项，标记为 `updates-auto-install`。关闭启动检查会同时撤销它。仅在正常启动时尝试，下载前、下载后和交接前再次检查房间和异常状态。任何房间、损坏的存档或上次异常退出都会阻止自动安装。最后一次检查与停止接受新房间在同一个临界区完成。用户手动确认更新仍会先保存进行中对局。
 - 首选 [GitHub Releases 接口](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)。网络失败或限流时从最新版页面跳转获取标签。两条路径都必须验证该标签的签名清单。API 路径还要求附件大小和摘要与清单一致。缺少清单或验签失败会停止检查。
 - [清单协议](../internal/update/manifest.go) 限制为 4 KiB，按固定顺序绑定 `DeskTycoon/1`、仓库、文件名、平台、带 v 的版本、精确字节数和小写 SHA-256。EXE 最大 96 MiB。JSON 字段顺序和缩进不影响签名，未知字段和重名字段会被拒绝。
 - 更新接口仍只接受直接回环访问，修改操作要求同源和启动令牌。确认或取消下载时同时绑定版本和摘要。下载前重新读取并核验同一份清单，即使此时发布了更新的版本也不会切换目标。写盘并校验完成才显示 100%。取消下载会清理临时文件，安装阶段不可取消。
@@ -166,14 +191,16 @@ Ed25519 签名覆盖官方 Windows x64 更新程序的元数据。ZIP 和演示�
 
 ## 行动记录和声音
 
-[行动记录](../internal/game/activity.go) 由服务端在落点决策完成时生成。结算前冻结实际价格和关联地块，区分租金与随后发生的住店、开奖等收支。只保留最近 48 笔。旧存档没有行动记录时从下一笔继续，历史不参与规则结算。
+[行动记录](../internal/game/activity.go)在落点决策完成时生成，冻结实际价格和关联地块。最近 48 笔用于「明细」与重播。[近期动态](../web/journal.js)读取独立的经营流水，可查往期、按玩家筛选。地块记录保留产权中心格号，旧记录按已知的交易前缀和全名匹配。点击切回棋盘后只高亮 3 次，不影响游戏状态。
 
 [前后路格](../internal/game/obstacles.go) 以人物所在的实际格号为准。三格大地共享产权和建设结果，临时路况逐格保存。更改走法时一并检查 [前端可选范围](../web/targeting.js) 和回程支路。存档的 `landVersion` 区分新旧价格，`invested` 记录未退的投入。旧档首次恢复时用原账面估值初始化。到店奖励通过 `shopAwarded` 防止重复发放。
 
 [道具使用和奖励](../internal/game/effects.go) 使用单调递增的序号。前端只处理上一次同步后新增的记录，避免重连回放。施工特效使用地块中心的投影，切换地图、倍速和减少动态效果都需检查。
 
-声音使用 Web Audio。默认静音，选择开启后由浏览器按需加载 `web/audio/` 下的十三个 MP3。乐曲、音效和四个虚构角色的普通话录音均随程序提供。[原录音索引](../web/sound-cues.js) 和[补充录音索引](../web/reactions.js) 中的起点与时长单位为秒。不同座位独立轮换同一场景的台词。行情事件在结算时保存股票编号和四个席位是否持有该股票，客户端用这份记录挑选对应台词。旧记录缺少持仓信息时跳过这类台词。日夜切换控制同一音源的速度、音量和低通滤波，静音前根据实际速度累计播放位置。变更音频时同步核对索引、页面试听、报表静音和暂停恢复。
+声音使用 Web Audio，默认静音，按需读取 `web/audio/`。游戏内音乐、音效、四个角色的普通话录音和开奖播报均可离线使用。[主索引](../web/sound-cues.js)、[补充索引](../web/reactions.js)和[场景录音](../web/special-voices.js)中的起点和时长单位为秒。普通反应以座次查角色，预览直接使用角色编号。财务中心、免租、住院、入狱和开奖按队列播放，避免丢失关键信息。开奖按十位、个位和结果组合，保留前导零。修改音频需复测角色互换、试听、报表静音和暂停恢复。
+
+角色网格由 [tokens.js](../web/tokens.js) 生成。棋盘和[开局预览](../web/character-preview.js)共用建模与动作，预览只在切换角色、交互或动作播放时绘制。新造型需检查俯视遮挡、步行、车卡、掷骰、挥手和欢呼，并用前端测试检查每个角色的绘制批次和几何数据。
 
 ## 实机演示
 
-[首页动图](demo/play.gif) 和 [完整视频](demo/desk-tycoon-3d.mp4) 使用实际客户端和本机测试房间录制。为集中展示操作，不同片段预设了不同局面，包含地图选楼与布置地雷、图例查找红包、指定步数、到店逐件购买、研究中心、人机决策、载具、转盘、开奖、园区动态、月报和声音设置。视频按操作分章，支持章节的播放器可以直接跳转。正式构建不包含录制用的局面。
+[首页动图](demo/play.gif) 和 [完整视频](demo/desk-tycoon-3d.mp4) 使用 v1.6.0 客户端与本机测试房间录制。片头和片尾由游戏中的四个立体角色直接演出。演示用不同的预设进度展示选角、载具、现金流、声音和地产变化。MP4 使用 H.264 和 AAC，1600 × 900，30 帧/秒，带章节。正式构建不包含录制用的预设局面。

@@ -3,7 +3,7 @@ package game
 import "strings"
 
 // Two reserved spaces allow a complete level-three delivery even with a
-// full hand. A garage cannot be converted to points or bypass ride cooldowns.
+// full hand. A garage cannot be converted to points.
 const garageLimit = 2
 
 type Production struct {

@@ -73,7 +73,8 @@ export function visitWindow(done = false) {
     : gas
       ? '转动加油转盘'
       : '转动入住转盘'
-  const note = done
+  const owing = done && g.phase === 'debt' && v.serial === g.serial && ['gas', 'hotel'].includes(g.debt?.kind)
+  const note = owing ? '现金不足，请选择房产变卖后完成本次支付。' : done
     ? gas
       ? v.step
         ? '不限制交通工具，也不额外停留。'
@@ -84,7 +85,7 @@ export function visitWindow(done = false) {
     : gas
       ? `基础油费加转盘每点 ${netFee(S.cat.fuelStep)}，共 ${fuelRange(S.cat, price)}。不影响下次行动。`
       : '等概率入住 1–3 天。首日房费立即结算，之后每天扣一次，自动休息对应天数。每张免租卡抵一天。'
-  const amount = done
+  const amount = owing ? `<strong>${netFee(g.debt.amount)}</strong>待支付` : done
     ? `<strong>${v.waived ? '免租卡抵扣' : netFee(v.paid)}</strong>${gas ? '本次油费' : '首日实付'}`
     : `<strong>${netFee(price)}</strong>${gas ? '基础油费' : '每日房费'}`
   return [
@@ -96,7 +97,7 @@ export function visitWindow(done = false) {
   <div class="service-copy" role="status"><h3>${lead}</h3><p>${note}</p>
     ${done && gas && v.step ? `<div class="service-calc">${netFee(price)} + ${roll} × ${netFee(v.step)}　·　应付 ${netFee(price + roll * v.step)}</div>` : done ? `<div class="service-calc">${netFee(price)} × ${roll} ${gas ? '点' : '天'}　·　${gas ? '合计' : '原价合计'} ${netFee(price * roll)}</div>` : ''}
   </div>
-  ${button(done ? (g.phase === 'done' ? 'results' : 'dismiss') : 'spinNow', done ? (g.phase === 'done' ? '查看最终结算' : '知道了') : '转动转盘', 'primary visit-cta')}
+  ${button(owing ? 'debt' : done ? (g.phase === 'done' ? 'results' : 'dismiss') : 'spinNow', owing ? '选择房产抵债' : done ? (g.phase === 'done' ? '查看最终结算' : '知道了') : '转动转盘', 'primary visit-cta')}
  </section>`,
   ]
 }

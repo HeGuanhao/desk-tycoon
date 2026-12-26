@@ -20,7 +20,7 @@ const (
 	ManifestLimit = 4096
 )
 
-var ErrSignature = errors.New("更新清单缺失、签名无效或与发布信息不符，已保留当前版本。")
+var ErrSignature = errors.New("[DT-U703] 更新清单缺失、签名无效或与发布信息不符，已保留当前版本。")
 
 type Manifest struct {
 	Version   string `json:"version"`

@@ -26,10 +26,11 @@ func TestLongBalance(t *testing.T) {
 						t.Fatal("stalled", trial, period, g.Phase)
 					}
 					begin := len(g.Log)
-					if g.Phase == "buy" {
+					a := g.BotAction()
+					if g.Phase == "buy" && a.Card != "steal" {
 						offers++
 					}
-					check(t, g, g.BotAction())
+					check(t, g, a)
 					for _, e := range g.Log[begin:] {
 						if strings.HasPrefix(e.Text, "预算不足，未能购入") {
 							missed++

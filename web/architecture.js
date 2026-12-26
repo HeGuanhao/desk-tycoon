@@ -1,3 +1,4 @@
+import { roleFor } from './roles.js'
 // Architectural details are built in unit-cell coordinates. All models use a
 // common ground plane, with their height and silhouette specific to each tier.
 import { team } from './people.js'
@@ -548,7 +549,7 @@ export function parcel(type, level, ink, big = type !== '住宅') {
 
 export function lot(p) {
   const { x, y, owner, id, street, name, level, type, big } = p,
-    ink = (level && team[owner]?.ink) || '#93a59a'
+    ink = (level && team[roleFor(owner)]?.ink) || '#93a59a'
   const [u, v] = xy(x, y),
     [ox, oy] = xy(0, 0),
     d = big ? 0.8475 : 0.489

@@ -6,6 +6,34 @@ import (
 	"testing"
 )
 
+func TestCombinedIncomeReceipts(t *testing.T) {
+	g := fresh()
+	owned(g, 1, 0, 5, "house")
+	g.Players[0].Pos = Loop - 1
+	g.Players[0].Hand = []string{"plan"}
+	g.Plots[1].Hazard = "cash"
+	check(t, g, Action{Type: "card", Card: "plan", Arg: 2})
+
+	want := map[string]int{"salary": Salary, "packet": 80_000, "inspection": InspectionBonus}
+	if got := g.Players[0].Cash; got != StartCash+Salary+80_000+InspectionBonus {
+		t.Fatalf("cash after simultaneous payments = %d", got)
+	}
+	for _, result := range g.Activity {
+		for _, r := range result.Notes {
+			if r.Source == "" {
+				continue
+			}
+			if amount, ok := want[r.Source]; !ok || r.Delta != amount || r.Who != 0 || (r.Source == "inspection" && r.Plot != 1) {
+				t.Fatalf("unexpected or duplicate receipt: %+v", r)
+			}
+			delete(want, r.Source)
+		}
+	}
+	if len(want) > 0 {
+		t.Fatalf("missing receipts: %v", want)
+	}
+}
+
 func TestPlacementUsesPhysicalSquares(t *testing.T) {
 	for _, card := range []string{"meet", "pit"} {
 		for _, reverse := range []int{0, 1} {
@@ -51,7 +79,7 @@ func TestBarrierOwnershipAndPlannedMove(t *testing.T) {
 	g = continueGame(t, g)
 	rejectProperty(t, g, Action{Type: "card", Card: "bike"})
 	check(t, g, Action{Type: "card", Card: "plan", Arg: 5})
-	if g.Last.Blocked || g.Last.To != 11 || !g.Plots[10].Meeting || g.Serial != 1 {
+	if !g.Last.Blocked || g.Last.To != 10 || g.Plots[10].Meeting || g.Serial != 1 || g.Last.Trap == nil || g.Last.Trap.By != 0 {
 		t.Fatal(g.Last)
 	}
 	if g.Current == 0 && g.Phase != "roll" {
@@ -62,8 +90,8 @@ func TestBarrierOwnershipAndPlannedMove(t *testing.T) {
 	}
 	g.Players[1].Pos = 6
 	g.move(6, nil)
-	if !g.Last.Blocked || g.Last.To != 10 || g.Plots[10].Meeting || g.Plots[9].Level != 1 {
-		t.Fatal("landlord must stop at exact square")
+	if g.Last.Blocked || g.Last.To != 12 || g.Plots[10].Meeting || g.Plots[9].Level != 1 {
+		t.Fatal("barrier must not stop the next player twice")
 	}
 }
 
@@ -100,8 +128,14 @@ func TestLaneObstaclesAndLegacyEstate(t *testing.T) {
 		g.Plots[i].Meeting = true
 	}
 	h := continueGame(t, g)
-	if h.Plots[8].Meeting || h.Plots[10].Meeting || !h.Plots[9].blocks(0) || h.Plots[9].blocks(1) {
+	if h.Plots[8].Meeting || h.Plots[10].Meeting || !h.Plots[9].blocks() {
 		t.Fatal("old mirrored blocks")
+	}
+	h.Current = 1
+	h.Players[1].Pos = 7
+	h.move(4, nil)
+	if !h.Last.Blocked || h.Last.To != 9 || h.Last.Trap == nil || h.Last.Trap.By != 1 || h.Plots[9].blocks() {
+		t.Fatal("legacy block must also stop its landlord", h.Last)
 	}
 	if h.Plots[10].Value != 375000 || h.Plots[9].UpgradeCost != 75000 {
 		t.Fatal("repriced an old room", h.Plots[9])
@@ -140,14 +174,20 @@ func TestCommercialPricesAndLegacySaves(t *testing.T) {
 		lot := g.site(center)
 		tiers[lot.Price] = true
 		for i := center - 1; i <= center+1; i++ {
-			if g.site(i).Price != lot.Price || g.site(i).Anchor != center || g.improvementCost(i) != lot.Price*2/5 {
+			if g.site(i).Price != lot.Price || g.site(i).Anchor != center || g.improvementCost(i) != lot.Price*80/100 {
 				t.Fatalf("price differs on %s at %d", lot.Name, i)
 			}
 		}
 	}
-	for _, price := range []int{480000, 520000, 560000, 600000} {
+	for _, price := range []int{360000, 384000, 408000, 432000} {
 		if !tiers[price] {
 			t.Fatalf("missing tier %d", price)
+		}
+	}
+	g.LandVersion = 1
+	for center, lot := range corners {
+		if g.site(center).Price != lot.previousPrice || g.improvementCost(center) != lot.previousPrice*2/5 {
+			t.Fatalf("legacy v1 price changed for %d", center)
 		}
 	}
 	g.LandVersion = 0
@@ -274,25 +314,34 @@ func TestShopVisitPriceAndRewards(t *testing.T) {
 
 func TestInsufficientCashNamesQuotedGap(t *testing.T) {
 	g := fresh()
-	g.Players[0].Cash = 160_000
+	g.Players[0].Cash = g.site(1).Price*13/10 - 22000
 	g.Players[0].Hand = []string{"plan"}
 	g.Expensive, g.Until = Sites[1].Street, g.Round
 	check(t, g, Action{Type: "card", Card: "plan", Arg: 1})
-	if g.Plots[1].Owner != -1 || g.Current != 1 || !strings.Contains(g.Last.Outcome, "价格 182000，现金还差 22000") {
+	if g.Plots[1].Owner != -1 || g.Current != 1 || !strings.Contains(g.Last.Outcome, "现金还差 22000") {
 		t.Fatalf("wrong quote or skipped the next seat: %+v", g.Last)
 	}
 }
 
-func TestReliefCountsStocksAfterStipend(t *testing.T) {
-	g := fresh()
-	g.Round = ReliefInterval
-	g.Players[0].Cash = 0
-	g.Players[1].Cash = LiquidTarget - Stipend - 20_000
-	g.Players[2].Cash = g.Players[1].Cash
-	g.Players[2].Shares[0] = 30
-	g.closePeriod()
-	if g.Players[0].Cash != Stipend+ReliefCap || g.Players[1].Cash != LiquidTarget || g.Players[2].Cash != LiquidTarget-20_000 {
-		t.Fatal(g.Players)
+func TestInspectionOnlyAtOwnMaxLevel(t *testing.T) {
+	for _, b := range []string{"house", "hotel", "lab", "gas", "park"} {
+		pos := 9
+		if b == "house" {
+			pos = 1
+		}
+		for _, level := range []int{1, Sites[pos].Limit()} {
+			g := fresh()
+			owned(g, pos, 0, level, b)
+			g.Players[0].Cash = 0
+			g.move(pos, nil)
+			want := 0
+			if level == Sites[pos].Limit() {
+				want = 30_000
+			}
+			if g.Players[0].Cash != want || g.Current == 0 {
+				t.Fatal(b, level, g.Players[0].Cash, g.Log)
+			}
+		}
 	}
 }
 
@@ -333,7 +382,7 @@ func TestWreckRefundUsesActualPaidCosts(t *testing.T) {
 		before = g.Players[0].Cash
 		g.Round++
 		g.closePeriod()
-		if g.Players[0].Cash != before+Stipend {
+		if g.Players[0].Cash != before {
 			t.Fatal("refund paid twice")
 		}
 	}

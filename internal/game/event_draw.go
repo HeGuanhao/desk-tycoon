@@ -40,7 +40,7 @@ func (g *Game) eventTargets() eventTargets {
 	var highest int
 	for i := 0; i < Jail+5; i++ {
 		b := g.roadAt(i)
-		if b.blocks(g.Current) {
+		if b.blocks() {
 			t.blocks = append(t.blocks, i)
 		}
 		if b != nil && b.Hazard == "pit" {
@@ -123,14 +123,22 @@ func (g *Game) eventTargets() eventTargets {
 // Walk the shorter arc of the main loop. A player on a branch has to walk
 // the remaining branch steps to its junction first. A shared space costs zero.
 func distanceToStop(from, to int) int {
-	extra := 0
-	if to >= Jail {
-		extra, to = Jail+5-to, JailExit
-	} else if to >= Hospital {
-		extra, to = Hospital+5-to, HospitalExit
+	if from >= Loop && to >= Loop && (from >= Jail) == (to >= Jail) {
+		return max(from, to) - min(from, to)
 	}
-	d := (to - from + Loop) % Loop
-	return min(d, Loop-d) + extra
+	junction := func(pos int) (int, int) {
+		if pos >= Jail {
+			return JailExit, Jail + 5 - pos
+		}
+		if pos >= Hospital {
+			return HospitalExit, Hospital + 5 - pos
+		}
+		return pos, 0
+	}
+	a, extraA := junction(from)
+	b, extraB := junction(to)
+	d := (b - a + Loop) % Loop
+	return min(d, Loop-d) + extraA + extraB
 }
 
 func (g *Game) pickEventTarget(ids []int) int { return ids[g.rng.Intn(len(ids))] }
@@ -158,6 +166,8 @@ func (g *Game) canDraw(id string, t *eventTargets) bool {
 	p := g.Players[g.Current]
 	r := g.Rules
 	switch id {
+	case "pickpocket":
+		return g.nearestCash().Amount > 0
 	case "overhaul":
 		return r.StreetEvents && r.Damage && len(t.residential) > 0
 	case "wind", "fire", "quake":
@@ -205,7 +215,7 @@ func (g *Game) canDraw(id string, t *eventTargets) bool {
 	case "vacancy":
 		return len(t.unsold) > 0 && t.ownedSmall > 0
 	case "express":
-		return p.RideReady > g.Round+1 && g.Round < g.Rounds
+		return p.has("bike") && g.Round < g.Rounds
 	case "repeal":
 		return r.Damage && len(t.due) > 0
 	case "defuse":

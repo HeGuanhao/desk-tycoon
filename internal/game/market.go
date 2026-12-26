@@ -3,6 +3,7 @@ package game
 import (
 	"errors"
 	"fmt"
+	"math/rand"
 	"slices"
 	"strings"
 )
@@ -13,14 +14,11 @@ const (
 	ShopLimit   = 3
 )
 
-// Values are the full periods to skip after using either vehicle.
-var RideRest = map[string]int{"bike": 2, "car": 3}
-
 // A shop visit pays three points before the player chooses an item.
 // The second and third slots cost one and two additional points.
 var PointPrices = map[string]int{
 	"reverse": 2, "bike": 2, "proof": 3, "meet": 4, "guard": 3, "build": 3,
-	"pass": 4, "car": 4, "plan": 4, "pit": 5, "lower": 6, "take": 8, "wreck": 9,
+	"pass": 4, "car": 4, "plan": 4, "pit": 5, "lower": 6, "steal": 6, "take": 8, "wreck": 9,
 }
 
 func (g *Game) arriveShop() {
@@ -141,6 +139,32 @@ func (g *Game) newsCandidates() []int {
 		}
 	}
 	return available
+}
+
+var openingPrices = [4]int{1000, 1200, 900, 1100}
+
+// Build the chart backwards so the opening prices stay fair and known.
+// Use a separate generator: drawing the chart must not consume gameplay rolls.
+func openingHistory(seed int64) [4][]int {
+	const samples = 12
+	rng := rand.New(rand.NewSource(seed ^ 0x4d41524b4554))
+	var history [4][]int
+	for i, price := range openingPrices {
+		history[i] = make([]int, samples)
+		history[i][samples-1] = price
+	}
+	for j := samples - 2; j >= 0; j-- {
+		up := 1 + rng.Intn((1<<len(Stocks))-2)
+		for i, h := range history {
+			price := h[j+1]
+			delta := max(1, (price*(30+rng.Intn(241))+5000)/10000)
+			if up&(1<<i) != 0 {
+				delta = -delta
+			}
+			h[j] = price + delta
+		}
+	}
+	return history
 }
 
 func (g *Game) changeQuote(i, delta int) {

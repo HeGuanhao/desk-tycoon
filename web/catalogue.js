@@ -1,7 +1,8 @@
+import { roleFor } from './roles.js'
 import { homeRent, fuelRange, facilityOutput } from './tariffs.js'
 import { tiers, parcel } from './architecture.js'
 import { team } from './people.js'
-import { icon, ib, esc, num, buildingName, get as setting } from './ui.js'
+import { icon, ib, esc, num, buildingName } from './ui.js'
 import { viewpoint } from './camera.js'
 import { xy, withProjection, withLighting } from './town.js'
 
@@ -65,7 +66,7 @@ export function enlarged(type, level, ink, camera) {
 function comparison(catalog, type, level, site) {
   const isSmall = type === '住宅'
   const example = site?.price && (site.kind === 'small') === isSmall ? site : null
-  const price = example?.price || (isSmall ? 200000 : 520000)
+  const price = example?.price || catalog.sites?.find((s) => s.kind === (isSmall ? 'small' : 'large'))?.price || (isSmall ? 110000 : 320000)
   const lab = type === '研究中心',
     gas = type === '加油站',
     park = type === '公园'
@@ -97,7 +98,7 @@ export function releaseCatalogue() {
   release = null
 }
 export function mountCatalogue(root, catalog, site, plot) {
-  let owner = team[plot?.owner] ? plot.owner : 0
+  let owner = team[plot?.owner] ? roleFor(plot.owner) : roleFor(0)
   let type = buildingName[plot?.building] || (site?.kind === 'large' ? '宾馆' : '住宅')
   let level = plot?.level || 1
   let kit,
@@ -243,8 +244,7 @@ export function mountCatalogue(root, catalog, site, plot) {
     refresh(!viewer.hidden)
   }
   refresh(!!site?.price)
-  if (setting('depth', '1') !== '0')
-    import('./specimens.js')
+  import('./specimens.js')
       .then(({ specimens }) => {
         if (closed || !stage.isConnected) return
         const visual = specimens(() => switchKit(null))

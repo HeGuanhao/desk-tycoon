@@ -21,7 +21,7 @@ func (g *Game) botReserve() int {
 				reserve = max(reserve, 2*b.Rent)
 			}
 		}
-		if g.roadAt(spot.pos).blocks(g.Current) {
+		if g.roadAt(spot.pos).blocks() {
 			break
 		}
 	}
@@ -178,7 +178,10 @@ func (g *Game) botShop(reserve int) Action {
 	}
 	value := map[string]int{
 		"plan": 85, "pass": 65, "proof": 52, "build": 24, "meet": 44, "pit": 44,
-		"bike": 49, "car": 53, "reverse": 34, "guard": 18, "take": 25, "lower": 29, "wreck": 22,
+		"bike": 49, "car": 53, "reverse": 34, "guard": 18, "take": 25, "lower": 29, "wreck": 22, "steal": 40,
+	}
+	if p.Cash < 900_000 {
+		value["steal"] += 62
 	}
 	if p.Detour > 0 {
 		value["reverse"] += 60
@@ -192,7 +195,7 @@ func (g *Game) botShop(reserve int) Action {
 	if g.botUpgrade(reserve) >= 0 {
 		value["build"] += 44
 	}
-	if p.has("bike") || p.has("car") || len(p.Garage) > 0 || g.Round < p.RideReady {
+	if p.has("bike") || p.has("car") || len(p.Garage) > 0 {
 		value["bike"] -= 30
 		value["car"] -= 30
 	}
@@ -292,7 +295,8 @@ func (g *Game) botAcquire(i, reserve int) bool {
 		if b.Level < 3 && g.streetBonus(i) < 40 {
 			return false
 		}
-		premium := max(g.site(i).Price/3, g.Cost-g.value(i))
+		base := g.site(i).Price
+		premium := max(takeoverLand(base)-base, g.Cost-g.value(i))
 		visits := left * (g.activeCount() - 1)
 		return b.Rent*(Loop+visits) > premium*Loop
 	}

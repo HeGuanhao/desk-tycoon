@@ -5,17 +5,13 @@ package game
 import "fmt"
 
 const (
-	StartCash        = 1_200_000
-	Salary           = 160_000
-	Stipend          = 80_000
-	OperatingBase    = 45_000
-	HousingAllowance = 1_000
-	HousingLimit     = 15
-	HandLimit        = 6
-	Lot              = 10
-	TicketPrice      = 10_000
-	Numbers          = 99
-	Loop             = 120
+	StartCash   = 3_000_000
+	Salary      = 160_000
+	HandLimit   = 6
+	Lot         = 10
+	TicketPrice = 10_000
+	Numbers     = 99
+	Loop        = 120
 	// The two five-step branches use virtual positions outside the loop.
 	Hospital     = Loop
 	Jail         = Loop + 5
@@ -28,6 +24,12 @@ const MaxWealthGoal = 99_990_000
 
 func (r Rules) ValidGoal() bool {
 	return r.WealthGoal == 0 || (r.WealthGoal > StartCash && r.WealthGoal <= MaxWealthGoal && r.WealthGoal%10000 == 0)
+}
+
+// A room created before the new opening balance keeps its original target.
+func (g *Game) validSavedGoal() bool {
+	target := g.Rules.WealthGoal
+	return g.Rules.ValidGoal() || (g.LandVersion < 2 && target > 1_200_000 && target <= StartCash && target%10_000 == 0)
 }
 
 type Rules struct {
@@ -47,39 +49,42 @@ func DefaultRules() Rules {
 }
 
 type Site struct {
-	Name   string `json:"name"`
-	Kind   string `json:"kind"`
-	Zone   int    `json:"zone"`
-	Street string `json:"street"`
-	Anchor int    `json:"anchor"`
-	Price  int    `json:"price"`
-	Base   int    `json:"base"`
-	Note   string `json:"note"`
+	previousPrice int
+	Name          string `json:"name"`
+	Kind          string `json:"kind"`
+	Zone          int    `json:"zone"`
+	Street        string `json:"street"`
+	Anchor        int    `json:"anchor"`
+	Price         int    `json:"price"`
+	Base          int    `json:"base"`
+	Note          string `json:"note"`
 }
 type Street struct {
-	Name  string `json:"name"`
-	Start int    `json:"start"`
-	Size  int    `json:"size"`
-	Price int    `json:"price"`
+	Name          string `json:"name"`
+	Start         int    `json:"start"`
+	Size          int    `json:"size"`
+	Price         int    `json:"price"`
+	previousPrice int
 }
 
 var Streets = []Street{
-	{"青禾路", 1, 4, 140000}, {"梧桐里", 12, 6, 180000}, {"云杉街", 19, 7, 160000},
-	{"金桥路", 37, 5, 220000}, {"新城街", 43, 3, 180000}, {"科技路", 49, 3, 240000},
-	{"海棠街", 54, 5, 160000}, {"湖心路", 60, 4, 200000}, {"滨河街", 73, 5, 200000},
-	{"星云路", 79, 6, 180000}, {"向阳路", 95, 3, 160000}, {"榆树巷", 99, 4, 120000},
-	{"南园路", 110, 5, 180000}, {"春和里", 116, 3, 140000},
+	{"青禾路", 1, 4, 110000, 140000}, {"梧桐里", 12, 6, 130000, 180000}, {"云杉街", 19, 7, 120000, 160000},
+	{"金桥路", 37, 5, 160000, 220000}, {"新城街", 43, 3, 130000, 180000}, {"科技路", 49, 3, 170000, 240000},
+	{"海棠街", 54, 5, 120000, 160000}, {"湖心路", 60, 4, 140000, 200000}, {"滨河街", 73, 5, 140000, 200000},
+	{"星云路", 79, 6, 130000, 180000}, {"向阳路", 95, 3, 120000, 160000}, {"榆树巷", 99, 4, 100000, 120000},
+	{"南园路", 110, 5, 130000, 180000}, {"春和里", 116, 3, 110000, 140000},
 }
 
 // List anchor prices explicitly. All three road cells share the same quote.
 var corners = map[int]struct {
-	Name  string
-	Price int
+	Name          string
+	Price         int
+	previousPrice int
 }{
-	9: {"梧桐广场", 520_000}, 29: {"云杉公园", 480_000},
-	34: {"金桥东站", 560_000}, 47: {"科创中心", 600_000},
-	66: {"湖畔驿站", 560_000}, 87: {"晴空广场", 520_000},
-	93: {"向阳西站", 480_000}, 108: {"南园广场", 520_000},
+	9: {"梧桐广场", 320_000, 520_000}, 29: {"云杉公园", 300_000, 480_000},
+	34: {"金桥东站", 340_000, 560_000}, 47: {"科创中心", 360_000, 600_000},
+	66: {"湖畔驿站", 340_000, 560_000}, 87: {"晴空广场", 320_000, 520_000},
+	93: {"向阳西站", 300_000, 480_000}, 108: {"南园广场", 320_000, 520_000},
 }
 var Sites = makeBoard()
 
@@ -108,7 +113,7 @@ func makeBoard() (a [Loop]Site) {
 			}
 			price := s.Price + (j%3)*10_000
 			a[i] = Site{Anchor: i, Zone: i / 30, Kind: "small", Street: s.Name, Name: fmt.Sprintf("%s %d 号", s.Name, j+1),
-				Price: price, Base: price / 10, Note: "小地占一格，同街区每多持有一宗小地，租金增加 20%"}
+				Price: price, previousPrice: s.previousPrice + (j%3)*10_000, Base: price / 10, Note: "小地占一格，同街区每多持有一宗小地，租金增加 20%"}
 		}
 	}
 	for center, corner := range corners {
@@ -117,7 +122,7 @@ func makeBoard() (a [Loop]Site) {
 			if a[i].Kind != "road" {
 				panic("corner overlaps another site")
 			}
-			a[i] = Site{Anchor: center, Zone: center / 30, Kind: "large", Name: name, Price: price, Base: price / 4,
+			a[i] = Site{Anchor: center, Zone: center / 30, Kind: "large", Name: name, Price: price, previousPrice: corner.previousPrice, Base: price / 4,
 				Note: "转角大地占连续三格，共用一份产权。独立计租，不参与街区加成。"}
 		}
 	}
@@ -135,6 +140,18 @@ func (s Site) Limit() int {
 }
 func (g *Game) site(pos int) Site {
 	s := Sites[pos]
+	if s.Land() {
+		// Scale by the original table size. Bankruptcy never reprices remaining titles.
+		if g.LandVersion < 2 {
+			s.Price = s.previousPrice
+		} else {
+			s.Price = s.Price * (100 + 20*(len(g.Players)-2)) / 100
+		}
+		s.Base = s.Price / 10
+		if s.Kind == "large" {
+			s.Base = s.Price / 4
+		}
+	}
 	if s.Kind == "large" && g.LandVersion == 0 {
 		// A saved room keeps its original quotes and book values.
 		s.Price = 280_000 + (s.Anchor/5%5)*20_000
@@ -152,12 +169,9 @@ func canonical(i int) bool { return i >= 0 && i < Loop && Sites[i].Anchor == i }
 
 var Districts = [4]string{"文创园", "商务区", "生活街", "科技港"}
 var Stocks = [4]string{"拾光传媒", "汇金商业", "四季生活", "云创科技"}
-var History = [4][]int{
-	{1018, 1034, 1011, 990, 984, 994, 1003, 1021, 1014, 991, 987, 1000},
-	{1236, 1224, 1195, 1188, 1194, 1210, 1220, 1202, 1182, 1201, 1215, 1200},
-	{874, 884, 869, 889, 912, 899, 905, 883, 876, 897, 889, 900},
-	{1092, 1077, 1093, 1079, 1057, 1070, 1062, 1083, 1102, 1111, 1106, 1100},
-}
+
+// The lobby preview is separate from every live room's quote history.
+var History = openingHistory(1)
 
 type Tool struct {
 	Name   string `json:"name"`
@@ -166,21 +180,22 @@ type Tool struct {
 }
 
 var Tools = map[string]Tool{
-	"plan":    {"指定步数卡", "代替掷骰，选 1–6 格立即出发。用过其他道具也能指定步数，遇到对手的路障会提前停下。", "steps"},
-	"bike":    {"自行车", "掷两颗骰子，走 2–12 格。随后两期内不能使用载具。", ""},
-	"car":     {"汽车", "掷三颗骰子，走 3–18 格。随后三期内不能使用载具。", ""},
-	"meet":    {"路障", "在前方或后方 1–6 格放置，不限产权。自己可通过。首次截停对手后立即消失。提前截停不触发稽查岗和急诊入口。", "road"},
+	"plan":    {"指定步数卡", "代替掷骰，选 1–6 格立即出发。用过其他道具也能指定步数，遇到路障会提前停下。", "steps"},
+	"bike":    {"自行车", "消耗一张自行车卡，掷两颗骰子，走 2–12 格。", ""},
+	"car":     {"汽车", "消耗一张汽车卡，掷三颗骰子，走 3–18 格。", ""},
+	"meet":    {"路障", "在前方或后方 1–6 格放置，不限产权。拦停第一个经过的人，包括自己，随后立即消失。提前截停不触发稽查岗和急诊入口。", "road"},
 	"build":   {"指定升级卡", "自己回合任选一宗自有地产，按正常费用升一级。无主地必须先落脚购买。每回合一次，不占掷骰或其他用卡次数。", "upgrade"},
-	"take":    {"强制收购卡", "停在对手任意等级的住宅、宾馆、加油站或研究中心，可支付基础地价的 150% 加已有楼层的升级费，保留楼级，免去本次费用与停留。公园和待拆建筑除外，占用主动道具次数。", "landing"},
+	"take":    {"强制收购卡", "停在对手任意等级的住宅、宾馆、加油站或研究中心，可支付基础地价的 130% 加已有楼层的升级费，保留楼级，免去本次费用与停留。公园和待拆建筑除外，占用主动道具次数。", "landing"},
 	"pass":    {"免租卡", "自动抵扣一次住宅租金或一天房费，不能抵扣加油费。", "passive"},
 	"reverse": {"反向卡", "切换自己或一名对手的行进方向，持续到下次反向。用卡后仍可掷骰，回程支路始终单向。", "player"},
 	"proof":   {"免处罚卡", "坐牢或住院时自动使用，免去本次停留。", "passive"},
 	"pit":     {"地雷", "在前方或后方 1–6 格放置，不限产权。经过安全，首位停在该格的人住院 3 天（包括自己），地雷随即消失。免处罚也会消耗地雷。", "road"},
 	"wreck":   {"拆楼卡", "用扳手点中对手的建筑立即拆除，右键取消选楼。原业主全额收回购地和付费升级款，地块重新待售。防拆盾可自动抵挡一次。", "demolish"},
 	"lower":   {"降级卡", "立即让对手的一栋建筑降低一级，降至零级时拆除，原业主收回购地和付费升级款，地块无主待售。", "occupied"},
+	"steal":   {"偷窃卡", "自动选最近的在场对手，同距按座次。偷取 5 万加对方每宗房产 1 万，最多 20 万。现金不足只拿现有现金，不卖资产。掷骰前可用，买地或升级差钱时也可补足。", "nearest"},
 	"guard":   {"防拆盾", "自动抵挡一次拆除、降层或街区改造，每张保护一宗地。", "passive"},
 }
-var allCards = []string{"plan", "bike", "car", "meet", "build", "take", "pass", "reverse", "proof", "pit", "lower", "guard", "wreck"}
+var allCards = []string{"plan", "bike", "car", "meet", "build", "take", "pass", "reverse", "proof", "pit", "lower", "guard", "wreck", "steal"}
 
 func (g *Game) cards() []string {
 	var out []string
@@ -215,15 +230,15 @@ type Building struct {
 }
 
 // Level zero is an empty plot. The viewer uses the same level rates as settlement.
-var rentRates = [...]int{0, 100, 120, 140, 160, 180}
+var rentRates = [...]int{0, 100, 150, 210, 280, 360}
 
 // Include every simultaneous street, park, district and festival bonus.
 // Upgrades raise the ceiling even on a fully developed street.
-var rentCaps = [...]int{0, 27_000, 32_000, 37_000, 41_000, 45_000}
+var rentCaps = [...]int{0, 25_000, 34_000, 44_000, 56_000, 68_000}
 
 var Buildings = []Building{
 	{"hotel", "宾馆", "转盘入住 1–3 天，逐日付房费，每天停一次行动"},
-	{"park", "公园", "建成即为两侧最近的住宅街加租 15% / 30% / 45%，分得加租部分的 10%，每笔合计最多 2,000。踩到无效果"},
+	{"park", "公园", "建成即为两侧最近的住宅街加租 15% / 30% / 45%，分得加租部分的 10%，每笔合计最多 2,000。访客免租"},
 	{"gas", "加油站", "收基础油费加转盘每点 2,000，不限行。每 10 期送车卡，一级自行车，二级汽车，三级各一张"},
 	{"lab", "研究中心", "不收租，落脚免费。每 10 期末按等级产出 1、2、3 道具点"},
 }
@@ -246,11 +261,11 @@ func Catalog() any {
 	return map[string]any{
 		"events": EventBook, "eventMS": EventMS,
 		"cityBook": CityBook, "showTimes": BulletinMS, "monthLength": MonthLength, "encouragement": encouragement,
-		"shopLimit": ShopLimit, "rentCaps": rentCaps, "fuelStep": FuelStep, "pointPrices": PointPrices, "shopBonus": ShopBonus, "mayorInterval": MayorInterval, "mayorPoints": MayorPoints, "rideRest": RideRest, "startPoints": StartPoints, "cards": allCards, "sites": Sites, "streets": Streets, "districts": Districts, "tools": Tools, "history": History, "stocks": Stocks,
+		"shopLimit": ShopLimit, "rentCaps": rentCaps, "fuelStep": FuelStep, "pointPrices": PointPrices, "shopBonus": ShopBonus, "mayorInterval": MayorInterval, "mayorPoints": MayorPoints, "mayorCash": MayorCash, "startPoints": StartPoints, "cards": allCards, "sites": Sites, "streets": Streets, "districts": Districts, "tools": Tools, "history": History, "stocks": Stocks,
 		"buildings": Buildings, "rentRates": rentRates, "hazards": Hazards, "ticketPrice": TicketPrice, "numbers": Numbers, "rules": DefaultRules(),
 		"ticketLimit": TicketLimit, "jackpotBase": JackpotBase, "drawInterval": DrawInterval, "shareLimit": ShareLimit, "priceLimit": PriceLimit, "shockLimit": ShockLimit,
 		"hotelRates": hotelRates, "fuelRates": fuelRates, "parkRate": ParkRate, "parkShare": ParkSharePercent, "parkCap": ParkShareCap, "waitLimit": WaitLimit, "neighbors": parkNeighbors,
 		"startCash": StartCash, "maxWealthGoal": MaxWealthGoal, "handLimit": HandLimit, "lot": Lot,
-		"stipend": Stipend, "operatingBase": OperatingBase, "housingAllowance": HousingAllowance, "housingLimit": HousingLimit, "reliefInterval": ReliefInterval, "liquidTarget": LiquidTarget, "reliefCap": ReliefCap,
+		"inspectionBonus": InspectionBonus, "takeoverPercent": takeoverPercent,
 	}
 }

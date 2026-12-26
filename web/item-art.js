@@ -1,6 +1,16 @@
 // The same miniature appears on the card, in the shop and on its detail page.
 // Plain fills keep the drawings self-contained when several copies share a page.
 const art = {
+  steal: `<path d="M13 33 10 9q13-4 23 9h18Q62 4 74 9l-3 24" fill="#514565"/>
+    <path d="m16 27-1-12 12 6m41 6 1-12-12 6" fill="#ffa993"/>
+    <path d="M4 40q4-19 27-24l11 6 11-6q23 5 27 24-13 16-38 18Q17 56 4 40" fill="#ad94d1"/>
+    <path d="M6 39q16-18 36-7 20-11 36 7L54 55H30z" fill="#3e3157"/>
+    <path d="M20 34q11-2 16 9-10 2-16-9m44 0q-11-2-16 9 10 2 16-9" fill="#fff6ea"/>
+    <path d="M19 47q6 2 14-4l9-7 9 7q8 6 14 4-24 22-46 0" fill="#fff3e5"/>
+    <path d="M36 45q6-3 12 0-6 10-12 0" fill="#452b56"/>
+    <circle cx="61" cy="52" r="14" fill="#ffca42" stroke="#ba6527" stroke-width="3"/>
+    <path d="m61 43 7 9-7 9-7-9z" fill="#fff1ad"/>
+    <path d="m14 51 2 6 6 2-6 2-2 6-2-6-6-2 6-2z" fill="#ffe587"/>`,
   bike: `<g fill="#f9ffff" stroke="#264956" stroke-width="4.5">
      <circle cx="20" cy="47" r="14"/><circle cx="64" cy="47" r="14"/></g>
     <path d="M20 47 32 26 42 47H20m22 0 12-22H32" fill="none" stroke="#da6b22" stroke-width="5"/>

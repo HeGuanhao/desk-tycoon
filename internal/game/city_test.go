@@ -78,7 +78,6 @@ func TestCityCardSetAndCaps(t *testing.T) {
 			g.Players[2].Cash -= 90_000
 			g.Players[1].Hand = make([]string, HandLimit)
 			g.Players[2].Points = 0
-			g.Players[0].RideReady = 6
 			g.revalue()
 			ids := g.cityOrder()
 			for i := 0; i < 4; i++ {
@@ -97,13 +96,14 @@ func TestCityCardSetAndCaps(t *testing.T) {
 				t.Fatal(e)
 			}
 			for i, p := range g.Players {
-				if absRate(old[i].Cash-p.Cash) > 18_000 || p.Points < 0 || p.Cash < 0 || p.Wait != old[i].Wait || p.Out != old[i].Out || p.RideReady < old[i].RideReady || len(p.Hand) > HandLimit {
+				if (info.ID != "equalizer" && old[i].Cash != p.Cash) || absRate(old[i].Cash-p.Cash) > 50_000 || p.Points < 0 || p.Cash < 0 || p.Wait != old[i].Wait || p.Out != old[i].Out || len(p.Hand) > HandLimit {
 					t.Fatal("impact too large", p)
 				}
 			}
 			switch info.ID {
 			case "equalizer":
-				if old[0].Cash-g.Players[0].Cash != 10000 || g.Players[2].Cash-old[2].Cash != 10000 || old[1].Cash != g.Players[1].Cash {
+				want := (old[0].Worth - old[2].Worth) / 20 / 1000 * 1000
+				if old[0].Cash-g.Players[0].Cash != want || g.Players[2].Cash-old[2].Cash != want || old[1].Cash != g.Players[1].Cash {
 					t.Fatal("not bounded", g.Players)
 				}
 				g.Players[0].Cash = 9999
@@ -115,9 +115,20 @@ func TestCityCardSetAndCaps(t *testing.T) {
 					t.Fatal("full bag")
 				}
 			case "walk":
-				if g.Players[0].RideReady != 6 || g.Players[1].RideReady != g.Round+2 {
-					t.Fatal("vehicle deadline")
+				g.City = append(g.City, e)
+				if g.walkOnly() {
+					t.Fatal("closed one period early")
 				}
+				g.Round++
+				g.Players[0].Hand = []string{"bike", "car"}
+				for _, card := range g.Players[0].Hand {
+					rejectProperty(t, g, Action{Type: "card", Card: card})
+				}
+				g.Round++
+				if g.walkOnly() {
+					t.Fatal("closure lasted more than one period")
+				}
+				check(t, g, Action{Type: "card", Card: "car"})
 			case "typo", "liftoff":
 				count := 0
 				for i, h := range g.History {
@@ -145,7 +156,7 @@ func TestLanternsPayOnceAndNeverChangeRents(t *testing.T) {
 	a, b, dividend := g.rent(1), g.rent(2), g.Plots[1].ParkFee
 	g.Round = 12
 	e := g.applyCity("lanterns", g.cityOrder())
-	if e.Until != 0 || e.Street != Sites[1].Street || g.Players[1].Cash != StartCash+12000 || g.Players[0].Cash != StartCash+6000 || g.Players[2].Cash != StartCash+6000 {
+	if e.Until != 0 || e.Street != Sites[1].Street || g.Players[1].Points != StartPoints+3 || g.Players[0].Points != StartPoints+1 || g.Players[2].Points != StartPoints+1 {
 		t.Fatal(e, g.Players)
 	}
 	for _, until := range []int{0, 15} { // including a legacy, unexpired receipt
@@ -167,7 +178,7 @@ func TestCityNewsAloneCannotWin(t *testing.T) {
 	for i := int64(0); i < 150; i++ {
 		g := fresh()
 		g.Round = 12
-		g.Rules.WealthGoal = 1_300_000
+		g.Rules.WealthGoal = StartCash + 100_000
 		g.Players[0].Shares[0] = 10
 		g.Players[0].Cash = g.Rules.WealthGoal - 10*g.Prices[0] - 1
 		g.Players[0].Basis[0] = g.Prices[0]
@@ -279,7 +290,7 @@ func TestMonthlyEncouragementOnceOnCloseAndReload(t *testing.T) {
 	g.endTurn()
 	m := g.Months[0]
 	r := m.Rows[2]
-	if r.Who != 0 || r.Bonus != 50_000 || r.Worth != StartCash-150_000+Stipend || r.Cash+r.Bonus != g.Players[0].Cash || r.Worth+r.Bonus != g.Players[0].Worth || m.Rows[0].Bonus != 0 {
+	if r.Who != 0 || r.Bonus != 50_000 || r.Worth != StartCash-150_000+MayorCash || r.Cash+r.Bonus != g.Players[0].Cash || r.Worth+r.Bonus != g.Players[0].Worth || m.Rows[0].Bonus != 0 {
 		t.Fatal(m, g.Players)
 	}
 	before := g.Players[0].Cash

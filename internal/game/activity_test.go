@@ -41,7 +41,7 @@ func TestActivityRestoresPendingPropertyAndSeparatesPrice(t *testing.T) {
 		t.Fatal("missing or repeated receipt")
 	}
 	r := g.Activity[0]
-	if r.Kind != "buy" || r.Who != 0 || r.Pos != 1 || r.Level != 1 || r.Street != 20 || !slices.Equal(r.Linked, []int{1, 2}) || r.Paid != Sites[1].Price || r.Cash[0] != Salary-r.Paid || len(r.Changes) != 1 || r.Changes[0].Pos != 1 || g.Last.Card != "plan" {
+	if r.Kind != "buy" || r.Who != 0 || r.Pos != 1 || r.Level != 1 || r.Street != 20 || !slices.Equal(r.Linked, []int{1, 2}) || r.Paid != g.site(1).Price || r.Cash[0] != Salary-r.Paid || len(r.Changes) != 1 || r.Changes[0].Pos != 1 || g.Last.Card != "plan" {
 		t.Fatalf("purchase %+v", r)
 	}
 }

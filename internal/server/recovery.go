@@ -88,6 +88,7 @@ func (r *room) recoverLocal(version uint64, now time.Time) (int, error) {
 		return -1, errors.New("进度已更新，请刷新备份后重新选择")
 	}
 	m := newMember(prior.Name, now)
+	m.Role = prior.Role
 	m.localOwner = true
 	m.lastPost = prior.lastPost
 	r.members[id] = m

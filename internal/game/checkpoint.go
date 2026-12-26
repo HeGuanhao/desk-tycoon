@@ -28,10 +28,10 @@ func (g *Game) Checkpoint() Checkpoint {
 func (c Checkpoint) Restore(seed int64) (*Game, error) {
 	g := c.State
 	invalid := errors.New("对局存档无效或与当前版本不匹配")
-	if g == nil || !g.Rules.ValidGoal() || len(g.Players) < 2 || len(g.Players) > 4 || len(g.Players) != len(c.Hands) ||
+	if g == nil || !g.validSavedGoal() || len(g.Players) < 2 || len(g.Players) > 4 || len(g.Players) != len(c.Hands) ||
 		g.Current < 0 || g.Current >= len(g.Players) || g.First < 0 || g.First >= len(g.Players) ||
 		(!g.Rules.DrawFirst && g.First != 0) || g.Round < 1 || g.Round > g.Rounds ||
-		g.LandVersion < 0 || g.LandVersion > 1 || g.MarketVersion < 0 || g.MarketVersion > 1 || g.Cost < 0 || g.Players[g.Current].Out {
+		g.LandVersion < 0 || g.LandVersion > 2 || g.MarketVersion < 0 || g.MarketVersion > 1 || g.Cost < 0 || g.Players[g.Current].Out {
 		return nil, invalid
 	}
 	validPlayer := func(i int) bool { return i >= 0 && i < len(g.Players) }
@@ -94,7 +94,7 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 				return nil, invalid
 			}
 		}
-		if p.Points < 0 || p.RideReady < 0 || p.RideReady > g.Rounds+7 {
+		if p.Points < 0 {
 			return nil, invalid
 		}
 		for j, n := range p.Shares {
@@ -190,7 +190,7 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 			// Some early rebuilds left the type blank. Recover the service
 			// from the old tariff; the original default large lot is a hotel.
 			g.Plots[i].Building = "hotel"
-			if b.Rent == fuelRates[b.Level] || b.Rent == 3000+2000*b.Level {
+			if b.Rent == fuelRates[b.Level] || b.Rent == 46000+4000*b.Level || b.Rent == 3000+2000*b.Level {
 				g.Plots[i].Building = "gas"
 			}
 		}
@@ -223,10 +223,14 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 		}
 	}
 	p := g.Players[g.Current]
-	if g.Phase != "target" && g.Choice != "" || p.Stay != nil {
+	if g.Phase != "target" && g.Choice != "" || (g.Phase != "debt" && (p.Stay != nil || g.Debt != nil)) {
 		return nil, invalid
 	}
 	switch g.Phase {
+	case "debt":
+		if !g.validDebt() {
+			return nil, invalid
+		}
 	case "roll":
 		if p.Wait != 0 {
 			return nil, invalid
@@ -267,6 +271,15 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 	if g.Phase == "take" && p.Pos < Loop && g.Plots[Sites[p.Pos].Anchor].Building == "park" {
 		// A pre-fix save could be waiting for a park takeover choice.
 		skipObsolete = true
+	}
+	// A room saved at an older 150% takeover prompt can still resume.
+	// Convert only that exact quote and validate the landing as usual.
+	if g.Phase == "take" && p.Pos < Loop && !skipObsolete {
+		i := Sites[p.Pos].Anchor
+		base := g.site(i).Price
+		if g.Cost == base*3/2+(g.Plots[i].Level-1)*g.improvementCost(i) {
+			g.Cost = g.takeoverCost(i)
+		}
 	}
 	if skipObsolete {
 		if m := g.Last; m == nil || m.To != p.Pos || m.Who != g.Current || m.Serial != g.Serial {

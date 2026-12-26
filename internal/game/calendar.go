@@ -5,7 +5,7 @@ package game
 const MonthLength = 30
 const encouragement = 50_000
 
-var BulletinMS = map[string]int{"mayor": 3000, "draw": 5600, "city": 4000, "month": 7200}
+var BulletinMS = map[string]int{"mayor": 3000, "draw": 6000, "city": 4000, "month": 7200}
 
 type Calendar struct {
 	Due      int             `json:"due,omitempty"`
@@ -37,12 +37,13 @@ type MonthRow struct {
 }
 
 type MonthlyReport struct {
-	Output  []Production `json:"output,omitempty"`
-	Serial  int          `json:"serial"`
-	Round   int          `json:"round"`
-	From    int          `json:"from"`
-	Partial bool         `json:"partial,omitempty"`
-	Rows    []MonthRow   `json:"rows"` // frozen in the room's ordinary ranking order
+	MayorCash int          `json:"mayorCash,omitempty"`
+	Output    []Production `json:"output,omitempty"`
+	Serial    int          `json:"serial"`
+	Round     int          `json:"round"`
+	From      int          `json:"from"`
+	Partial   bool         `json:"partial,omitempty"`
+	Rows      []MonthRow   `json:"rows"` // frozen in the room's ordinary ranking order
 }
 
 func (g *Game) openMonth(first int) {
@@ -71,6 +72,7 @@ func (g *Game) closeMonth() {
 	for _, effect := range g.Effects {
 		if effect.Card == "mayor" && effect.Round == g.Round {
 			report.Output = effect.Output
+			report.MayorCash = effect.MayorCash
 		}
 	}
 	for _, id := range g.Ranking {

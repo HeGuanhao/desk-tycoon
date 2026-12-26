@@ -31,6 +31,7 @@ type request struct {
 	Code    string      `json:"code"`
 	Token   string      `json:"token"`
 	Name    string      `json:"name"`
+	Role    *int        `json:"role,omitempty"`
 	Limit   int         `json:"limit"`
 	Rounds  int         `json:"rounds"`
 	Quick   bool        `json:"quick"`
@@ -42,6 +43,7 @@ type request struct {
 
 type member struct {
 	Name       string `json:"name"`
+	Role       int    `json:"role"`
 	Bot        bool   `json:"bot"`
 	Auto       bool   `json:"auto"`
 	Online     bool   `json:"online"`
@@ -183,7 +185,37 @@ func (r *room) view(id int, now time.Time, login bool) snapshot {
 	return s
 }
 
+// Character selection is cosmetic. Authentication, the host, turn order
+// and all economic records stay attached to the original seat.
+func (r *room) chooseRole(choice *int, seat int) (int, error) {
+	var used [4]bool
+	for i, m := range r.members {
+		if i != seat {
+			used[m.Role] = true
+		}
+	}
+	if choice != nil {
+		if *choice < 0 || *choice >= len(used) {
+			return -1, errors.New("请选择棋盘上的四个角色之一")
+		}
+		if used[*choice] {
+			return -1, errors.New("这个角色已有人使用，请换一个角色")
+		}
+		return *choice, nil
+	}
+	for role, taken := range used {
+		if !taken {
+			return role, nil
+		}
+	}
+	return -1, errors.New("没有可用角色")
+}
+
 func (r *room) enter(name string, now time.Time) (int, error) {
+	return r.enterAs(name, nil, now)
+}
+
+func (r *room) enterAs(name string, choice *int, now time.Time) (int, error) {
 	if r.expired {
 		return -1, errSession
 	}
@@ -202,7 +234,13 @@ func (r *room) enter(name string, now time.Time) (int, error) {
 			return -1, errors.New("该署名已在使用，换一个试试")
 		}
 	}
-	r.members = append(r.members, newMember(name, now))
+	role, err := r.chooseRole(choice, -1)
+	if err != nil {
+		return -1, err
+	}
+	m := newMember(name, now)
+	m.Role = role
+	r.members = append(r.members, m)
 	r.lastSeen = now
 	r.notify()
 	return len(r.members) - 1, nil
@@ -263,7 +301,8 @@ func (r *room) start(now time.Time) {
 			}
 		}
 		if !used {
-			r.members = append(r.members, member{Name: name, Bot: true})
+			role, _ := r.chooseRole(nil, -1) // at most three seats filled here
+			r.members = append(r.members, member{Name: name, Role: role, Bot: true})
 		}
 	}
 	names := make([]string, len(r.members))
@@ -305,7 +344,7 @@ func (r *room) leave(id int, now time.Time) {
 			r.elect()
 		}
 	} else {
-		r.members[id] = member{Name: r.members[id].Name, Bot: true}
+		r.members[id] = member{Name: r.members[id].Name, Role: r.members[id].Role, Bot: true}
 		if id == r.host {
 			r.elect()
 		}
@@ -384,6 +423,15 @@ func (r *room) apply(id int, a request, now time.Time) error {
 		}
 	}
 	switch a.Type {
+	case "role":
+		if r.g != nil || a.Role == nil {
+			return errors.New("只能在准备区选择角色")
+		}
+		role, err := r.chooseRole(a.Role, id)
+		if err != nil {
+			return err
+		}
+		r.members[id].Role = role
 	case "botSpeed":
 		if !validSpeed(a.Arg) {
 			return errors.New("请选择可用的人机倍速")
@@ -392,7 +440,7 @@ func (r *room) apply(id int, a request, now time.Time) error {
 		r.schedule(now)
 	case "settings":
 		if a.Rules != nil && !a.Rules.ValidGoal() {
-			return errors.New("总资产目标应为 121 至 9999 万的整数，或选择期满排名")
+			return errors.New("总资产目标应为 301 至 9999 万的整数，或选择期满排名")
 		}
 		if r.g != nil || !settings(a.Limit, a.Rounds) || a.Limit < len(r.members) {
 			return errors.New("人数或周期设置无效")
@@ -466,9 +514,7 @@ func (r *room) applyGame(id int, a game.Action, now time.Time) error {
 		r.readyAt = now.Add(time.Duration(pace.ThrowMS+pace.TravelMS+480) * time.Millisecond * 100 / time.Duration(rate))
 		// Reserve reading time for everyone, even at 2× bot speed. Human
 		// actions and the room subscription never wait for acknowledgements.
-		if events := r.g.Events; len(events) > 0 && events[len(events)-1].Serial == m.Serial {
-			r.readyAt = r.readyAt.Add(game.EventMS * time.Millisecond)
-		}
+		r.readyAt = r.readyAt.Add(time.Duration(r.g.EventDelay(m.Serial)) * time.Millisecond)
 	}
 	// The next bot waits for shared announcements even when a purchase,
 	// rather than the original roll, closed the period. Human turns have no timer.

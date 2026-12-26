@@ -5,10 +5,16 @@ import (
 	"fmt"
 )
 
+const takeoverPercent = 130
+
+func takeoverLand(price int) int {
+	return price * takeoverPercent / 100
+}
+
 // Only the land carries the takeover premium. Floors are transferred once
 // at their construction price; a second takeover never compounds the premium.
 func (g *Game) takeoverCost(i int) int {
-	return g.site(i).Price*3/2 + (g.Plots[i].Level-1)*g.improvementCost(i)
+	return takeoverLand(g.site(i).Price) + (g.Plots[i].Level-1)*g.improvementCost(i)
 }
 
 // Only the actual stop can open a land decision. The center and both road
@@ -47,7 +53,7 @@ func (g *Game) validPropertyOffer() bool {
 	// An intervening paid card can leave only "skip" affordable. Also
 	// allow declining a pre-v1.3.1 offer made against the old free card.
 	return phase != "" && phase == g.Phase && cost == g.Cost &&
-		(p.Cash >= cost || g.UpgradeUsed || (g.LandVersion == 0 && phase == "upgrade" && p.has("build")))
+		(p.Cash >= cost || g.canBridge(phase, cost) || g.UpgradeUsed || (g.LandVersion == 0 && phase == "upgrade" && p.has("build")))
 }
 
 func (g *Game) decideProperty(a Action) error {
@@ -58,6 +64,9 @@ func (g *Game) decideProperty(a Action) error {
 	s := g.site(p.Pos)
 	b := &g.Plots[s.Anchor]
 
+	if a.Type == "card" && a.Card == "steal" {
+		return g.useSteal(a.Arg)
+	}
 	if a.Type == "skip" {
 		if g.Phase == "take" {
 			g.Cost = 0
@@ -108,14 +117,14 @@ func (g *Game) decideProperty(a Action) error {
 		}
 		b.Owner, b.Level, b.Building, b.Entry, b.Invested = g.Current, 1, building, cost, cost
 		g.development[s.Zone]++
-		g.change(g.Current, -cost, "购入%s，建成%s", s.Name, label)
+		g.plotChange(g.Current, s.Anchor, -cost, "购入%s，建成%s", s.Name, label)
 	case "upgrade":
 		g.paidFloor(s.Anchor)
 	case "take":
-		g.change(g.Current, -cost, "并购%s", s.Name)
-		g.change(b.Owner, cost, "转让%s", s.Name)
+		g.plotChange(g.Current, s.Anchor, -cost, "并购%s", s.Name)
+		g.plotChange(b.Owner, s.Anchor, cost, "转让%s", s.Name)
 		g.checkoutGuests(s.Anchor)
-		b.Owner, b.Entry, b.Invested = g.Current, s.Price*3/2, cost
+		b.Owner, b.Entry, b.Invested = g.Current, takeoverLand(s.Price), cost
 	}
 	if g.Phase == "buy" || g.Phase == "take" {
 		g.recordPurchase(g.Current, s.Kind == "large")
@@ -168,7 +177,7 @@ func (g *Game) paidFloor(i int) {
 	cost := g.improvementCost(i)
 	g.Plots[i].Invested += cost
 	g.addFloor(i)
-	g.change(g.Current, -cost, "%s 升至 %d 级", Sites[i].Name, g.Plots[i].Level)
+	g.plotChange(g.Current, i, -cost, "%s 升至 %d 级", Sites[i].Name, g.Plots[i].Level)
 }
 
 // Event grants have the same book value as paid floors, but are not refundable.

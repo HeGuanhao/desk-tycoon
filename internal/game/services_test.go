@@ -90,19 +90,13 @@ func TestFuelChargesBaseAndStepWithoutLock(t *testing.T) {
 			p := &g.Players[0]
 			p.Hand = []string{"pass", "bike", "car"}
 			check(t, g, Action{Type: "accept"})
-			if g.Visit.Roll != roll || p.RideReady > g.Round || p.Stay != nil || p.Wait > 0 || !p.has("pass") || g.Visit.Paid != fuelRates[level]+roll*FuelStep || g.Visit.Paid >= hotelRates[level] {
+			if g.Visit.Roll != roll || p.Stay != nil || p.Wait > 0 || !p.has("pass") || g.Visit.Paid != fuelRates[level]+roll*FuelStep || g.Visit.Paid >= hotelRates[level] {
 				t.Fatal("gas", g.Visit, p)
 			}
 			g.Current = 0
 			g.begin()
 			check(t, g, Action{Type: "card", Card: "bike"})
 		}
-	}
-	g := visitService(t, "gas", 3, 1)
-	g.Players[0].RideReady = 5
-	check(t, g, Action{Type: "accept"})
-	if g.Players[0].RideReady != 5 {
-		t.Fatal("gas shortened an existing cooldown")
 	}
 }
 func TestParkBenefitsBothStreetsRegardlessOfOwner(t *testing.T) {
@@ -111,12 +105,12 @@ func TestParkBenefitsBothStreetsRegardlessOfOwner(t *testing.T) {
 	owned(g, 1, 0, 1, "house")
 	owned(g, 12, 2, 1, "house")
 	owned(g, 19, 1, 1, "house")
-	if g.rent(9) != 0 || g.rent(1) != Sites[1].Base*130/100 || g.rent(12) != Sites[12].Base*130/100 || g.rent(19) != Sites[19].Base || g.Plots[1].ParkBonus != 30 {
+	if g.rent(9) != 0 || g.rent(1) != g.site(1).Base*130/100 || g.rent(12) != g.site(12).Base*130/100 || g.rent(19) != g.site(19).Base || g.Plots[1].ParkBonus != 30 {
 		t.Fatal("park reach")
 	}
 	owned(g, 2, 0, 1, "house")
 	g.revalue()
-	if g.rent(1) != Sites[1].Base*150/100 || g.Plots[1].Bonus != 20 {
+	if g.rent(1) != g.site(1).Base*150/100 || g.Plots[1].Bonus != 20 {
 		t.Fatal("stacking")
 	}
 	g.move(9, nil)

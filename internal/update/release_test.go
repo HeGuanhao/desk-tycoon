@@ -138,7 +138,7 @@ func TestLocalExplicitUpdateOnly(t *testing.T) {
 	manifest := signedFixture(t, testKey(t), fixture().Tag, testData)
 	dir := t.TempDir()
 	var downloads, installs atomic.Int32
-	options := Options{Current: "v1.9.0", Dir: dir, Data: dir, Auto: true, Install: func(path, tag string, hash [32]byte) error {
+	options := Options{Current: "v1.9.0", Dir: dir, Data: dir, Auto: true, Install: func(path, tag string, hash [32]byte, automatic bool) error {
 		data, err := os.ReadFile(path)
 		if err != nil || string(data) != testData || tag != "v1.10.0" || sha256.Sum256(data) != hash {
 			t.Error("bad hand-off")
@@ -244,7 +244,7 @@ func TestCancelDownloadBeforeInstall(t *testing.T) {
 	valid := signedFixture(t, testKey(t), tag, testData)
 	started := make(chan struct{})
 	var installs atomic.Int32
-	m := New(ctx, Options{Current: "v1.2.0", Data: dir, Dir: dir, Install: func(path, tag string, hash [32]byte) error {
+	m := New(ctx, Options{Current: "v1.2.0", Data: dir, Dir: dir, Install: func(path, tag string, hash [32]byte, automatic bool) error {
 		installs.Add(1)
 		return errFile
 	}})
@@ -309,5 +309,78 @@ func TestManagerDoesNotOfferUnsignedRelease(t *testing.T) {
 	s := m.Snapshot()
 	if s.Message != ErrSignature.Error() || s.SHA256 != "" || s.Latest != "" || s.Size != 0 {
 		t.Fatal("unsigned release advertised")
+	}
+}
+
+func TestAutoInstallConsentAndBusyRecheck(t *testing.T) {
+	tag := fixture().Tag
+	manifest := signedFixture(t, testKey(t), tag, testData)
+	for _, test := range []struct {
+		name                                                  string
+		initialBusy, joinDuringDownload, manual, badSignature bool
+		wantDownloads, wantInstalls                           int32
+		phase                                                 string
+	}{
+		{"idle", false, false, false, false, 1, 1, "error"},
+		{"existing room", true, false, false, false, 0, 0, "available"},
+		{"new room", false, true, false, false, 1, 0, "available"},
+		{"manual check", false, false, true, false, 0, 0, "available"},
+		{"bad signature", false, false, false, true, 0, 0, "error"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			var downloads, installs atomic.Int32
+			var busy atomic.Bool
+			busy.Store(test.initialBusy)
+			opts := Options{Data: dir, Dir: dir, Current: "v1.6.0", Auto: true, Idle: func() bool { return !busy.Load() },
+				Install: func(path, version string, digest [32]byte, automatic bool) error {
+					if !automatic || version != tag || digest != sha256.Sum256([]byte(testData)) {
+						t.Error("bad handoff")
+					}
+					installs.Add(1)
+					return errFile // simulate failed restart so the test reaches a terminal state
+				},
+			}
+			setup := New(context.Background(), opts)
+			if setup.Snapshot().AutoInstall || setup.automatic(true) != nil {
+				t.Fatal("opt-in not respected")
+			}
+			m := New(context.Background(), opts)
+			if !m.Snapshot().AutoInstall {
+				t.Fatal("lost consent")
+			}
+			m.client.Transport = transport(func(req *http.Request) *http.Response {
+				switch req.URL.String() {
+				case latestURL:
+					return response(200, string(raw(fixture())))
+				case releasePath + tag + "/" + ManifestName:
+					if test.badSignature {
+						return response(200, "{}")
+					}
+					return response(200, manifest)
+				case releasePath + tag + "/" + binaryName:
+					downloads.Add(1)
+					if test.joinDuringDownload {
+						busy.Store(true)
+					}
+					return response(200, testData)
+				}
+				return response(404, "")
+			})
+			if test.manual {
+				if err := m.startCheck(); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				m.Start()
+			}
+			waitFor(t, m, test.phase)
+			if downloads.Load() != test.wantDownloads || installs.Load() != test.wantInstalls {
+				t.Fatal("unexpected automatic update", downloads.Load(), installs.Load())
+			}
+			if m.auto(false) != nil || m.auto(true) != nil || New(context.Background(), opts).Snapshot().AutoInstall {
+				t.Fatal("opt-out not persistent")
+			}
+		})
 	}
 }

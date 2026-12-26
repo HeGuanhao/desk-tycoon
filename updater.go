@@ -27,12 +27,12 @@ import (
 const resumeKey = "DESK_TYCOON_UPDATE_RESUME"
 
 var (
-	errSaveUpdate    = errors.New("对局保存失败，当前服务继续运行。请检查存档目录后再试。")
-	errInstall       = errors.New("无法替换程序，请检查文件夹写入权限或文件占用。当前版本仍可使用。")
-	errBackup        = errors.New("无法使用程序旁的 .bak 备份文件，请将该文件移到别处，再检查更新。")
-	errInvalidUpdate = errors.New("下载的程序与发布的 Windows 版本不符，已取消更新。")
-	errRestart       = errors.New("新版未能恢复服务，已回到更新前的版本。")
-	errRollback      = errors.New("未能还原程序文件。存档已保留，请退出后从旁边的 .bak 恢复或手动下载。")
+	errSaveUpdate    = errors.New("[DT-D201] 对局保存失败，当前服务继续运行。请检查存档目录后再试。")
+	errInstall       = errors.New("[DT-U704] 无法替换程序，请检查文件夹写入权限或文件占用。当前版本仍可使用。")
+	errBackup        = errors.New("[DT-U704] 无法使用程序旁的 .bak 备份文件，请将该文件移到别处，再检查更新。")
+	errInvalidUpdate = errors.New("[DT-U703] 下载的程序与发布的 Windows 版本不符，已取消更新。")
+	errRestart       = errors.New("[DT-U705] 新版未能恢复服务，已回到更新前的版本。")
+	errRollback      = errors.New("[DT-U706] 未能还原程序文件。存档已保留，请退出后从旁边的 .bak 恢复或手动下载。")
 )
 
 type gameService struct {
@@ -61,6 +61,7 @@ type installJob struct {
 	file, tag string
 	hash      [sha256.Size]byte
 	reply     chan error
+	automatic bool
 }
 
 type installation struct {
@@ -84,8 +85,9 @@ func desktopUpdates(ctx context.Context, app *server.Server, data string, auto, 
 	installer := &installation{current: exe, original: info, jobs: make(chan installJob)}
 	app.Updates = update.New(ctx, update.Options{
 		Current: version, Dir: filepath.Dir(exe), Data: data, Auto: auto, Proxy: desktopProxy(),
-		Install: func(file, tag string, hash [sha256.Size]byte) error {
-			job := installJob{file, tag, hash, make(chan error, 1)}
+		Idle: app.IdleForUpdate,
+		Install: func(file, tag string, hash [sha256.Size]byte, automatic bool) error {
+			job := installJob{file, tag, hash, make(chan error, 1), automatic}
 			if !job.verified(ctx) {
 				return errInvalidUpdate
 			}
@@ -170,7 +172,11 @@ func (i *installation) restore() error {
 }
 
 func (s *gameService) upgrade(i *installation, job installJob, launch func(string, string, string, int) error) error {
-	if err := s.app.SaveAndStop(); err != nil {
+	if job.automatic {
+		if !s.app.StopIfIdle() {
+			return update.ErrBusy
+		}
+	} else if err := s.app.SaveAndStop(); err != nil {
 		return errSaveUpdate
 	}
 	if err := i.replace(job); err != nil {

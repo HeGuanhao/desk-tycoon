@@ -9,7 +9,7 @@ import { xy } from './town.js'
 export function mapHint(pos, parcel, g, cat, who = 0) {
   const barrier = g?.plots?.[pos] ?? g?.returnRoad?.[pos]
   const placement = barrier?.meeting
-    ? (g.players[barrier.meetingBy ?? barrier.owner]?.name || '放置人') + ' 可通过 · 其他人经过即停'
+    ? '经过即停，包含放置者 · 触发一次后撤除'
     : barrier?.hazard
       ? roadNote(barrier.hazard, g)
       : ''
@@ -103,10 +103,10 @@ export function lotChanges(before, current, changed = []) {
   for (const p of current) {
     const prev = before.get(p.id)
     if (!prev) continue
-    if (!p.level && prev.level && changed?.some((c) => c.pos === p.id && c.demolished))
+    if (!p.level && prev.level && (p.owner < 0 || changed?.some((c) => c.pos === p.id && c.demolished)))
       changes.push({ id: p.id, effect: 'demolished' })
     else if (p.level !== prev.level)
-      changes.push({ id: p.id, effect: p.level > prev.level ? 'built' : 'damaged' })
+      changes.push({ id: p.id, effect: p.level > prev.level ? 'built' : 'damaged', before: prev.level, level: p.level })
     else if (p.owner !== prev.owner) changes.push({ id: p.id, effect: 'transferred' })
   }
   return changes

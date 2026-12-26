@@ -1,3 +1,4 @@
+import { roleFor } from './roles.js'
 import { blossomWalk, pavilion, flowerBeds, pocketTrees, stools, studs } from './gardens.js'
 import { lampSites, curbLights } from './lamps.js'
 import {
@@ -24,7 +25,7 @@ import {
 import { outline } from './table-view.js'
 import { lot } from './architecture.js'
 import { facilities } from './facilities.js'
-import { road, roadCells, turns, large, streets, sites, marks, symbolName } from './plan-data.js'
+import { road, roadCells, turns, large, streets, sites, marks, tileMarks, symbolName } from './plan-data.js'
 import { team } from './people.js'
 
 const badgeColors = {
@@ -103,14 +104,14 @@ function streetscape() {
 
 function roadTile({ pos: [x, y], id, sx, sy, corner, plot: p }) {
   const owner = p?.owner ?? -1
-  const ink = team[owner]?.ink || '#91a59d'
-  const special = marks[id]
+  const ink = team[roleFor(owner)]?.ink || '#91a59d'
+  const special = tileMarks[id]
   const band = p?.big
   const a = corner ? 0.94 : sx ? 0.99 : 0.86,
     b = corner ? 0.94 : sy ? 0.99 : 0.86
   const tile = band
     ? shade(ink, 0.52)
-    : special && special !== 'gift'
+    : special
       ? shade(badgeColors[special] || '#869fa4', 0.58)
       : '#bcc9cc'
   let out =
@@ -415,13 +416,19 @@ function drawTown(rules) {
   )
 }
 function parcelLabel(p) {
-  const ink = team[p.owner]?.ink || '#657970'
+  const ink = team[roleFor(p.owner)]?.ink || '#657970'
   return `<g class="parcel-label" data-plot="${p.id}">${sign(p.x + 0.04, p.y + 0.76, 1, p.type + (p.level ? ' ' + p.level + '级' : '') + ' · 3格', ink, 18, '#fffffff5', p.type.length === 3 ? 170 : 152)}</g>`
 }
 function symbol(p) {
   const type = marks[p.id]
   if (!type) return ''
-  return `<g class="road-icon" data-road="${p.id}"><title>${symbolName[type]} · ${p.id >= 120 ? '支路第 ' + (p.id % 5) : '第 ' + (p.id + 1)} 格</title>${streetIcon(type, ...xy(...p.pos), 0.93)}</g>`
+  const base = tileMarks[p.id]
+  const [x, y] = xy(...p.pos)
+  const stack = base && base !== type
+  const art = stack
+    ? streetIcon(base, x, y, 0.93) + streetIcon(type, x + 17, y + 12, 0.62)
+    : streetIcon(type, x, y, 0.93)
+  return `<g class="road-icon" data-road="${p.id}"><title>${stack ? symbolName[base] + ' · ' : ''}${symbolName[type]} · ${p.id >= 120 ? '支路第 ' + (p.id % 5) : '第 ' + (p.id + 1) + ' 格'}</title>${art}</g>`
 }
 
 // Keep the terrain, scenery and unaffected parcels in the DOM. All changed

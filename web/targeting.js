@@ -33,15 +33,15 @@ export function eligible(type, i, b, who, s) {
 }
 
 // Enumerate actual steps, including mandatory detours and the first
-// opponent roadblock. Each of a large parcel's three stops is distinct.
-export function pathChoices(player, who, plots, limit = 6, returnRoad = {}) {
+// roadblock, even our own. Each of a large parcel's three stops is distinct.
+export function pathChoices(player, plots, limit = 6, returnRoad = {}) {
   const route = []
   let pos = player.pos
   for (let step = 1; step <= limit; step++) {
     pos = nextStop(pos, player.detour ? -1 : 1)
     const b = plots[pos] ?? returnRoad[pos]
     route.push({ pos, arg: step })
-    if (b?.meeting && (b.meetingBy ?? b.owner) !== who) break
+    if (b?.meeting) break
   }
   return route
 }
@@ -71,6 +71,8 @@ export const directionLabel = (offset) => (offset > 0 ? '前方 ' : '后方 ') +
 export function toolReady(id) {
   if (!mine() || !S.room.hand?.includes(id)) return false
   const g = game()
+  if (g.phase === 'debt') return false
+  if (id === 'steal') return !g.used && g.theft?.amount > 0 && ['roll', 'buy', 'upgrade'].includes(g.phase)
   if (id === 'build') return !g.upgradeUsed
   if (id === 'take') return landingCardReady(id)
   return rollable() && (id === 'plan' || !g.used)
@@ -91,7 +93,7 @@ export function stopText(pos) {
     else if (b.owner === S.room.you) info = '自己的地块'
     else
       info =
-        game().players[b.owner].name + ' · ' + (b.building === 'park' ? '公园 · 落脚无效果' : estateRate(b))
+        game().players[b.owner].name + ' · ' + (b.building === 'park' ? '公园 · 访客免费' : estateRate(b))
   }
   if (b.meeting || b.hazard) info += ' · ' + instructions(pos)
   return info
@@ -114,8 +116,8 @@ export function directTool(id) {
 }
 export function aimChoices(id = S.aim) {
   if (id === 'eventLot') return mine() ? eventLots(game(), S.cat.sites) : []
-  if (!id || !toolReady(id)) return []
-  if (id === 'plan') return pathChoices(me(), S.room.you, game().plots, 6, game().returnRoad)
+  if (!id || id === 'steal' || !toolReady(id)) return []
+  if (id === 'plan') return pathChoices(me(), game().plots, 6, game().returnRoad)
   return landChoices(id).filter(({ pos }) => id !== 'build' || game().plots[pos].upgradeCost <= me().cash)
 }
 export function aimResult(pos, isLot = false) {

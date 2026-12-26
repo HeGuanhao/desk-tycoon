@@ -1,4 +1,4 @@
-// Non-interactive scenery shared by the table and lightweight map. Keep the
+// Non-interactive scenery used by the district illustrations. Keep the
 // entrances to the court and parking lanes clear and preserve the street signs.
 export const blossomWalk = [
   [15.22, 9.66],

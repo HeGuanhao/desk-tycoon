@@ -157,6 +157,9 @@ func TestLegacyBackupAndRemoteCreation(t *testing.T) {
 			t.Fatal("bad checkpoint")
 		}
 		legacy.LocalOwner = nil
+		for i := range legacy.Seats {
+			legacy.Seats[i].Role = nil
+		}
 		b, err = json.Marshal(legacy)
 		if err != nil || os.WriteFile(r.file, b, 0600) != nil {
 			t.Fatal("legacy fixture", err)
@@ -164,7 +167,7 @@ func TestLegacyBackupAndRemoteCreation(t *testing.T) {
 		return byFile()
 	}
 	legacy := readOld()
-	if legacy.localSeat() != 0 {
+	if legacy.localSeat() != 0 || legacy.members[0].Role != 0 || legacy.members[1].Role != 1 {
 		t.Fatal("missing pre-upgrade solo match")
 	}
 	if _, err := legacy.recoverLocal(legacy.version, now); err != nil {

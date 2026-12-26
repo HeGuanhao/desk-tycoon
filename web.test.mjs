@@ -53,7 +53,7 @@ import { mapHint, lotChanges, placeTooltip } from './web/map-info.js'
 import {
   position,
   buyingRoom,
-  rideTip,
+  roadClosure,
   storeCards,
   ticketPool,
   drawReceipt,
@@ -277,8 +277,8 @@ test('续局按房间和席位合并，优先使用浏览器原凭据，列表�
   }
 })
 
-test('近期动态按席位筛选，先筛选再截取，批注和全部流水保持独立', () => {
-  const before = { room: S.room, sub: S.sub, feedPlayer: S.feedPlayer }
+test('近期动态可回看往期，席位与期数可同时筛选，批注和全部流水保持独立', () => {
+  const before = { room: S.room, sub: S.sub, feedPlayer: S.feedPlayer, feedRound: S.feedRound, feedLimit: S.feedLimit }
   try {
     const log = [
       { who: 0, round: 1, text: '首笔入账', delta: 50 },
@@ -291,9 +291,13 @@ test('近期动态按席位筛选，先筛选再截取，批注和全部流水�
     S.sub = 'events'
     S.feedPlayer = -1
     const all = feed(game)
-    assert.equal((all.match(/class="entry"/g) || []).length, 18)
+    assert.equal((all.match(/class="entry"/g) || []).length, 24)
     assert.match(all, /系统通知/)
-    assert.doesNotMatch(all, /首笔入账/)
+    assert.match(all, /首笔入账/)
+    S.feedRound = 1
+    assert.match(feed(game), /首笔入账/)
+    assert.doesNotMatch(feed(game), /再次入账/)
+    S.feedRound = 0
     S.feedPlayer = 0
     const mine = feed(game)
     assert.match(mine, /value="0" selected/)
@@ -313,6 +317,15 @@ test('近期动态按席位筛选，先筛选再截取，批注和全部流水�
     S.feedPlayer = 42
     assert.match(feed(game), /系统通知/)
     assert.equal(log[0].text, '首笔入账')
+    S.feedPlayer = -1
+    log.push(...Array.from({ length: 76 }, () => ({ who: 0, round: 25, text: '新消息' })))
+    assert.match(feed(game), /再看更早的动态 · 还有 41 条/)
+    S.feedLimit = 120
+    assert.match(feed(game), /首笔入账/)
+    S.feedRound = 1
+    S.feedPlayer = 0
+    assert.doesNotMatch(feed(game), /其他玩家|新消息/)
+    assert.match(feed(game), /首笔入账/)
   } finally {
     Object.assign(S, before)
   }
@@ -689,14 +702,18 @@ test('property quotes use current asking prices, detours have independent direct
   )
 })
 
-test('cooldown, disabled items and stock carrying costs match the panel', () => {
-  assert.equal(rideTip({ rideReady: 5 }, 5), '')
-  assert.match(rideTip({ rideReady: 5 }, 4), /第 5 期/)
+test('vehicle cards have no cooldown, only explicit road closures stop them', () => {
+  assert.equal(roadClosure({ round: 2, rideReady: 5 }), '')
+  const city = [{ id: 'walk', round: 4 }]
+  assert.match(roadClosure({ city, round: 5 }, 'bike'), /小鸭/)
+  assert.equal(roadClosure({ city, round: 5 }, 'plan'), '')
+  assert.equal(roadClosure({ city, round: 6 }, 'car'), '')
   const basic = storeCards({})
   for (const id of ['pit', 'proof', 'lower', 'guard', 'wreck']) assert.ok(!basic.includes(id))
   assert.ok(storeCards({ jail: true }).includes('proof'))
   assert.ok(!storeCards({ jail: true }).includes('pit'))
-  assert.equal(storeCards({ hospital: true, damage: true }).length, 13)
+  assert.ok(basic.includes('steal'))
+  assert.equal(storeCards({ hospital: true, damage: true }).length, 14)
   assert.deepEqual(position({ shares: [20], basis: [2000] }, 0, 115), {
     shares: 20,
     total: 2300,
@@ -743,27 +760,25 @@ test('map hints avoid neighbouring avatars and stay on the board', () => {
   assert.ok(u + size.width < 580 || v > 50)
 })
 
-test('step choices stop at a rival roadblock and follow the correct return lane', () => {
+test('step choices stop at the first roadblock, even our own, and follow the correct return lane', () => {
   const lots = []
   lots[118] = { owner: 0, meeting: true }
   lots[116] = { owner: 1, meeting: true }
-  assert.deepEqual(pathChoices({ pos: 0, detour: 2 }, 0, lots), [
+  assert.deepEqual(pathChoices({ pos: 0, detour: 2 }, lots), [
     { arg: 1, pos: 119 },
     { arg: 2, pos: 118 },
-    { arg: 3, pos: 117 },
-    { arg: 4, pos: 116 },
   ])
   assert.deepEqual(
-    pathChoices({ pos: 123, detour: 1 }, 0, lots, 4).map((c) => c.pos),
+    pathChoices({ pos: 123, detour: 1 }, lots, 4).map((c) => c.pos),
     [124, 25, 24, 23],
   )
   assert.deepEqual(
-    pathChoices({ pos: 129 }, 0, lots, 2).map((c) => c.pos),
+    pathChoices({ pos: 129 }, lots, 2).map((c) => c.pos),
     [104, 105],
   )
   assert.deepEqual(
-    pathChoices({ pos: 117 }, 0, lots, 5).map((c) => c.pos),
-    [118, 119, 0, 1, 2],
+    pathChoices({ pos: 117 }, lots, 5).map((c) => c.pos),
+    [118],
   )
 })
 
@@ -1148,10 +1163,10 @@ test('placement offsets wrap, reverse, and stop behind a one-way exit', () => {
     [123, 121, 124, 25, 24, 23, 22],
   )
   assert.ok(lane[0].blocked)
-  assert.deepEqual(pathChoices({ pos: 122 }, 1, plots, 6, { 123: { meeting: true, meetingBy: 0 } }), [
+  assert.deepEqual(pathChoices({ pos: 122 }, plots, 6, { 123: { meeting: true, meetingBy: 0 } }), [
     { pos: 123, arg: 1 },
   ])
-  assert.equal(pathChoices({ pos: 122 }, 0, plots, 6, { 123: { meeting: true, meetingBy: 0 } }).length, 6)
+  assert.equal(pathChoices({ pos: 122 }, plots, 6, { 123: { hazard: 'pit', pitBy: 0 } }).length, 6)
 })
 
 test('card notices arrive without a roll, ignore history and escape player content', () => {
@@ -1516,9 +1531,9 @@ test('local 2x and room bot speeds do not double-accelerate the same move', () =
 
 test('asset detail counts one deed per corner, individual stocks and personal cash flows only', () => {
   const sites = [{ kind: 'small', anchor: 0 }, ...Array(3).fill({ kind: 'large', anchor: 2 })]
-  assert.equal(salePrice(180000), 126000)
-  assert.equal(salePrice(360000), 252000)
-  assert.equal(salePrice(157501), 110250)
+  assert.equal(salePrice(180000), 90000)
+  assert.equal(salePrice(360000), 180000)
+  assert.equal(salePrice(157501), 78750)
   const log = [
     { who: 0, delta: -300 },
     { who: 1, delta: 10 },
@@ -1551,7 +1566,7 @@ test('room details and illustrated inventories are scoped to the selected seat',
   try {
     S.rules = { hospital: true, jail: true, damage: true }
     const ids = storeCards(S.rules)
-    assert.equal(new Set(ids.map(itemSymbol)).size, 13)
+    assert.equal(new Set(ids.map(itemSymbol)).size, 14)
     for (const id of ids) {
       assert.match(itemSymbol(id), /<svg .*viewBox="0 0 84 72"/)
       assert.doesNotMatch(itemSymbol(id), /undefined|<image/)
@@ -1669,7 +1684,34 @@ test('desktop updates require an available local release and a separate confirma
 
 import { nextStation, ticketStatus, lotteryWindow } from './web/lottery.js'
 import { sinceLastTurn, premiums, shortResult, recapWindow } from './web/activity.js'
-import { markerLabel } from './web/markers.js'
+import { markerLabel, landingIncome, fitBubble } from './web/markers.js'
+
+test('手机底部通知不能把到账明细和房产定位标记挤出棋盘', () => {
+  const notice = { width: 370, left: 10, right: 380, top: 525, bottom: 599 }
+  const mobile = top => fitBubble(165, top, 122, 88, 390, 662, 165, notice)
+  assert.deepEqual(mobile(250), [165, 250])
+  assert.deepEqual(mobile(600), [165, 519])
+  const toolbar = { width: 186, left: 10, right: 196, top: 8, bottom: 130 }
+  assert.deepEqual(fitBubble(112, 100, 100, 66, 390, 662, 112, toolbar), [112, 202])
+  assert.deepEqual(fitBubble(220, 100, 100, 66, 960, 662, 220, toolbar), [302, 100])
+})
+
+test('同次移动按来源列出每笔进账，不会把买房后的净额当作补贴', () => {
+  const r = { kind: 'move', who: 0, cash: [270000, 0], notes: [
+    { who: 0, source: 'salary', delta: 160000 },
+    { who: 0, source: 'packet', delta: 80000 },
+    { who: 1, source: 'inspection', delta: 30000 },
+    { who: 0, source: 'inspection', delta: 30000 },
+  ] }
+  assert.equal(markerLabel({ players: [] }, r), '财务中心 +160,000 · 红包 +80,000 · 巡视补贴 +30,000')
+  r.kind = 'buy'
+  r.paid = 300000
+  r.cash[0] -= r.paid
+  assert.match(markerLabel({ players: [] }, r), /−300,000/)
+  assert.match(landingIncome(r), /财务中心 \+160,000/)
+  assert.equal(landingIncome({}), '')
+  assert.equal(landingIncome({ who: 0, notes: [{ who: 0, source: '__proto__', delta: 1 }] }), '')
+})
 import { musicProgress, readMix, actionEffect } from './web/sound.js'
 import { effects, lines } from './web/sound-cues.js'
 import { readFileSync } from 'node:fs'
@@ -1693,24 +1735,23 @@ function ticketFixture() {
   return { g, cat }
 }
 
-test('asset sheet estimates only this period’s capped subsidy, counting stocks and the budget', () => {
-  const rules = { reliefInterval: 5, liquidTarget: 700000, reliefCap: 250000, stipend: 80000 }
+test('补贴只在整十期发放，最后一期也照常发放，结局后不再预告', () => {
+  const rules = { mayorInterval: 10, mayorCash: 300000, mayorPoints: 3 }
   const g = { phase: 'roll', round: 4, rounds: 20 }
-  const total = { cash: 400000, stocks: 120000 }
-  assert.match(budgetHint(g, total, rules), /第 5 期末.*700,000.*250,000/)
-  g.round = 5
-  assert.match(budgetHint(g, total, rules), /周转补贴 \+100,000/)
-  assert.match(budgetHint(g, { cash: 0, stocks: 0 }, rules), /周转补贴 \+250,000/)
-  assert.match(budgetHint(g, { cash: 500000, stocks: 125000 }, rules), /周转补贴 \+0，/)
-  g.round = 19
-  assert.match(budgetHint(g, total, rules), /本局后续没有/)
+  assert.equal(budgetHint(g, rules), '第 10 期末 · 经营补贴 +300,000、道具点 +3')
+  g.round = 10
+  assert.match(budgetHint(g, rules), /第 10 期末/)
+  g.round = 11
+  assert.match(budgetHint(g, rules), /第 20 期末/)
   g.round = 20
-  assert.doesNotMatch(budgetHint(g, total, rules), /80,000/)
+  assert.match(budgetHint(g, rules), /第 20 期末/)
+  g.round = g.rounds = 25
+  assert.match(budgetHint(g, rules), /本局后续没有/)
   g.phase = 'done'
-  assert.equal(budgetHint(g, total, rules), '')
+  assert.equal(budgetHint(g, rules), '')
 })
 
-test('lottery directions include detours and foreign roadblocks on a three-cell parcel', () => {
+test('lottery directions include detours and all roadblocks on a three-cell parcel', () => {
   const { g, cat } = ticketFixture()
   assert.deepEqual(nextStation(g, 0, cat.sites).route, [15, 16, 17, 18])
   g.players[0].pos = 120
@@ -1724,7 +1765,7 @@ test('lottery directions include detours and foreign roadblocks on a three-cell 
   assert.deepEqual(behind.block, { pos: 9, steps: 3 })
   assert.equal(behind.pos, 115)
   g.plots[9].owner = 0
-  assert.equal(nextStation(g, 0, cat.sites).block, null)
+  assert.deepEqual(nextStation(g, 0, cat.sites).block, { pos: 9, steps: 3 })
   g.round = 16
   assert.equal(ticketStatus(g, 0, cat).closed, true)
   assert.equal(ticketStatus(g, 0, cat).station, null)
@@ -1744,7 +1785,7 @@ test('offsite tickets keep the player’s receipt and only offer legal moves', (
   assert.match(html, /step:4/)
   assert.match(html, /我的票根 · 2 注/)
   assert.doesNotMatch(html, /buyTicket|lotto-ball|机选/)
-  g.plots[15] = { meeting: true, owner: 1 }
+  g.plots[15] = { meeting: true, owner: 1, meetingBy: 0 }
   assert.doesNotMatch(lotteryWindow()[1], /step:4|路障|route-block/)
   assert.equal(ticketStatus(g, 0, cat).label, '下一站 4 格')
   g.players[0].pos = 5
@@ -2081,18 +2122,19 @@ test('宾馆分开显示转盘与每次停留，拆除和公园分成提示使�
 test('说明书共用离线文字，公园每级加租，分成封顶，渲染不解析原始 HTML', () => {
   const md = readFileSync(new URL('./web/manual.md', import.meta.url), 'utf8')
   const chapters = manualSections(md)
-  assert.equal(chapters.length, 12)
+  assert.equal(chapters.length, 13)
+  assert.match(chapters.find((c) => c.id === 'errors').body, /DT-G602/)
   assert.ok(chapters.find((c) => c.id === 'garden' && c.title === '公园'))
   assert.match(chapters.find((c) => c.id === 'issues').body, /30、60、90、120、150/)
   assert.match(chapters.find((c) => c.id === 'issues').body, /末位鼓励金.*5 万/)
   assert.match(chapters.find((c) => c.id === 'lab').body, /三级产 3 点/)
   assert.match(paragraphs(chapters.find((c) => c.id === 'garden').body), /<table>/)
   assert.doesNotMatch(paragraphs('**<script>**\n\n<img src=x>'), /<script>|<img/)
-  assert.deepEqual(parkExample(28800, 2), [37440, 36576, 864])
-  assert.deepEqual(parkExample(45000, 3), [45000, 45000, 0])
+  assert.deepEqual(parkExample(43200, 2), [56160, 54864, 1296])
+  assert.deepEqual(parkExample(68000, 3), [68000, 68000, 0])
   for (const level of [1, 2, 3]) {
-    const [paid, landlord, owner] = parkExample(35000, level)
-    assert.equal(paid, Math.min(45000, 35000 + 5250 * level))
+    const [paid, landlord, owner] = parkExample(57600, level)
+    assert.equal(paid, Math.min(68000, 57600 + 8640 * level))
     assert.equal(landlord + owner, paid)
     assert.ok(owner <= 2000)
   }
@@ -2179,7 +2221,7 @@ test('日程从实际期数取整，跨结算和关闭彩票时不承诺未来�
   }
   const card = districtBrief(g, cat)[1]
   assert.match(card, /彩票开奖.*还有 13 期.*90 期末 · 奖池 250,000/s)
-  assert.match(card, /市民福利.*还有 3 期.*第 80 期末 · 全员 \+3 道具点/s)
+  assert.match(card, /经营补贴.*还有 3 期.*第 80 期末 · \+300,000 · \+3 道具点/s)
   assert.match(card, /园区盘点.*还有 13 期.*鼓励金 50,000/s)
   assert.match(card, /购价 \+30% · 租金不变/)
   assert.match(card, /A&amp;B街/)
@@ -2285,18 +2327,10 @@ test('商店逐件加价并锁定已购款，住宅封顶、油费与资产页�
   assert.equal(facilityOutput('lab', 3), '3 道具点')
   const budget = budgetHint(
     { phase: 'roll', round: 35, rounds: 80 },
-    { small: 20, stocks: 0, cash: 630000 },
-    {
-      reliefInterval: 5,
-      liquidTarget: 700000,
-      reliefCap: 250000,
-      monthLength: 30,
-      operatingBase: 45000,
-      housingAllowance: 1000,
-      housingLimit: 15,
-    },
+    { mayorInterval: 10, mayorPoints: 3, mayorCash: 300000 },
   )
-  assert.match(budget, /60,000.*住宅补贴 15,000.*周转补贴 \+10,000/)
+  assert.match(budget, /第 40 期末.*300,000.*道具点 \+3/)
+  assert.doesNotMatch(budget, /周转补贴|住宅补贴|预算/)
 })
 
 test('成对语音保留双方身份，防拆、免租和同人触雷按真实结果响应', () => {
@@ -2314,8 +2348,10 @@ test('成对语音保留双方身份，防拆、免租和同人触雷按真实�
     [2, 'gas'],
     [0, 'good'],
   ])
+  assert.deepEqual(play('hotel', { paid: 0, waived: true }), [[2, 'waived'], [0, 'bad']])
+  assert.deepEqual(play('closed', { paid: 0 }), [])
   assert.deepEqual(play('waived'), [
-    [2, 'good'],
+    [2, 'waived'],
     [0, 'bad'],
   ])
   assert.deepEqual(play('card', { card: 'wreck', changes: [{ pos: 9, before: 3, level: 0 }] }), [
@@ -2411,4 +2447,148 @@ test('商店即购与只读价目表、三选一免费补给互不串用', () =>
     g.phase = 'done'
     assert.doesNotMatch(storeWindow()[1], /shopBuy|data-a="accept/)
   } finally { Object.assign(S, before) }
+})
+
+import { importablePreferences } from './web/preferences.js'
+import { palette, setRoles, roleFor, colors } from './web/roles.js'
+import { characterPicker, panelHeading } from './web/panel.js'
+import { journal, journalText } from './web/journal.js'
+import { drawLines, soundWindow } from './web/sound.js'
+import { salaryStep } from './web/movement-notice.js'
+import { sculpt } from './web/tokens.js'
+
+test('旧版浏览器设置仅导入有效的缺失项，跳过登录凭据和异常数据', () => {
+  const prior = {
+    name: '阿晓', role: '3', shortcut: 'F7', 'volume.music': '66', 'volume.voice': '-3',
+    motionSpeed: '1.5', lastSeat: 'credential', recentSeats: 'also private', night: 'yes', favorite: '1',
+  }
+  assert.deepEqual(importablePreferences({ name: '阿青', role: '0' }, (k) => prior[k]), {
+    shortcut: 'F7', 'volume.music': '66', motionSpeed: '1.5', favorite: '1',
+  })
+})
+
+test('新旧买房记录只链接明确地名，玩家文字转义，历史可以按期和玩家过滤', () => {
+  const lots = [{}, { name: '南园路 1 号', anchor: 1, price: 210000 }]
+  for (const plot of [1, undefined]) {
+    const text = journalText({ text: '购入南园路 1 号，建成住宅 <img>', plot }, lots)
+    assert.match(text, /data-a="journalPlot:1"/)
+    assert.match(text, /南园路 1 号<\/button>/)
+    assert.match(text, /&lt;img&gt;/)
+    assert.doesNotMatch(text, /<img>/)
+  }
+  assert.doesNotMatch(journalText({ text: '南园路 1 号使用道具' }, lots), /button/)
+  const snapshot = { feedRound: S.feedRound, feedLimit: S.feedLimit }
+  try {
+    const g = { round: 150, players: [{ name: '<甲>' }, { name: '乙' }],
+      log: Array.from({ length: 300 }, (_, i) => ({ who: i % 2, round: 1 + Math.floor(i / 2), text: '消息' + i + '号' })) }
+    S.feedRound = 0
+    S.feedLimit = 60
+    assert.match(journal(g, -1), /还有 240 条/)
+    S.feedRound = 1
+    const html = journal(g, 0)
+    assert.match(html, /&lt;甲&gt;/)
+    assert.match(html, /消息0号/)
+    assert.doesNotMatch(html, /消息1号|消息298号|<甲>/)
+    assert.match(html, /data-a="feedRound:2"/)
+  } finally { Object.assign(S, snapshot) }
+})
+
+test('两人局也可选紫色，房主和访客都有直接退出入口，选角与座次相互独立', () => {
+  const room = { members: [{ role: 3 }, { role: 1 }], host: 0, you: 0 }
+  const picker = characterPicker(room)
+  assert.match(picker, /data-a="role:1"[^>]*disabled/)
+  assert.match(picker, /data-a="role:3"[^>]*aria-pressed="true"/)
+  assert.match(picker, /3D 预览与试听/)
+  try {
+    setRoles(room.members)
+    assert.equal(roleFor(0), 3)
+    assert.equal(colors[0], palette[3])
+    assert.equal(new Set(colors).size, 4)
+    room.game = { phase:'roll',players:[{},{}] }
+    const controls = panelHeading(room)
+    for (const action of ['auto:1','pause','roomMenu','leave']) assert.ok(controls.includes('data-a="' + action + '"'))
+    room.you = 1
+    assert.doesNotMatch(panelHeading(room), /data-a="pause"/)
+    assert.match(panelHeading(room), /data-a="leave"/)
+  } finally { setRoles() }
+  assert.deepEqual(colors, palette)
+})
+
+test('试听直接使用角色编号，交换座位不会串音，选角提示转义玩家名', () => {
+  const previous = S.room
+  try {
+    const members = [{ role: 3, name: '小满' }, { role: 0, name: '小<禾>' }]
+    S.room = { you: 0, members, game: { players: members } }
+    setRoles(members)
+    const picker = characterPicker(S.room)
+    assert.match(picker, /小&lt;禾&gt;已选/)
+    assert.doesNotMatch(picker, /小<禾>/)
+    const html = soundWindow()[1]
+    assert.ok(html.indexOf('sample:voice:3') < html.indexOf('sample:voice:0'))
+    assert.match(html, /sample:draw/)
+    for (const id of ['salary', 'hospital', 'jail', 'waived']) assert.ok(html.includes('value="' + id + '"'))
+  } finally {
+    S.room = previous
+    setRoles()
+  }
+})
+
+test('新模型保持角色比例和绘制批次，顶点与法线有效', () => {
+  const mat = new T.MeshStandardMaterial({vertexColors:true})
+  for (let id=0; id<4; id++) {
+    const model = sculpt(new T.Scene(),mat,id)
+    let meshes = 0, triangles = 0
+    model.root.traverse((m) => {
+      if (!m.geometry) return
+      meshes++
+      triangles += m.geometry.index.count / 3
+      assert.ok(m.geometry.attributes.position.array.every(Number.isFinite))
+      assert.equal(m.geometry.attributes.position.count, m.geometry.attributes.normal.count)
+      assert.equal(m.geometry.attributes.position.count, m.geometry.attributes.color.count)
+    })
+    assert.ok(meshes <= 17 && triangles < 29000)
+    const bounds = new T.Box3().setFromObject(model.head).getSize(new T.Vector3())
+    assert.ok(bounds.x >= 0.6 && bounds.x < 0.95 && bounds.y >= 0.5 && bounds.y < 0.86)
+    disposeGeo(model.root)
+  }
+  mat.dispose()
+})
+
+test('财务中心正向路过只标一次，路障不豁免放置者', () => {
+  assert.equal(salaryStep({ path:[119,0,1],steps:3 }),2)
+  assert.equal(salaryStep({ path:[1,0,119],steps:-3 }),0)
+  assert.equal(salaryStep({ path:[119],steps:1 }),0)
+  const g = { plots: [{meeting:true,meetingBy:0}] }
+  const cat = { sites:[{name:'道具商店'}] }
+  for (const who of [0,1]) {
+    const hint = mapHint(0,false,g,cat,who)
+    assert.equal(hint.name,'道具商店')
+    assert.match(hint.detail,/包含放置者/)
+  }
+})
+
+test('开奖语音覆盖 01 到 99、中奖、滚存与末期，免租和停留播报都按角色取音', () => {
+  const digits = '零一二三四五六七八九'
+  for (let number=1; number<=99; number++) {
+    const cue = drawLines({ draw:{number,round:15},rounds:150 })
+    assert.equal(cue.length,4)
+    assert.equal(cue[1].range[2],digits[Math.floor(number/10)])
+    assert.equal(cue[2].range[2],digits[number%10]+'号')
+    assert.match(cue[3].range[2],/累积/)
+    assert.ok(cue.every(c=>c.file==='voice-draw' && c.range[0]+c.range[1]<24.35))
+  }
+  assert.match(drawLines({ draw:{number:3,winners:1,round:15},rounds:150 })[3].range[2],/恭喜中奖/)
+  assert.doesNotMatch(drawLines({ draw:{number:5,round:150},rounds:150 })[3].range[2],/累积/)
+  assert.deepEqual(drawLines({ draw:{number:100}}),[])
+  for (let id=0;id<4;id++) {
+    for(const key of ['waived','salary','hospital','jail']){
+      const options = reactionChoices(id,key)
+      assert.equal(options.length, key==='waived'?2:1)
+      assert.ok(options.every(l=>l.file==='voice-special-'+id && l.range[0]+l.range[1]<=12))
+    }
+    assert.ok(readFileSync(new URL('./web/audio/voice-special-'+id+'.mp3',import.meta.url)).length>10000)
+  }
+  assert.deepEqual(resultVoices({ kind:'hotel',waived:true,who:0,other:1 }),[[0,'waived'],[1,'bad']])
+  assert.deepEqual(resultVoices({ kind:'move',who:2,detained:[2],detention:'jail' }),[[2,'jail']])
+  assert.deepEqual(eventVoices({id:'ill',detained:[3],detention:'hospital'},false),[[3,'hospital']])
 })

@@ -1,6 +1,9 @@
+import { refreshPreview } from './character-preview.js'
+import { profile } from './preferences.js'
 import { stopDice, showDice, warmDice, afterDice } from './toss.js'
 import { stories, receiveStories, replayDraw } from './events.js'
-import { bindSound, syncSound, quiet, toggleSound, sample, effect, soundResult } from './sound.js'
+import { bindSound, syncSound, quiet, toggleSound, sample, effect, soundResult, reaction } from './sound.js'
+import { salaryStep } from './movement-notice.js'
 import { focusSeat } from './holdings.js'
 import {
   S,
@@ -31,7 +34,7 @@ import { chrome, formula, status } from './chrome.js'
 import { panel } from './panel.js'
 import { roomLinks, selectLink } from './invite.js'
 import { dialog, dismiss } from './dialogs.js'
-import { rideTip } from './commerce.js'
+import { roadClosure } from './commerce.js'
 import { playbackSpeeds, playbackRate } from './camera.js'
 import { selection, updateSelection, inspectTickets, ticketStatus, nextStation } from './lottery.js'
 import { aimChoices, aimResult, directTool } from './targeting.js'
@@ -44,13 +47,15 @@ import {
   disposeMap,
   reuseMap,
   toggleOrbit,
-  flipBoard,
   toggleNight,
   displayModes,
-  switchDepth,
+  retryBoard,
   receiveGesture,
   onArrival,
+  onPayday,
   markResult,
+  markProperty,
+  revealDamage,
   markRoute,
   replayMove,
 } from './map.js'
@@ -97,6 +102,9 @@ function renderSide() {
     return
   }
   const before = side.querySelector('.panel-body')?.scrollTop || 0
+  const feed = side.querySelector('.feed-items[data-filter]')
+  const previous = feed?.scrollTop > 0 && Array.from(feed.children).find((node) => node.offsetTop + node.offsetHeight > feed.scrollTop)
+  const offset = previous && previous.offsetTop - feed.scrollTop
   const focused = document.activeElement
   const input = focused?.id === 'comment' || focused?.id === 'nickname' || focused?.id === 'roomcode'
   const start = input ? focused.selectionStart : null
@@ -113,8 +121,13 @@ function renderSide() {
     const notes = $('.feed-items')
     if (notes) notes.scrollTop = notes.scrollHeight
   }
-  if (focused?.id === 'feed-player' && S.dialog == null) {
-    $('#feed-player')?.focus({ preventScroll: true })
+  if (previous && feed.dataset.filter === $('.feed-items')?.dataset.filter) {
+    const items = $('.feed-items')
+    const anchor = items.querySelector('[data-record="' + previous.dataset.record + '"]')
+    items.scrollTop = anchor ? anchor.offsetTop - offset : feed.scrollTop
+  }
+  if (['feed-player', 'feed-round'].includes(focused?.id) && S.dialog == null) {
+    document.getElementById(focused.id)?.focus({ preventScroll: true })
   }
   if (input && S.dialog == null) {
     const el = document.getElementById(focused.id)
@@ -320,7 +333,7 @@ function render(what, old) {
     !mine() ||
     g.used ||
     newTurn ||
-    (S.modeTravel !== 'walk' && (!r.hand?.includes(S.modeTravel) || rideTip(me(), g.round)))
+    (S.modeTravel !== 'walk' && (!r.hand?.includes(S.modeTravel) || roadClosure(g)))
   )
     S.modeTravel = 'walk'
   if (S.aim && (newTurn || !aimChoices().length)) stopAim(false)
@@ -331,6 +344,8 @@ function render(what, old) {
     S.spinReceipt = null
     S.sub = 'events'
     S.feedPlayer = -1
+    S.feedRound = 0
+    S.feedLimit = 60
     S.filter = 'all'
     S.ownerFilter = null
     S.pos = me()?.pos || 0
@@ -358,6 +373,7 @@ function render(what, old) {
     )
       dismiss()
     else if (S.dialog === 'rules' && old && !g && !host()) dialog('rules')
+    else if (S.dialog === 'characters') refreshPreview()
     if (S.tab === 'map' && !reuseMap(first || newRun || (prev && !g))) {
       disposeMap(true)
       grid.innerHTML = ''
@@ -389,6 +405,18 @@ function render(what, old) {
     showDice(g, g.last, true)
   else if (!g || newRun) stopDice()
   if (g && prev && !newRun && !S.resuming && !document.hidden) {
+    if (moved && salaryStep(g.last)) {
+      const salary = () => {
+        if (S.room?.code !== r.code || S.report || document.hidden) return
+        const who = g.last.who
+        effect('cash')
+        reaction(who, 'salary', { important: true, delay: 0.03 })
+        const exact = g.last.to === 0 && g.last.outcome?.includes('全勤奖励')
+        toast(g.players[who].name + (exact ? ' · 到站领薪 16 万、全勤奖 6 万' : ' · 经过财务中心，领薪 16 万') + '，道具点 +2')
+      }
+      if (S.tab === 'map') onPayday(g.last, salary)
+      else afterDice(salary)
+    }
     receiveStories(
       g,
       prev,
@@ -397,6 +425,7 @@ function render(what, old) {
         g.visit?.serial === prev.serial &&
         g.visit.who === r.you &&
         !old.members[r.you].auto,
+      revealDamage,
     )
     const receipt = g.activity?.at(-1)
     if (moved && g.last.card === 'plan') effect('card')
@@ -404,9 +433,12 @@ function render(what, old) {
       effect('dice')
     if (receipt && receipt.id > (prev.activity?.at(-1)?.id || 0)) {
       const present = () => {
-        if (S.room?.code !== r.code || S.report || document.hidden ||
-            game()?.activity?.at(-1)?.id !== receipt.id) return
-        soundResult(g, receipt)
+        if (S.room?.code !== r.code || S.report || document.hidden) return
+        // Another seat may have acted while the dice were still moving.
+        // The admission is real even when its map marker is already stale.
+        const current = game()?.activity?.at(-1)?.id === receipt.id
+        if (current || receipt.detained?.length || receipt.kind === 'waived' || receipt.waived) soundResult(g, receipt, moved && !!salaryStep(g.last))
+        if (!current) return
         const mark = () => {
           if (S.room?.code === r.code && game()?.activity?.at(-1)?.id === receipt.id) markResult(receipt)
         }
@@ -439,7 +471,7 @@ function render(what, old) {
   if (
     S.dialog &&
     (newTurn || r?.paused !== old?.paused || r?.members[r?.you]?.auto !== old?.members[old?.you]?.auto) &&
-    /^(tool|target|store|trade|ticket|spin|eventPick|confirmSell|discardCheck|step)/.test(S.dialog) &&
+    /^(tool|target|store|trade|ticket|spin|eventPick|debt|confirmSell|discardCheck|step)/.test(S.dialog) &&
     !(S.dialog === 'ticket' && !mine() && prev?.phase !== 'done' &&
       !(prev?.phase === 'lottery' && prev.current === r.you) && g?.phase !== 'done')
   )
@@ -486,7 +518,7 @@ function render(what, old) {
         return
       }
       if (isSmallScreen()) toggleSide(true)
-      const popup = { lottery: 'ticket', shop: 'store', supply: 'store', spin: 'spin', target: 'eventPick' }[
+      const popup = { lottery: 'ticket', shop: 'store', supply: 'store', spin: 'spin', debt: 'debt', target: 'eventPick' }[
         phase
       ]
       if (popup) dialog(popup)
@@ -537,7 +569,7 @@ async function roll() {
 }
 function selectTransport(mode) {
   if (!rollable()) return
-  if (mode !== 'walk' && (game().used || rideTip(me(), game().round) || !S.room.hand?.includes(mode))) return
+  if (mode !== 'walk' && (game().used || roadClosure(game()) || !S.room.hand?.includes(mode))) return
   S.modeTravel = mode
   renderSide()
   if (S.tab === 'map') drawMap(pick, stopAim)
@@ -586,8 +618,7 @@ async function action(a, node) {
       'locate',
       'locatePos',
       'orbit',
-      'depth',
-      'flipBoard',
+      'retryBoard',
       'night',
       'speed',
       'side',
@@ -611,6 +642,7 @@ async function action(a, node) {
     case 'updates':
     case 'checkUpdates':
     case 'updateAuto':
+    case 'updateAutoInstall':
     case 'installUpdate':
     case 'cancelUpdate':
       return updateAction(a, dialog)
@@ -676,6 +708,14 @@ async function action(a, node) {
       S.mode = v
       renderSide()
       break
+    case 'role':
+      if (!Number.isInteger(i) || i < 0 || i > 3 || S.room?.game) break
+      if (S.room && !(await command('role', { role: i }))) break
+      S.role = i
+      put('role', String(i))
+      if (S.dialog === 'characters') dismiss()
+      renderSide()
+      break
     case 'shuffle':
       S.name = randomName()
       renderSide()
@@ -739,8 +779,10 @@ async function action(a, node) {
     case 'start':
     case 'back':
     case 'restart':
-    case 'pause':
       await send(key)
+      break
+    case 'pause':
+      if (await send('pause')) toast(S.room?.paused ? '已暂停全房间的对局' : '对局已继续')
       break
     case 'quit':
       await send('leave')
@@ -749,7 +791,7 @@ async function action(a, node) {
       await send('kick', { arg: i })
       break
     case 'auto':
-      await send('auto', { arg: i })
+      if (await send('auto', { arg: i })) toast(i ? '已交给人机托管，点「收回」可继续操作' : '已收回托管')
       break
     case 'post': {
       const message = S.comment.trim()
@@ -760,6 +802,16 @@ async function action(a, node) {
       }
       break
     }
+    case 'feedMore':
+      S.feedLimit += 60
+      renderSide()
+      break
+    case 'feedRound':
+      S.feedRound = i
+      S.feedLimit = 60
+      renderSide()
+      $('.feed-items').scrollTop = 0
+      break
     case 'comments':
     case 'events':
       S.sub = key
@@ -819,11 +871,8 @@ async function action(a, node) {
     case 'night':
       toggleNight()
       break
-    case 'flipBoard':
-      flipBoard()
-      break
-    case 'depth':
-      switchDepth()
+    case 'retryBoard':
+      retryBoard()
       break
     case 'orbit':
       toggleOrbit()
@@ -831,6 +880,17 @@ async function action(a, node) {
     case 'reset':
       resetMap()
       break
+    case 'journalPlot': {
+      const site = S.cat.sites[i]
+      if (!site?.price || site.anchor !== i || S.report) break
+      stopAim(false)
+      S.pos = i
+      if (S.tab !== 'map') go('map')
+      else { dismiss(); formula(); showGuides() }
+      if (isSmallScreen()) toggleSide(false)
+      markProperty(i)
+      break
+    }
     case 'recapMap': {
       const item = game().activity?.find((row) => row.id === i)
       if (!item || item.pos < 0) return toast('当前记录没有对应地块')
@@ -954,6 +1014,10 @@ async function action(a, node) {
     case 'discard':
       if (await send('discard', { card: v }) && mine() && game().phase === 'shop') dialog('store')
       break
+    case 'settleSale':
+      if (!mine() || game().phase !== 'debt') break
+      if (await send('sell', { arg: i }) && mine() && game().phase === 'debt') dialog('debt')
+      break
     case 'use':
       if (await send('card', { card: v, arg: +x }) && v === 'build' && mine() && game().phase === 'shop') dialog('store')
       break
@@ -996,7 +1060,12 @@ document.addEventListener('dblclick', (e) => {
 })
 document.addEventListener('change', (e) => {
   if (e.target.id === 'victory-rule') $('#goal-field').hidden = e.target.value !== 'goal'
+  if (e.target.id === 'feed-round') {
+    void action('feedRound:' + Number(e.target.value))
+    return
+  }
   if (e.target.id !== 'feed-player') return
+  S.feedLimit = 60
   const seat = Number(e.target.value)
   S.feedPlayer = Number.isInteger(seat) && S.room?.game?.players[seat] ? seat : -1
   renderSide()
@@ -1150,10 +1219,18 @@ function setPlayback(rate, save = true) {
 setPlayback(S.motionSpeed, false)
 bindSound()
 boot(render, reset, receiveGesture)
-  .then(() => initUpdates(dialog))
+  .then(() => {
+    const warn = (detail) => window.dispatchEvent(new CustomEvent('desk-problem', { detail }))
+    if (profile.interrupted && stored('gw.interrupted') !== String(profile.interrupted)) {
+      remember('gw.interrupted', String(profile.interrupted))
+      warn('[DT-G602] 上次游戏未正常退出，可能是意外关闭、断电或闪退。已尝试加载保存的进度，可从「从备份恢复对局」继续。')
+    }
+    if (profile.error) warn(profile.error)
+    return initUpdates(dialog)
+  })
   .catch((err) => {
     console.error(err)
     grid.innerHTML =
-      '<div class="loading">工作表暂时无法打开。请确认服务已启动。 <button id="retry" class="outline">重新连接</button></div>'
+      '<div class="loading">[DT-N401] 工作表暂时无法打开。请确认服务已启动。 <button id="retry" class="outline">重新连接</button></div>'
     $('#retry').onclick = () => location.reload()
   })

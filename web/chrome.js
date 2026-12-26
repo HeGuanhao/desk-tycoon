@@ -27,7 +27,7 @@ export function chrome() {
   $('#header').innerHTML = `<img class="brand" src="/sheet.svg" alt="表格">
     <div class="heading"><div class="title-line"><h1>${title}</h1>
     ${ib('favorite', 'star', '收藏工作表', 15, S.favorite ? 'starred' : '')}
-    <span class="net ${S.connected ? '' : 'offline'}">${icon('cloud', 16)}${!show ? '本地数据' : S.connected ? '局域网已连接' : '连接中断'}</span></div>
+    <span class="net ${S.connected ? '' : 'offline'}">${icon('cloud', 16)}${!show ? '本地数据' : S.connected ? '局域网已连接' : '连接中断 · DT-N401'}</span></div>
     <div class="menus">${['文件', '编辑', '视图', '数据', '帮助'].map((s, i) => button('menu:' + i, s)).join('')}</div></div>
     <div class="header-actions">
      ${show ? button('manual', icon('help', 16) + '<span>说明书</span>', 'manual-open', 'title="打开游戏说明书" aria-label="游戏说明书"') + soundButton() : ''}

@@ -6,6 +6,24 @@ import (
 )
 
 const EventMS = 3000
+
+// Leave the board visible between a destructive event and the next bot.
+const DamageMS = 1280
+
+func (g *Game) EventDelay(serial int) int {
+	if len(g.Events) == 0 || g.Events[len(g.Events)-1].Serial != serial {
+		return 0
+	}
+	if n := len(g.Activity); n > 0 && g.Activity[n-1].Serial == serial {
+		for _, change := range g.Activity[n-1].Changes {
+			if change.Level < change.Before {
+				return EventMS + DamageMS
+			}
+		}
+	}
+	return EventMS
+}
+
 const eventHistory = 16
 
 // The same report travels to every seat. Keep it separate from the latest
@@ -47,14 +65,16 @@ func (g *Game) detainFromEvent(target int, status, reason, id string) bool {
 }
 
 type EventReport struct {
-	Stock   *StockNews `json:"stock,omitempty"`
-	Duel    *Duel      `json:"duel,omitempty"`
-	ID      string     `json:"id"`
-	Serial  int        `json:"serial"`
-	Round   int        `json:"round"`
-	Who     int        `json:"who"`
-	Result  string     `json:"result"`
-	Pending bool       `json:"pending,omitempty"`
+	Detained  []int      `json:"detained,omitempty"`
+	Detention string     `json:"detention,omitempty"`
+	Stock     *StockNews `json:"stock,omitempty"`
+	Duel      *Duel      `json:"duel,omitempty"`
+	ID        string     `json:"id"`
+	Serial    int        `json:"serial"`
+	Round     int        `json:"round"`
+	Who       int        `json:"who"`
+	Result    string     `json:"result"`
+	Pending   bool       `json:"pending,omitempty"`
 }
 
 func (g *Game) resolveEvent(id string, t *eventTargets) {
@@ -70,6 +90,9 @@ func (g *Game) resolveEvent(id string, t *eventTargets) {
 	if len(g.Events) >= eventHistory {
 		g.Events = g.Events[len(g.Events)-eventHistory+1:]
 	}
+	if g.tracking != nil {
+		report.Detained, report.Detention = g.tracking.detained, g.tracking.detention
+	}
 	report.Result, report.Pending = result, g.Phase == "target"
 	g.Events = append(g.Events, report)
 }
@@ -82,6 +105,9 @@ func (g *Game) completeEvent(other int, protected bool) {
 	if !e.Pending || e.Serial != g.Serial {
 		return
 	}
+	if g.tracking != nil {
+		e.Detained, e.Detention = g.tracking.detained, g.tracking.detention
+	}
 	e.Result, e.Pending = g.Advisory, false
 	e.opponent(other, protected)
 	if g.Last != nil && g.Last.Serial == e.Serial {
@@ -93,6 +119,9 @@ func eventMoney(n int) string {
 	if n%10000 == 0 {
 		return fmt.Sprintf("%d 万", n/10000)
 	}
+	if n%1000 == 0 {
+		return fmt.Sprintf("%.1f 万", float64(n)/10_000)
+	}
 	return fmt.Sprintf("%d 元", n)
 }
 
@@ -102,6 +131,13 @@ func (g *Game) applyEvent(id string, t *eventTargets, report *EventReport) strin
 	pick := g.pickEventTarget
 	title := eventByID[id].Title
 	switch id {
+	case "pickpocket":
+		offer := g.nearestCash()
+		if offer.Amount == 0 {
+			return "最近的对手没有现金"
+		}
+		report.opponent(offer.Who, false)
+		return g.transferCash(offer, title)
 	case "swap":
 		a := g.rng.Intn(len(t.owners))
 		b := (a + 1 + g.rng.Intn(len(t.owners)-1)) % len(t.owners)
@@ -209,7 +245,10 @@ func (g *Game) applyEvent(id string, t *eventTargets, report *EventReport) strin
 		case "fine":
 			fee = 20000 + min(8, g.eventSteps())*5000
 		}
-		paid := g.pay(who, -1, fee, title)
+		paid := g.charge(who, Debt{Kind: "event", To: -1, Amount: fee, Reason: title})
+		if g.Debt != nil {
+			return p.Name + " 应付 " + eventMoney(fee) + "，等待选择房产抵债"
+		}
 		if p.Out {
 			return fmt.Sprintf("%s 应付 %s，实付 %s，破产退出", p.Name, eventMoney(fee), eventMoney(paid))
 		}
@@ -221,8 +260,8 @@ func (g *Game) applyEvent(id string, t *eventTargets, report *EventReport) strin
 				poorest = i
 			}
 		}
-		g.change(poorest, 90000, title)
-		return g.Players[poorest].Name + " 现金最少，领取 9 万周转金"
+		g.change(poorest, 180_000, title)
+		return g.Players[poorest].Name + " 在钱包急救站领取 18 万事件奖金"
 	case "detour":
 		direction := g.flipDirection(who)
 		if p.Detour != 0 {
@@ -232,8 +271,13 @@ func (g *Game) applyEvent(id string, t *eventTargets, report *EventReport) strin
 	case "news", "downturn":
 		return g.marketNews(id == "news", report)
 	case "express":
-		p.RideReady--
-		return fmt.Sprintf("%s 的载具冷却缩短 1 期，第 %d 期可用", p.Name, p.RideReady)
+		for i, card := range p.Hand {
+			if card == "bike" {
+				p.Hand[i] = "car"
+				break
+			}
+		}
+		return p.Name + " 的 1 张自行车卡升级为汽车卡"
 	case "backOnTrack":
 		p.Points++
 		return p.Name + " " + g.flipDirection(who) + "行进，获得 1 道具点"
@@ -249,12 +293,12 @@ func (g *Game) applyEvent(id string, t *eventTargets, report *EventReport) strin
 	case "cleanup":
 		i, _ := g.closest(t.blocks, false)
 		g.clearBlock(i)
-		g.change(who, 20000, title)
-		return fmt.Sprintf("%s路障已清除 · %s 获得 2 万", g.roadName(i), p.Name)
+		g.change(who, 60_000, title)
+		return fmt.Sprintf("%s路障已清除 · %s 获得 6 万", g.roadName(i), p.Name)
 	case "sanctuary", "lawyer":
-		ids, place, fee := t.patients, "住院", 30000
+		ids, place, fee := t.patients, "住院", 60_000
 		if id == "lawyer" {
-			ids, place, fee = t.inmates, "服刑", 40000
+			ids, place, fee = t.inmates, "服刑", 80_000
 		}
 		q := &g.Players[pick(ids)]
 		q.Wait--
@@ -310,11 +354,11 @@ func (g *Game) groupReward(id string, t *eventTargets) string {
 		case "dues":
 			cash = -min(30000, p.Cash)
 		case "dividend":
-			cash = 60000
+			cash = 100_000
 		case "giveaway":
 			points = 2
 		case "cake":
-			cash, points = 20000, 1
+			cash, points = 50_000, 1
 		case "lantern":
 			points = 1
 			if i == g.Current {
@@ -324,13 +368,13 @@ func (g *Game) groupReward(id string, t *eventTargets) string {
 			results = append(results, p.Name+" "+g.awardCard(i, g.eventCard()))
 			continue
 		case "balloons":
-			cash = 10000 + min(p.Count, 6)*5000
+			cash = 50_000 + min(p.Count, 6)*10_000
 		case "rain":
-			cash = (1 + g.rng.Intn(4)) * 10000
+			cash = (5 + g.rng.Intn(4)) * 10_000
 		case "concert":
-			cash = 10000
+			cash = 50_000
 			if i == g.Current {
-				cash = 50000
+				cash = 120_000
 			}
 		case "garden":
 			points = 1
@@ -352,15 +396,15 @@ func (g *Game) groupReward(id string, t *eventTargets) string {
 	}
 	switch id {
 	case "dividend":
-		return "全员各领 6 万现金"
+		return "在场玩家各领 10 万现金"
 	case "giveaway":
 		return "全员各领 2 道具点"
 	case "cake":
-		return "全员各得 2 万和 1 道具点"
+		return "在场玩家各得 5 万和 1 道具点"
 	case "lantern":
 		return g.Players[g.Current].Name + " 得 4 道具点，其他人各得 1 点"
 	case "concert":
-		return g.Players[g.Current].Name + " 得 5 万，其他人各得 1 万"
+		return g.Players[g.Current].Name + " 得 12 万，其他在场玩家各得 5 万"
 	}
-	return map[string]string{"dues": "维修分摊", "train": "全员收货", "balloons": "房东补贴", "rain": "接到现金", "garden": "道具点"}[id] + " · " + strings.Join(results, "，")
+	return map[string]string{"dues": "维修分摊", "train": "全员收货", "balloons": "房东气球奖", "rain": "接到现金", "garden": "道具点"}[id] + " · " + strings.Join(results, "，")
 }

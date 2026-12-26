@@ -5,6 +5,13 @@ import "testing"
 // Both players actually use a card, including a save while a choice is
 // pending. Each road tile is independent of the title and of the last receipt.
 func TestOneUseObstacleAcrossTwoPlayers(t *testing.T) {
+	for _, mover := range []int{0, 1} {
+		testOneUseObstacle(t, mover)
+	}
+}
+
+func testOneUseObstacle(t *testing.T, mover int) {
+	t.Helper()
 	for _, pos := range []int{1, 8, 9, 10, 18, 119, Hospital + 3, Jail + 3} {
 		for _, reverse := range []int{0, 1} {
 			for _, tc := range []struct {
@@ -24,12 +31,14 @@ func TestOneUseObstacleAcrossTwoPlayers(t *testing.T) {
 					}
 				}
 				if tc.proof {
-					g.Players[1].Hand = append(g.Players[1].Hand, "proof")
+					g.Players[mover].Hand = append(g.Players[mover].Hand, "proof")
 				}
-				g.Players[0].Hand = []string{tc.card}
+				g.Players[0].Hand = append(g.Players[0].Hand, tc.card)
 				check(t, g, Action{Type: "card", Card: tc.card, Arg: pos})
-				g.Current = 1
-				g.begin()
+				if mover != g.Current {
+					g.Current = mover
+					g.begin()
+				}
 				g = continueGame(t, g)
 				move := Action{Type: "card", Card: "plan", Arg: tc.steps}
 				check(t, g, move)
@@ -40,22 +49,22 @@ func TestOneUseObstacleAcrossTwoPlayers(t *testing.T) {
 				if b := g.roadAt(pos); b != nil && (pos >= Loop || b.Placed || b.PitBy != nil || b.MeetingBy != nil) {
 					t.Fatal("orphan", pos, b)
 				}
-				if (g.Players[1].Wait > 0) != (tc.card == "pit" && !tc.proof) {
-					t.Fatal("mine", pos, tc, g.Players[1])
+				if (g.Players[mover].Wait > 0) != (tc.card == "pit" && !tc.proof) {
+					t.Fatal("mine", pos, tc, g.Players[mover])
 				}
 				g = continueGame(t, g)
-				if g.Current == 1 {
+				if g.Current == mover {
 					check(t, g, Action{Type: "skip"})
 				}
-				if g.Current != 2 || !g.clearRoad(pos) {
+				if g.Current != mover+1 || !g.clearRoad(pos) {
 					t.Fatal("obstacle returned", pos, g.Current)
 				}
 				if r := g.Activity[len(g.Activity)-1]; r.Trap == nil || *r.Trap != *h {
 					t.Fatal("receipt lost", r)
 				}
 				check(t, g, move)
-				if g.Last.Trap != nil || g.Last.Blocked || g.Players[2].Wait != 0 || len(g.Last.Path) != tc.steps || !g.clearRoad(pos) {
-					t.Fatal("second contact", tc, pos, reverse, g.Last, g.Players[2])
+				if g.Last.Trap != nil || g.Last.Blocked || g.Players[mover+1].Wait != 0 || len(g.Last.Path) != tc.steps || !g.clearRoad(pos) {
+					t.Fatal("second contact", tc, pos, reverse, g.Last, g.Players[mover+1])
 				}
 			}
 		}

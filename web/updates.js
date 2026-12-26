@@ -85,7 +85,7 @@ async function refresh(body) {
     paint({
       ...S.update,
       phase: 'error',
-      message: '暂时连不上本机服务。请确认托盘程序正在运行，再刷新页面。',
+      message: '[DT-N401] 暂时连不上本机服务。请确认托盘程序正在运行，再刷新页面。',
     })
   } finally {
     clearTimeout(timeout)
@@ -110,6 +110,8 @@ export async function updateAction(cmd, dialog) {
       await refresh({ action: 'check' })
     } else if (cmd === 'updateAuto') {
       await refresh({ action: 'auto', auto: !S.update.auto })
+    } else if (cmd === 'updateAutoInstall' && S.update?.auto && S.update.canInstall) {
+      await refresh({ action: 'autoInstall', auto: !S.update.autoInstall })
     } else if (
       cmd === 'installUpdate' &&
       S.dialog === 'updates:confirm' &&
@@ -213,8 +215,10 @@ export function updatesPage(confirm = false) {
  </div>
  ${
    local && u.token
-     ? `<div class="release-auto"><div>启动时检查更新<small>发现新版本时仅提示，由你决定何时更新。</small></div>
- ${button('updateAuto', '', 'release-toggle', `role="switch" aria-label="启动时检查更新" aria-checked="${!!u.auto}" ${disable}`)}</div>`
+     ? `<div class="release-auto"><div>启动时检查更新<small>关闭后也将关闭自动安装，可随时手动检查。</small></div>
+ ${button('updateAuto', '', 'release-toggle', `role="switch" aria-label="启动时检查更新" aria-checked="${!!u.auto}" ${disable}`)}</div>
+ ${u.canInstall ? `<div class="release-auto"><div>空闲时自动安装<small>仅启动时生效。有房间、存档异常或刚刚意外退出时只提示。</small></div>
+ ${button('updateAutoInstall', '', 'release-toggle', `role="switch" aria-label="空闲时自动安装" aria-checked="${!!u.autoInstall}" ${u.auto ? disable : 'disabled'}`)}</div>` : ''}`
      : ''
  }
  <div class="release-actions">${close}${local && phase === 'downloading' ? button('cancelUpdate', '取消下载', 'outline') : local && !busy(phase) ? action : ''}</div></section>`,

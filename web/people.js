@@ -1,13 +1,14 @@
+import { roleFor, palette } from './roles.js'
 import { shade, round } from './town.js'
 import { bicycle, roadster, pedalPose } from './vehicles.js'
 
 // Original office avatars. Coordinates are relative to the soles, so movement
 // can use the same map anchor on foot, by bike, or behind the wheel.
 export const team = [
-  { name: '林晓', ink: '#138369', coat: '#40a58a', skin: '#ffdbac', hair: '#31454c', edge: '#274d4b' },
-  { name: '周宁', ink: '#4879bd', coat: '#6b9cda', skin: '#ffe0bf', hair: '#604438', edge: '#344c6a' },
-  { name: '陈一凡', ink: '#cb7834', coat: '#e99a48', skin: '#f3bf8d', hair: '#66402d', edge: '#704833' },
-  { name: '苏禾', ink: '#8c66b1', coat: '#ab86cd', skin: '#ffe1ca', hair: '#343045', edge: '#4b3f5e' },
+  { name: '林晓', ink: palette[0], coat: '#40a58a', skin: '#ffdbac', hair: '#31454c', edge: '#274d4b' },
+  { name: '周宁', ink: palette[1], coat: '#6b9cda', skin: '#ffe0bf', hair: '#604438', edge: '#344c6a' },
+  { name: '陈一凡', ink: palette[2], coat: '#e99a48', skin: '#f3bf8d', hair: '#66402d', edge: '#704833' },
+  { name: '苏禾', ink: palette[3], coat: '#ab86cd', skin: '#ffe1ca', hair: '#343045', edge: '#4b3f5e' },
 ]
 export function actorLighting() {
   const diffuse = (id, c, warm) => `<radialGradient id="${id}" cx="32%" cy="25%" r="78%">
@@ -56,7 +57,8 @@ function head(n, model = false, yaw = 0) {
   ${n === 2 ? '<path d="M-27 2Q-32-35 1-35 31-33 28 2" stroke="#424e60" stroke-width="4" fill="none"/><g fill="#f3af56" stroke="#54443c" stroke-width="2"><rect x="-33" y="-5" width="10" height="18" rx="4"/><rect x="24" y="-5" width="9" height="18" rx="4"/></g>' : ''}
   ${n === 3 ? '<g fill="#e7b858"><circle cx="25" cy="12" r="3"/><circle cx="-25" cy="12" r="3"/></g>' : ''}</g>`
 }
-export function portrait(n, sz = 32) {
+export const portrait = (seat, size) => rolePortrait(roleFor(seat), size)
+export function rolePortrait(n, sz = 32) {
   return `<svg aria-hidden="true" width="${sz}" height="${sz}" viewBox="-42 -42 84 84">
     <circle r="40" fill="#fff" stroke="${team[n].ink}" stroke-width="4"/>
     <circle r="36" fill="${team[n].coat}" opacity=".17"/>

@@ -1,3 +1,4 @@
+import { journalText } from './journal.js'
 import { fuelRange } from './tariffs.js'
 import {
   S,
@@ -229,7 +230,7 @@ function logs() {
       const n = j + 2,
         who = e.who >= 0 ? g.players[e.who].name : '系统'
       return `<tr>${index(n)}${c('A' + n, pad(log.length - j))}${c('B' + n, '第 ' + pad(e.round) + ' 期')}
-      ${c('C' + n, who)}${c('D' + n, e.text, undefined, 'desc')}
+      ${c('C' + n, who)}${c('D' + n, e.text, journalText(e), 'desc')}
       ${c('E' + n, e.delta, e.delta ? signed(e.delta) : dash, 'figure ' + (e.delta > 0 ? 'income' : e.delta < 0 ? 'expense' : ''))}</tr>`
     })
     .join('')

@@ -8,7 +8,12 @@ func (g *Game) BotAction() Action {
 	accept, skip := Action{Type: "accept"}, Action{Type: "skip"}
 	left := g.Rounds - g.Round
 	reserve := g.botReserve()
+	if g.canBridge(g.Phase, g.Cost) {
+		return Action{Type: "card", Card: "steal"}
+	}
 	switch g.Phase {
+	case "debt":
+		return Action{Type: "sell", Arg: g.cheapestTitle(id)}
 	case "spin":
 		return accept
 	case "target":
@@ -90,6 +95,9 @@ func (g *Game) BotAction() Action {
 		return a
 	}
 	if !g.Used {
+		if p.has("steal") && (p.Cash < 900_000 || len(p.Hand) >= HandLimit || left < 3) && g.nearestCash().Amount > 0 {
+			return Action{Type: "card", Card: "steal"}
+		}
 		for j, b := range g.Plots {
 			if canonical(j) && b.Owner == id && b.Due > 0 && b.Level >= 2 && p.Cash > g.site(j).Price/2+45000 && !p.has("guard") {
 				return Action{Type: "defend", Arg: j}
@@ -120,9 +128,9 @@ func (g *Game) BotAction() Action {
 			return Action{Type: "card", Card: "plan", Arg: steps}
 		}
 	}
-	if !g.Used && p.RideReady <= g.Round {
+	if !g.Used && !g.walkOnly() {
 		for _, card := range []string{"car", "bike"} {
-			if p.has(card) && !g.roadAt(next(p.Pos, 1-p.Detour*2)).blocks(id) {
+			if p.has(card) && !g.roadAt(next(p.Pos, 1-p.Detour*2)).blocks() {
 				return Action{Type: "card", Card: card}
 			}
 		}
@@ -200,7 +208,7 @@ func (g *Game) botSteps(reserve int) int {
 			steps, best = d, score
 		}
 		worst = min(worst, score)
-		if b.blocks(id) {
+		if b.blocks() {
 			break
 		}
 	}
@@ -219,10 +227,9 @@ func (g *Game) botTarget(card string) int {
 		if card == "pit" && !g.Rules.Hospital {
 			return -1
 		}
-		// A block can force a rent payment; a mine only triggers on a
-		// landing, so do not plant one where we are about to step.
+		// Both traps work on the placer. Avoid our own next six steps.
 		for _, spot := range g.Players[id].nearbyRoad() {
-			if !g.clearRoad(spot.pos) || card == "pit" && spot.offset > 0 {
+			if spot.offset > 0 || !g.clearRoad(spot.pos) {
 				continue
 			}
 			reach := 0
@@ -245,7 +252,7 @@ func (g *Game) botTarget(card string) int {
 						reach += 7 - d
 						break
 					}
-					if g.roadAt(pos).blocks(i) {
+					if g.roadAt(pos).blocks() {
 						break
 					}
 				}

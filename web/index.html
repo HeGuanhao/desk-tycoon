@@ -27,6 +27,7 @@
     <link rel="stylesheet" href="/sound.css" />
     <link rel="stylesheet" href="/rounds.css" />
     <link rel="stylesheet" href="/newspaper.css" />
+    <script defer src="/problems.js"></script>
     <script type="module" src="/app.js"></script>
   </head>
   <body>
@@ -48,6 +49,11 @@
     <div id="modal" hidden></div>
     <div id="event-flash" role="status" aria-live="polite" aria-atomic="true" hidden></div>
     <div role="status" id="toast" hidden></div>
+    <aside id="problem" role="alert" hidden>
+      <strong></strong><button data-close-problem aria-label="关闭错误提示">×</button>
+      <p></p><button class="outline" data-copy-problem>复制错误码</button>
+      <a target="_blank" rel="noopener" href="/manual.html#errors">排查办法</a>
+    </aside>
     <noscript>请启用 JavaScript 后打开此表。</noscript>
   </body>
 </html>

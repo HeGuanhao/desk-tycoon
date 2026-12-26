@@ -2,9 +2,7 @@ import { waitLabelFor } from './visits.js'
 import { S, game, esc, num, pad, netFee, colors } from './ui.js'
 import { portrait } from './people.js'
 
-// Keep integer order identical to the room. For example 180000 * 0.7
-// rounds down to 125999.99999999999 in the browser.
-export const salePrice = (value) => Math.floor((value * 7) / 10)
+export const salePrice = (value) => Math.floor(value / 2)
 export const stockValue = (p, prices) =>
   p?.shares?.reduce((sum, qty, j) => sum + qty * (prices?.[j] || 0), 0) || 0
 
@@ -72,7 +70,7 @@ export function briefing(g, id, peek = false) {
             ? '暂停中'
             : '当前行动'
   const status =
-    waitLabelFor(p) || (p.rideReady > g.round ? '载具停用至第 ' + (p.rideReady - 1) + ' 期末' : '')
+    waitLabelFor(p)
   const labels = totals.tickets.map(pad).join('、')
   return `<div class="asset-card" data-seat="${id}" style="--seat:${colors[id]}">
    <div class="asset-head">${portrait(id, 23)}<b title="${esc(p.name)}">${esc(p.name)}</b><small>${tag}</small><span>总资产 <strong>${netFee(totals.worth)}</strong></span></div>

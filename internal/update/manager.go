@@ -20,26 +20,30 @@ import (
 	"time"
 )
 
+var ErrBusy = errors.New("已有房间，已暂停自动安装。结束游戏后可手动更新。")
+
 // One manager per Windows host. The browser may request a check or confirm
 // the exact advertised release, but cannot provide a binary or its location.
 type Options struct {
 	Current, Dir, Data string
 	Proxy              *url.URL
 	Auto               bool
-	Install            func(path, tag string, hash [sha256.Size]byte) error
+	Idle               func() bool
+	Install            func(path, tag string, hash [sha256.Size]byte, automatic bool) error
 }
 type State struct {
-	Current    string `json:"current"`
-	Latest     string `json:"latest,omitempty"`
-	SHA256     string `json:"sha256,omitempty"`
-	Phase      string `json:"phase"`
-	Message    string `json:"message,omitempty"`
-	Checked    int64  `json:"checked,omitempty"`
-	Size       int64  `json:"size,omitempty"`
-	Percent    int    `json:"percent"`
-	Auto       bool   `json:"auto"`
-	CanInstall bool   `json:"canInstall"`
-	Token      string `json:"token"`
+	Current     string `json:"current"`
+	Latest      string `json:"latest,omitempty"`
+	SHA256      string `json:"sha256,omitempty"`
+	Phase       string `json:"phase"`
+	Message     string `json:"message,omitempty"`
+	Checked     int64  `json:"checked,omitempty"`
+	Size        int64  `json:"size,omitempty"`
+	Percent     int    `json:"percent"`
+	Auto        bool   `json:"auto"`
+	AutoInstall bool   `json:"autoInstall"`
+	CanInstall  bool   `json:"canInstall"`
+	Token       string `json:"token"`
 }
 type Manager struct {
 	mu             sync.Mutex
@@ -62,15 +66,18 @@ func New(ctx context.Context, opts Options) *Manager {
 	if opts.Data != "" {
 		_, err := os.Stat(m.optOut())
 		m.state.Auto = errors.Is(err, os.ErrNotExist) && opts.Auto
+		info, err := os.Lstat(m.optIn())
+		m.state.AutoInstall = err == nil && info.Mode().IsRegular() && m.state.Auto && m.state.CanInstall && opts.Idle != nil
 	}
 	return m
 }
 
+func (m *Manager) optIn() string   { return filepath.Join(m.opts.Data, "updates-auto-install") }
 func (m *Manager) optOut() string  { return filepath.Join(m.opts.Data, "updates-disabled") }
 func (m *Manager) Snapshot() State { m.mu.Lock(); defer m.mu.Unlock(); return m.state }
 func (m *Manager) Start() {
 	if m.Snapshot().Auto {
-		_ = m.startCheck()
+		_ = m.check(true)
 	}
 }
 
@@ -82,7 +89,9 @@ func (m *Manager) busy() bool {
 	return false
 }
 
-func (m *Manager) startCheck() error {
+func (m *Manager) startCheck() error { return m.check(false) }
+
+func (m *Manager) check(startup bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.busy() {
@@ -115,6 +124,13 @@ func (m *Manager) startCheck() error {
 			m.state.Phase = "available"
 			m.state.Size = r.size
 			m.state.SHA256 = r.signed.SHA256
+			if startup && m.state.Auto && m.state.AutoInstall {
+				if m.opts.Idle() {
+					m.downloadLocked(r, true)
+				} else {
+					m.state.Message = ErrBusy.Error()
+				}
+			}
 		} else {
 			m.state.Phase = "current"
 		}
@@ -128,7 +144,11 @@ func (m *Manager) apply(tag, digest string) error {
 	if !m.state.CanInstall || m.state.Phase != "available" || tag != m.next.tag || !newer(tag, m.opts.Current) || digest == "" || digest != m.next.signed.SHA256 {
 		return errors.New("请先检查可用版本，再确认更新。")
 	}
-	r := m.next
+	m.downloadLocked(m.next, false)
+	return nil
+}
+
+func (m *Manager) downloadLocked(r release, automatic bool) {
 	ctx, cancel := context.WithCancel(m.ctx)
 	m.cancelDownload = cancel
 	m.state.Phase = "downloading"
@@ -136,7 +156,7 @@ func (m *Manager) apply(tag, digest string) error {
 	m.state.Message = ""
 	go func() {
 		defer cancel()
-		if err := m.install(ctx, r); err != nil {
+		if err := m.install(ctx, r, automatic); err != nil {
 			m.mu.Lock()
 			defer m.mu.Unlock()
 			m.cancelDownload = nil
@@ -146,13 +166,17 @@ func (m *Manager) apply(tag, digest string) error {
 				m.state.Message = "已取消下载，仍在使用当前版本。"
 				return
 			}
+			if errors.Is(err, ErrBusy) {
+				m.state.Phase = "available"
+				m.state.Message = ErrBusy.Error()
+				return
+			}
 			m.next = release{}
 			m.state.SHA256 = ""
 			m.state.Phase = "error"
 			m.state.Message = err.Error()
 		}
 	}()
-	return nil
 }
 
 func (m *Manager) cancel(tag, digest string) error {
@@ -165,7 +189,7 @@ func (m *Manager) cancel(tag, digest string) error {
 	return nil
 }
 
-func (m *Manager) install(ctx context.Context, r release) error {
+func (m *Manager) install(ctx context.Context, r release, automatic bool) error {
 	path, err := fetch(ctx, m.client, r, m.opts.Dir, func(n int) {
 		m.mu.Lock()
 		m.state.Percent = n
@@ -190,10 +214,49 @@ func (m *Manager) install(ctx context.Context, r release) error {
 		m.mu.Unlock()
 		return err
 	}
+	if automatic && !m.opts.Idle() {
+		m.mu.Unlock()
+		return ErrBusy
+	}
 	m.cancelDownload = nil
 	m.state.Phase = "restarting"
 	m.mu.Unlock()
-	return m.opts.Install(path, r.tag, r.hash)
+	return m.opts.Install(path, r.tag, r.hash, automatic)
+}
+
+// Enabling unattended updates requires a separate, local opt-in. Disabling
+// startup checks revokes it, even when checks are later turned on again.
+func writeSwitch(file string, enabled bool) error {
+	if !enabled {
+		if err := os.Remove(file); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return errFile
+		}
+		return nil
+	}
+	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		if info, e := os.Lstat(file); e == nil && info.Mode().IsRegular() {
+			return nil
+		}
+		return errFile
+	}
+	if err := f.Close(); err != nil {
+		return errFile
+	}
+	return nil
+}
+
+func (m *Manager) automatic(enabled bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.state.Auto || !m.state.CanInstall || m.opts.Idle == nil || m.busy() {
+		return errors.New("请先启用启动时检查更新，等待当前任务结束。")
+	}
+	if err := writeSwitch(m.optIn(), enabled); err != nil {
+		return err
+	}
+	m.state.AutoInstall = enabled
+	return nil
 }
 
 func (m *Manager) auto(enabled bool) error {
@@ -202,19 +265,14 @@ func (m *Manager) auto(enabled bool) error {
 	if m.opts.Data == "" || m.busy() {
 		return errors.New("当前无法更改启动设置。")
 	}
-	name := m.optOut()
-	if enabled {
-		if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return errFile
+	if !enabled {
+		if err := writeSwitch(m.optIn(), false); err != nil {
+			return err
 		}
-	} else {
-		f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-		if err != nil && !errors.Is(err, os.ErrExist) {
-			return errFile
-		}
-		if f != nil {
-			f.Close()
-		}
+		m.state.AutoInstall = false
+	}
+	if err := writeSwitch(m.optOut(), !enabled); err != nil {
+		return err
 	}
 	m.state.Auto = enabled
 	return nil
@@ -282,6 +340,8 @@ func (m *Manager) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			err = m.cancel(op.Tag, op.SHA256)
 		case op.Action == "auto" && op.Auto != nil && op.Tag == "" && op.SHA256 == "":
 			err = m.auto(*op.Auto)
+		case op.Action == "autoInstall" && op.Auto != nil && op.Tag == "" && op.SHA256 == "":
+			err = m.automatic(*op.Auto)
 		default:
 			fail(http.StatusBadRequest, "无效的更新操作。")
 			return

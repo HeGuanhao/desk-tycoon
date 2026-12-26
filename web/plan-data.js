@@ -102,7 +102,9 @@ export const lanes = branches.flatMap((branch, i) =>
   branch.steps.slice(0, 4).map((pos, k) => ({ id: 121 + i * 5 + k, pos })),
 )
 export const roadCells = [...road, ...lanes]
+// A movable piece can share a square with a permanent facility.
 export const marks = {}
+export const tileMarks = {}
 export const symbolName = {
   pay: '发薪',
   hospital: '急诊入口',
@@ -129,7 +131,7 @@ export function example(c) {
     building: '',
     value: 0,
     asking: s.price,
-    upgradeCost: Math.floor(s.price * (s.kind === 'large' ? 0.4 : 0.25)),
+    upgradeCost: Math.floor(s.price * (s.kind === 'large' ? 0.7 : 0.6)),
     rent: s.base,
     hazard: '',
     bonus: 0,
@@ -262,8 +264,12 @@ export function updatePlan(g, c) {
   const drop = { bag: 'gift', cash: 'cash', ticket: 'ticket', pit: 'pit', audit: 'audit', detour: 'turn' }
   for (const p of roadCells) {
     const b = g.plots[p.id] ?? g.returnRoad?.[p.id]
-    const next = b?.meeting ? 'meeting' : drop[b?.hazard] || fixed[c.sites[p.id]?.kind]
-    if (next !== marks[p.id]) {
+    const item = b?.meeting ? 'meeting' : drop[b?.hazard]
+    const base = fixed[c.sites[p.id]?.kind]
+    const next = item || base
+    const surface = ['cash', 'gift', 'pit', 'meeting'].includes(item) ? base : next
+    if (next !== marks[p.id] || surface !== tileMarks[p.id]) {
+      tileMarks[p.id] = surface
       if (next === 'gift' || next === 'cash') fresh.push(p.id)
       tiles.add(p.id)
       icons = true

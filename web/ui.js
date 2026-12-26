@@ -11,7 +11,8 @@ export const pad = (n) => String(n).padStart(2, '0')
 export const num = (n) => Number(n).toLocaleString('en-US')
 export const signed = (n) => (n > 0 ? '+' : '') + num(n)
 export const nameMark = (s) => esc(Array.from(s || '访')[0])
-export const colors = ['#138369', '#4879bd', '#cb7834', '#8c66b1']
+import { colors } from './roles.js'
+export { colors }
 export const kindName = {
   road: '道路',
   detour: '反向',
@@ -29,7 +30,7 @@ export const buildingName = { house: '住宅', hotel: '宾馆', park: '公园', 
 export const roadNotes = {
   cash: '获得 8 万奖金',
   bag: '随机获得一件道具',
-  pit: '地雷 · 首次踩中后消失，住院 3 天',
+  pit: '地雷 · 停下才触发，包括放置者，住院 3 天',
   audit: '遇到稽查，入狱 3 天',
   ticket: '随机获得一注彩票',
   detour: '切换行进方向，保持至下次反向',
@@ -51,18 +52,9 @@ export const ib = (action, key, title, size = 17, cls = '', attrs = '') =>
     'icon-button ' + cls,
     `title="${esc(title)}" aria-label="${esc(title)}" ${attrs}`,
   )
-export const get = (key, fallback = '') => {
-  try {
-    return localStorage.getItem('gw.' + key) ?? fallback
-  } catch {
-    return fallback
-  }
-}
-export const put = (key, v) => {
-  try {
-    localStorage.setItem('gw.' + key, v)
-  } catch {}
-}
+import { readPreference, writePreference } from './preferences.js'
+export const get = (key, fallback = '') => readPreference(key, fallback)
+export const put = writePreference
 export const randomName = () =>
   [
     '林小满',
@@ -89,6 +81,7 @@ export const S = {
   side: true,
   mobileSide: false,
   name: get('name') || randomName(),
+  role: /^[0-3]$/.test(get('role')) ? Number(get('role')) : 0,
   limit: 4,
   rounds: 120,
   mode: 'new',
@@ -96,6 +89,8 @@ export const S = {
   comment: '',
   sub: 'events',
   feedPlayer: -1,
+  feedRound: 0,
+  feedLimit: 60,
   selected: 'B4',
   pos: 4,
   zoom: 100,
@@ -165,10 +160,7 @@ export const instructions = (i) => {
   const site = S.cat.sites[i],
     b = game().plots[i] ?? game().returnRoad?.[i]
   if (b?.hazard) return roadNote(b.hazard, game())
-  if (b?.meeting) {
-    const owner = game().players[b.meetingBy ?? b.owner]
-    return '路障 · ' + (owner ? owner.name + ' 可通过，' : '') + '首次截停对手后消失'
-  }
+  if (b?.meeting) return '路障 · 拦停第一个经过的人，包括放置者，随即撤除'
   return site?.note || '单向回程'
 }
 export function badge(p, i) {
@@ -242,8 +234,8 @@ export function setRules(r) {
         }
       : !r.lottery && s.kind === 'lottery'
         ? { ...s, name: '后勤补给', kind: 'supply', note: '三件道具中免费领取一件' }
-        : s.kind === 'large' && S.room?.game?.landVersion === 0
-          ? { ...s, price: S.room.game.plots[s.anchor].asking }
+        : S.room?.game?.plots?.[s.anchor]?.basePrice
+          ? { ...s, price: S.room.game.plots[s.anchor].basePrice, base: S.room.game.plots[s.anchor].basePrice / (s.kind === 'small' ? 10 : 4) }
           : s,
   )
   if (!r.stocks && S.tab === 'stocks') S.tab = 'ledger'

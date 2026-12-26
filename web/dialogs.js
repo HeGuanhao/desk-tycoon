@@ -1,3 +1,5 @@
+import { mountPreview, releasePreview } from './character-preview.js'
+import { profile } from './preferences.js'
 import { diceLine } from './movement-notice.js'
 import { updatesPage } from './updates.js'
 import { backupPage } from './backups.js'
@@ -33,7 +35,7 @@ import { portrait } from './people.js'
 import { miniature, displayLevel } from './symbols.js'
 import { roundChoices, victoryLabel, achieved } from './ui.js'
 import { facilityOutput, fuelRange } from './tariffs.js'
-import { storeWindow, stockWindow, lotteryWindow, rideTip, rideForecast, drawReceipt } from './commerce.js'
+import { storeWindow, stockWindow, lotteryWindow, roadClosure, drawReceipt } from './commerce.js'
 import { recapWindow } from './activity.js'
 import { soundWindow, syncSound } from './sound.js'
 import {
@@ -86,7 +88,7 @@ const rules = () => {
         edit
           ? `<div class="rule-row">
         <label>胜利条件<select id="victory-rule"><option value="period">期满排名</option><option value="goal" ${setup.wealthGoal ? 'selected' : ''}>总资产先达标</option></select></label>
-        <label id="goal-field" ${setup.wealthGoal ? '' : 'hidden'}>目标金额（万）<input id="wealth-goal" type="number" min="121" max="9999" step="1" required inputmode="numeric" value="${setup.wealthGoal / 10000 || 1200}"></label>
+        <label id="goal-field" ${setup.wealthGoal ? '' : 'hidden'}>目标金额（万）<input id="wealth-goal" type="number" min="${(S.cat.startCash || 3000000) / 10000 + 1}" max="9999" step="1" required inputmode="numeric" value="${setup.wealthGoal / 10000 || 1200}"></label>
       </div>`
           : '<b>' + victoryLabel(setup) + '</b>'
       }
@@ -133,6 +135,10 @@ function pref() {
       note(
         '任意界面按 Esc 也可立即隐藏。报表模式下没有游戏提醒，回合会保留。按设置的快捷键，或双击表格图标恢复。',
       ) +
+      (profile.directory ? title('本机存档和配置') +
+        '<input class="text-in" aria-label="本机存档和配置目录" readonly value="' + esc(profile.directory) +
+        '" title="' + esc(profile.directory) + '"><p class="caption">本机对局、声音与个人偏好和更新选项保存在这里。联机登录凭据仅由浏览器保管。</p>' : '') +
+      (profile.error ? note(esc(profile.error)) : '') +
       end(btn('savePrefs', '保存个人设置')),
   ]
 }
@@ -147,34 +153,27 @@ function roomMenu() {
         action('gallery', '建筑等级对照', 'build') +
         action('updates', S.update?.phase === 'available' ? '版本与更新 · 有新版' : '版本与更新', 'download'),
     ]
-  const p = r.members[r.you]
-  let controls =
+  const controls =
     action('rules', '房间设置', 'settings') +
     action('prefs', '个人设置', 'panels') +
     action('share', r.game ? '协作成员' : '邀请同事', 'users')
-  if (r.game && r.game.phase !== 'done') {
-    if (!me().out)
-      controls += action('auto:' + (p.auto ? 0 : 1), p.auto ? '收回托管' : '交给人机托管', 'cycle')
-    if (host()) controls += action('pause', r.paused ? '继续经营' : '暂停全房间', r.paused ? 'play' : 'pause')
-  }
   const saveInfo =
     r.game && r.game.phase !== 'done'
       ? note(
           r.saveFailed
-            ? '存档写入失败，请检查服务端目录。'
+            ? '[DT-D201] 存档写入失败，请检查服务端目录。'
             : r.saving
               ? '对局已自动保存在房主的电脑上。暂时离开可直接关闭网页，再用相同浏览器和网址返回。'
               : '临时模式。关闭服务端会清除本局进度。',
         )
       : ''
   return [
-    '设置菜单',
+    '房间与个人设置',
     saveInfo +
       controls +
       action('guide', '玩法与快捷键', 'help') +
       action('gallery', '建筑等级对照', 'build') +
-      action('updates', S.update?.phase === 'available' ? '版本与更新 · 有新版' : '版本与更新', 'download') +
-      action('leave', '<span class="danger">退出协作</span>', 'exit'),
+      action('updates', S.update?.phase === 'available' ? '版本与更新 · 有新版' : '版本与更新', 'download'),
   ]
 }
 function person(i) {
@@ -212,7 +211,6 @@ function person(i) {
             '<div class="owned-balls">' + numbers(totals.tickets) + '</div>',
           )
         : '') +
-      (p.rideReady > g.round ? row('载具停用', '第 ' + p.rideReady + ' 期可用') : '') +
       row('累计租金、房费和油费', netFee(p.rentEarned)) +
       row('总资产', netFee(p.worth)) +
       (r?.game && r.you === i ? action('tab:assets', '查看我的资产明细', 'wallet') : '') +
@@ -320,8 +318,8 @@ function property(i) {
         body += toolReady('build')
           ? end(btn('target:build:' + a, '指定升级卡 · ' + netFee(b.upgradeCost), me().cash >= b.upgradeCost))
           : note('停在这里可付费升级。持有指定升级卡时，自己回合也可远程办理。')
-      if (rollable())
-        body += end(btn('confirmSell:' + a, '出售 · ' + netFee(salePrice(b.value)), true, 'outline'))
+      if (rollable() || (mine() && g.phase === 'debt'))
+        body += end(btn('confirmSell:' + a, '半价出售 · ' + netFee(salePrice(b.value)), true, 'outline'))
     }
     if (currentProperty(a)) body += end(btn('showLanding', '处理本次落点'))
   }
@@ -346,7 +344,8 @@ function buildings() {
       '停在自有地可升级。持指定升级卡时，自己回合可另选一宗自有地，照常付费。' +
         (g.landVersion === 0
           ? '本局沿用旧价格，升级费为基础地价的 25%。'
-          : '升级费按基础地价计算，小地 25%，大地 40%。'),
+          : g.landVersion === 1 ? '本局沿用旧价格，小地 25%，大地 40%。'
+            : '本局升级费为基础地价的 ' + (40 + g.players.length * 10) + '%（住宅）、' + (50 + g.players.length * 10) + '%（大地）。'),
     ) +
       (list.length
         ? list
@@ -381,18 +380,26 @@ function tool(id) {
   const g = game(),
     t = S.cat.tools[id],
     p = me(),
-    cooldown = S.cat.rideRest[id] && rideTip(p, g.round),
-    can = toolReady(id) && !cooldown
+    closure = roadClosure(g, id),
+    can = toolReady(id) && !closure
   let body = itemInfo(id)
-  if (cooldown) body += note(cooldown)
-  if (can && S.cat.rideRest[id]) body += note(rideForecast(id, g))
+  if (closure) body += note(closure)
   if (can && aimChoices(id).length)
     body += button(
       'aim:' + id,
       icon('map', 16) + (id === 'plan' ? '在地图上选落点' : t.target === 'road' ? '在地图上选路格' : '在地图上选地块'),
       'aim-launch outline',
     )
-  if (t.target === 'landing') {
+  if (t.target === 'nearest') {
+    if (mine() && g.theft) {
+      const { who, distance, amount } = g.theft
+      const target = g.players[who]
+      body += row('最近的对手', esc(target.name) + ' · ' + distance + ' 格')
+        + row('对方房产', target.count + ' 宗') + row('本次可获得', netFee(amount))
+      if (amount) body += end(btn('use:steal:0', '确认偷取 ' + netFee(amount), can))
+      else body += note('对方没有现金，卡片保留。')
+    } else body += note('本回合已用卡或当前无需补款。')
+  } else if (t.target === 'landing') {
     if (landingCardReady(id)) {
       body += row('本次落点', posName(p.pos))
       body += end(
@@ -407,12 +414,12 @@ function tool(id) {
   } else if (t.target === 'player') {
     body += title('选择反向对象') + reversalTargets(g, S.room.you, can)
   } else if (t.target === 'steps') {
-    const route = pathChoices(p, S.room.you, g.plots, 6, g.returnRoad)
+    const route = pathChoices(p, g.plots, 6, g.returnRoad)
     body += '<div class="step-grid">' + route.map(({ pos, arg }) =>
       button('step:' + arg,
         diceLine([arg]) + '<b>' + esc(posName(pos)) + '</b><small>' + esc(stopText(pos)) + '</small>',
         'outline', can ? '' : 'disabled')).join('') + '</div>'
-    if (route.length < 6) body += note('对手的路障会截停移动，只能选择路障以内的落点。')
+    if (route.length < 6) body += note('路障也会拦住放置者，只能选择路障以内的落点。')
   } else if (!t.target) body += end(btn('use:' + id + ':0', '使用并立即移动', can))
   else if (t.target !== 'passive') {
     const targets = landChoices(id)
@@ -438,7 +445,7 @@ function tool(id) {
           })
           .join('') || note('目前没有符合条件的地块。')
   }
-  if (!can && !cooldown && t.target !== 'passive' && t.target !== 'landing')
+  if (!can && !closure && t.target !== 'nearest' && t.target !== 'passive' && t.target !== 'landing')
     body += note(id === 'build' ? (mine() && g.upgradeUsed ? '本回合已使用指定升级卡。' : '轮到你时可以指定升级。')
       : id === 'plan' ? '请在自己的掷骰阶段使用。' : '请在自己的掷骰阶段、尚未使用主动道具时操作。')
   return [
@@ -532,28 +539,30 @@ function guide() {
     '工位大亨 · 使用指南',
     `<div class="guide">
     <h4>同事联机，或者单人开始</h4>
-    <p>一台电脑运行服务，房主创建房间，把邀请链接发给同一局域网的同事。总人数 2 至 4 人，未坐满的席位在开始时由人机补上。</p>
+    <p>开局前从四个角色中选一个，点「3D 预览与试听」可拖动模型、试动作和听配音。联机时每人一个角色，已选角色会标出占用者。由一台电脑运行服务，房主创建房间，把邀请链接发给同一局域网的同事。总人数 2 至 4 人，未坐满的席位在开始时由人机补上。</p>
     <h4>推进与等待</h4>
-    <p>轮到自己时，可交易或先用一件主动道具，再掷骰或使用指定步数卡。步行掷一颗，自行车两颗，汽车三颗，载具仅用一次。落定后从正上方读取骰子顶面，点数相加就是步数。自行车和汽车共享冷却，用完分别休息两期、三期。移动后按面板提示结算。每个人行动一次为一期。默认依座次轮流，选用抽先手时会避开刚行动的玩家。</p>
+    <p>轮到自己时，可交易或先用一件主动道具，再掷骰或使用指定步数卡。步行掷一颗，自行车两颗，汽车三颗。落定后从正上方读取骰子顶面，点数相加就是步数。每次消耗一张对应的车卡，有卡下期就能继续用。移动后按面板提示结算。每个人行动一次为一期。默认依座次轮流，选用抽先手时会避开刚行动的玩家。</p>
     <p>点「房间明细」查看席位、玩家资产及道具。房主可调整人机和托管的行动速度。个人动画可在棋盘或个人设置中调速，不会催促其他玩家。</p>
-    <p>真人一直保留回合。面板显示已等待多久，时间不会耗尽。点击时长旁的复制图标可复制私聊提醒，需要自己发送。临时离开可在右上角「…」中托管，自己可以随时收回。关掉网页不会自动托管。主动退出会把席位永久交给人机。</p>
+    <p>真人一直保留回合。面板显示已等待多久，时间不会耗尽。点击时长旁的复制图标可复制私聊提醒，需要自己发送。临时离开可点协作面板顶部的「托管」，回来后点「收回」。房主可在这里暂停和继续对局。关掉网页不会自动托管。主动退出会把席位永久交给人机。</p>
     <h4>地产与收益</h4>
-    <p>小地占一格，最高五级。同一街区每多持有一宗小地，各宗租金增加 20%。转角大地占三格，只算一份产权，独立计租，最高三级。落在对手宾馆转盘住 1–3 天，每天支付一次房费。公园建成即为两侧最近的住宅街加租 15% / 30% / 45%，从加租部分分得 10%，每笔合计不超过 2,000。踩到公园无效果。加油站收基础油费加转盘每点 2,000，经过免费，不限行。每 10 期末，一级站送自行车，二级送汽车，三级各送一张。背包满时最多暂存两张，满后不折点。研究中心免费通行，每 10 期末按等级产 1、2、3 道具点。</p>
-    <p>停在待售地才能买地。停在自有地可升一级，小地付基础地价的 25%，新局大地付 40%。指定升级卡每回合可独立使用一次，任选自己的地产，照常付费。强制收购卡可买下本次停到的对手住宅、宾馆、加油站或研究中心，任意等级均可。支付基础地价的 150% 加已有升级费，保留等级。须有主动道具次数，待拆地不能收购。</p>
+    <p>小地占一格，最高五级。同一街区每多持有一宗小地，各宗租金增加 20%。转角大地占三格，只算一份产权，独立计租，最高三级。落在对手宾馆转盘住 1–3 天，每天支付一次房费。公园建成即为两侧最近的住宅街加租 15% / 30% / 45%，从加租部分分得 10%，每笔合计不超过 2,000。访客停在公园免费，园主停在自己的满级公园可领巡视补贴。加油站收基础油费加转盘每点 2,000，经过免费，不限行。每 10 期末，一级站送自行车，二级送汽车，三级各送一张。背包满时最多暂存两张，满后不折点。研究中心免费通行，每 10 期末按等级产 1、2、3 道具点。</p>
+    <p>停在待售地才能买地。停在自有地可升一级，新局按开局人数定价，2、3、4 人局地价分别为基准的 100%、120%、140%。住宅每次升级付本局地价的 60%、70%、80%，大地分别付 70%、80%、90%。指定升级卡每回合可独立使用一次，任选自己的地产，照常付费。强制收购卡可买下本次停到的对手住宅、宾馆、加油站或研究中心，任意等级均可。支付基础地价的 ${S.cat.takeoverPercent}% 加已有升级费，保留等级。须有主动道具次数，待拆地不能收购。</p>
     <p>降级后仍有楼层就保留产权。降到零级、火灾或拆楼卡拆除时，退回购地和付费升级款，地块无主待售，不能用升级卡复建。点背包里的拆楼卡，用扳手点中对手建筑立即拆除，右键或点「取消」可退出选楼。防拆盾自动抵挡一次拆除或降层。</p>
     <h4>道具与商店</h4>
-    <p>开局 6 道具点。停在商店先领 3 点，点道具立即扣点入包，同一次到店限买 3 件不同道具。第 2 件加 1 点，第 3 件加 2 点，下次到店恢复原价。每满 10 期市长给每人 3 点，随机事件也能送点。用指定步数卡时，点骰面、点地图上的步数或按数字键 1–6 即可出发。升级、降级和拆楼也能直接在地图上选楼。点背包里的路障或地雷，再点地图上前后 1–6 格的空闲路面即可放置，不限产权。绿色向前，蓝色向后，右键取消不耗卡。路障拦停第一个经过的对手，地雷在有人停下时引爆，也会伤到自己。触发一次后立即消失。</p>
+    <p>开局 6 道具点。停在商店先领 3 点，点道具立即扣点入包，同一次到店限买 3 件不同道具。第 2 件加 1 点，第 3 件加 2 点，下次到店恢复原价。每满 10 期市长给每人 3 点，随机事件也能送点。用指定步数卡时，点骰面、点地图上的步数或按数字键 1–6 即可出发。升级、降级和拆楼也能直接在地图上选楼。点背包里的路障或地雷，再点地图上前后 1–6 格的空闲路面即可放置，不限产权。绿色向前，蓝色向后，右键取消不耗卡。路障拦停第一个经过的人，地雷只在有人停下时引爆。两者对所有人都生效，包括放置者，触发一次后立即消失。</p>
+    <p>偷窃卡售价 6 点。按最近对手的房产数，每宗多拿 1 万，另有 5 万基础额，最高 20 万，不超过对手现有现金。掷骰前可用，买地或升级时若能一次补齐差额，也可在确认前使用。</p>
     <h4>主路与支路</h4>
     <p>主路 120 格。路边红包每 3 期换位置，礼盒每 5 期换位置，避开人物、路障、地雷和上一批未领取的位置。鼠标移到图例上的红包或礼盒，可以查看分布和下次刷新时间。正向经过财务中心领 16 万、2 道具点和随机道具，正好停下多领 6 万。固定反向格只有 033、071、104 三处。反向格和反向卡都会切换行进方向，直到下次反向。反向卡可指定自己或对手，用完仍能掷骰。出院、出狱后先走四个单向格，第五步汇入主路。急诊入口和稽查岗各一格。只有最后一步正好走到才触发，路过或被路障提前截停都不触发。住院或服刑暂停 3 天，期间不能收租，重复中招最多补满 3 天。指定事件可选对手，街区事件可同时影响站在同一街上的所有人。</p>
     <h4>资金与胜负</h4>
-    <p>起始资金 120 万。前 30 期末发预算 8 万，之后每期末发 4.5 万，每宗小地另加 1,000，最多另加 1.5 万。最后一期不发下期预算或周转补贴。每满 5 期，发放预算后现金与股票合计不足 70 万的玩家可再获差额补贴，最多 25 万。每期掷骰前最多买卖一笔股票，新买入后总仓位不能超过总资产的 15%。每期有涨有跌，常规涨跌不超过 3%。问号格的个股消息让股价当场涨跌 6%–8%，园区新闻让收盘价涨跌 4%–5%。同一期不叠加，下期恢复常规波动。</p>
-    <p>只有停在彩票站才能购买 01–99 号独占彩票。一次最多 3 注，依次 1 万、2 万、3 万，下次到站重新计价。每 15 期末开奖，保底 10 万加全体票款。无人中奖则号码与票款顺延，保底再加 10 万。中奖后清空所有号码，保底重置。最后一次开奖后停止售票。</p>
-    <p>付不起费用会依次自动卖出股票和七折出售较便宜的地块，仍不足则破产。到期按现金、地产估值、股票市值之和排名，仅剩一人则提前结束。</p>
+    <p>每人起始 300 万。每 10 期末，在场玩家各领 30 万经营补贴和 3 道具点。每 30 期末，末位分享 5 万鼓励金，全员并列时不发。停在自己的满级建筑领 3 万巡视补贴。每期掷骰前最多买卖一笔股票，新买入后总仓位不能超过总资产的 15%。每局重新生成开盘前的走势和后续行情，读档保留原有记录。常规涨跌不超过 3%。问号格的个股消息让股价当场涨跌 6%–8%，园区新闻让收盘价涨跌 4%–5%。同一期不叠加，下期恢复常规波动。</p>
+    <p>只有停在彩票站才能购买 01–99 号独占彩票。一次最多 3 注，依次 1 万、2 万、3 万，下次到站重新计价。每 15 期末开奖，开启声音可听到中奖号码和结果。保底 10 万加全体票款。无人中奖则号码与票款顺延，保底再加 10 万。中奖后清空所有号码，保底重置。最后一次开奖后停止售票。</p>
+    <p>强制缴费时，先自动卖股票。不够时自己选房，按估值半价出售并拆除，地块重新待售。卖完仍不足则破产。到期按现金、地产估值、股票市值之和排名，仅剩一人则提前结束。</p>
     <h4>园区新闻与月报</h4>
     <p>默认 120 期。开局前可改选总资产先达标，结清必付费用后判定。期满没人达标就按总资产排名。</p>
     <p>新闻无须踩格，每隔 12–18 期播报一次，最后 5 期停播。新闻和问号独立抽取，各自每组 5 条中有 4 条利好。点「园区动态」查看往期新闻、持续效果，以及福利、开奖和盘点还有几期。每满 30 期全员收到月报，单列总资产、净赚、收租和购楼数。排名后，仍在经营的末位获得 5 万鼓励金，并列均分，全部并列不发。回看不会重复发钱。</p>
+    <p>「近期动态」按玩家和期次筛选，选「上期」逐期回看。点买房记录里带下划线的地名，棋盘会定位并连续高亮三次。回到「全部期次」可展开更早的记录。</p>
     <h4>立体棋盘</h4>
-    <p>滚轮缩放，左键平移。右键或 Shift 加左键拖动，左右旋转，上下调俯角。从棋盘上半部向下拖，或从下半部向上拖，可翻面。触屏可点「旋转」再拖动，或双指缩放、旋转。按住右键不动可翻看背面，松开复原。点小地图定位，按 0 复位。可切换昼夜和轻量视图。</p>
+    <p>滚轮缩放，左键平移。右键或 Shift 加左键拖动，左右旋转，上下调俯角。从棋盘上半部向下拖，或从下半部向上拖，可翻面。触屏可点「旋转」再拖动，或双指缩放、旋转。按住右键不动可翻看背面，松开复原。点小地图定位，按 0 复位。可切换昼夜。</p>
     <p>点自己的小人或姓名牌，再点「特写」看细节。前排房屋会自动变淡。点「挥手」「欢呼」「鞠躬」，正在看立体地图的同事也能看到。点房子可查看街道、收益和各级模型。</p>
     <h4>工作表与快速隐藏</h4>
     <p>点击台账单元格查看内容，双击地块看详情。空格掷骰。按 ${esc(S.shortcut)} 或 Esc 立即切到费用表，按 ${esc(S.shortcut)}、点「返回台账」或双击左上表格图标恢复。个人设置中可启用切窗自动隐藏。</p>
@@ -588,6 +597,26 @@ function roadInfo() {
       end(btn('guide', '完整说明', true, 'outline')),
   ]
 }
+function debtWindow(g) {
+  if (!mine() || g.phase !== 'debt') return ['抵债结算', '当前没有待处理的欠款。']
+  const { reason, amount, to } = g.debt
+  const gap = amount - me().cash
+  const lots = g.plots.flatMap((b, i) => b.owner === g.current && b.level && S.cat.sites[i].anchor === i
+    ? [{ i, b, payout: salePrice(b.value) }] : []).sort((a, b) => a.payout - b.payout)
+  const warning = lots.reduce((sum, a) => sum + a.payout, 0) < gap
+    ? '全部房产售出后仍不足，将按实付金额结算并破产退出。'
+    : '按当前估值的 50% 变卖，建筑拆除，地块重新待售。付清后剩余现金归你。'
+  return [
+    '选择房产抵债',
+    '<div class="callout warn">' + esc(reason) + (to >= 0 ? ' · 收款人 ' + esc(g.players[to].name) : '') + '</div>' +
+      row('应付金额', netFee(amount)) + row('现有现金', netFee(me().cash)) +
+      row('还差', netFee(gap)) + note(warning) +
+      lots.map(({i, b, payout}) => action('confirmSell:' + i,
+        esc(posName(i)) + ' · ' + displayLevel(b) + ' ' + b.level + ' 级' +
+          '<small>可收回 ' + netFee(payout) + ' · ' + (payout >= gap ? '付清后剩 ' + netFee(payout-gap) : '仍差 ' + netFee(gap-payout)) + '</small>')).join(''),
+  ]
+}
+
 function confirm(title, body, yes, label = '确定') {
   return [
     title,
@@ -623,8 +652,9 @@ function content(a) {
     case 'prefs':
       return pref()
     case 'roomMenu':
-    case 'profile':
       return roomMenu()
+    case 'profile':
+      return pref()
     case 'guide':
       return guide()
     case 'roadInfo':
@@ -676,13 +706,17 @@ function content(a) {
       return results()
     case 'briefing':
       return districtBrief(g, S.cat)
-    case 'confirmSell':
-      return confirm(
-        '出售地块',
-        '将以估值七折出售 ' + posName(i) + '，收回 ' + netFee(salePrice(g.plots[i].value)) + '。',
-        'sell:' + i,
-        '确认出售',
-      )
+    case 'debt':
+      return debtWindow(g)
+    case 'confirmSell': {
+      const debt = mine() && g.phase === 'debt'
+      const amount = salePrice(g.plots[i].value)
+      const gap = debt ? g.debt.amount - me().cash - amount : 0
+      const message = '拆除 ' + esc(posName(i)) + '，按估值的 50% 收回 ' + netFee(amount) + '。地块将变为无主待售。'
+      if (!debt) return confirm('半价出售房产', message, 'sell:' + i, '确认出售')
+      const balance = gap > 0 ? '出售后仍差 ' + netFee(gap) + '。' : '付清后剩余现金 ' + netFee(-gap) + '。'
+      return ['确认变卖抵债', note(message + balance) + end(btn('debt', '重新选择', true, 'outline') + btn('settleSale:' + i, '确认变卖'))]
+    }
     case 'discardCheck':
       return confirm(
         '丢弃道具',
@@ -692,15 +726,20 @@ function content(a) {
       )
     case 'kick':
       return confirm('移除成员', '移除房间中的 ' + esc(r.members[i]?.name) + '？', 'doKick:' + i, '移除')
-    case 'leave':
-      return confirm(
-        '退出协作',
-        r?.game && g.phase !== 'done'
-          ? '本席位将由人机永久接管，不能再以原席位返回。如果只是临时离开，可以直接切换到费用报表。'
-          : '确定退出当前协作吗？',
-        'quit',
-        '退出',
-      )
+    case 'leave': {
+      if (!r?.game || g.phase === 'done') return confirm('退出房间', '确定退出当前房间吗？', 'quit', '确认退出')
+      const offerAuto = !me().out && !r.members[r.you].auto
+      const hint = me().out ? '你已退出经营，离开房间后将无法继续旁观。'
+        : '确认退出后，席位将永久交给人机，无法再以原席位返回。'
+      return [
+        '退出房间？',
+        '<p class="confirm-note">' + hint + '</p>' +
+          (offerAuto ? note('只是暂时离开？选择「暂时托管」，回来后点「收回」就能继续玩。') : '') +
+          end(btn('dismiss', '取消', true, 'outline') +
+            (offerAuto ? btn('auto:1', '暂时托管', true, 'outline') : '') +
+            btn('quit', '确认退出', true, 'quit-game')),
+      ]
+    }
     case 'reportHelp':
       return [
         '使用说明',
@@ -713,6 +752,7 @@ function content(a) {
   }
 }
 export function dismiss() {
+  releasePreview()
   releaseCatalogue()
   $('#modal').hidden = true
   $('#modal').innerHTML = ''
@@ -721,6 +761,7 @@ export function dismiss() {
 }
 export function dialog(a) {
   if (S.report && a !== 'reportHelp') return
+  releasePreview()
   releaseCatalogue()
   const m = $('#modal')
   const previous = S.dialog
@@ -740,7 +781,8 @@ export function dialog(a) {
   const scroll = m.querySelector('.shelves')?.scrollTop || 0
   S.dialog = a
   syncSound()
-  if (a.split(':')[0] === 'gallery') {
+  if (a === 'characters') mountPreview(m)
+  else if (a.split(':')[0] === 'gallery') {
     const index = +a.split(':')[1]
     mountCatalogue(m, S.cat, S.cat.sites[index], game()?.plots[index])
   } else {

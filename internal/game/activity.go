@@ -12,6 +12,9 @@ import (
 const activityLimit = 48
 
 type TurnResult struct {
+	Detained  []int    `json:"detained,omitempty"`
+	Detention string   `json:"detention,omitempty"`
+	Waived    bool     `json:"waived,omitempty"`
 	ID        int      `json:"id"`
 	Round     int      `json:"round"`
 	Serial    int      `json:"serial"`
@@ -66,10 +69,10 @@ type actionTrace struct {
 	phase, op, card, rentKind string
 	start, arg, paid          int
 	before                    []Plot
-	budgets                   []int
 	shares                    []ParkShare
 	stays                     []StayStep
-	demolished                []int
+	demolished, detained      []int
+	detention                 string
 	settled                   bool
 }
 
@@ -108,7 +111,7 @@ func (g *Game) recordChanges() {
 }
 
 // Freeze the result *before* the next seat or period can change prices,
-// credit stipends, draw the lottery or start another player's hotel night.
+// credit grants, draw the lottery or start another player's hotel night.
 func (g *Game) settleAction() {
 	t := g.tracking
 	m := g.Last
@@ -116,7 +119,7 @@ func (g *Game) settleAction() {
 		return
 	}
 	t.settled = true
-	r := TurnResult{Round: g.Round, Serial: m.Serial, Turn: true, Who: m.Who, Pos: m.To, Other: -1,
+	r := TurnResult{Detained: t.detained, Detention: t.detention, Round: g.Round, Serial: m.Serial, Turn: true, Who: m.Who, Pos: m.To, Other: -1,
 		Kind: "move", Card: t.card, Dice: m.Dice, Steps: m.Steps, Blocked: m.Blocked, Trap: m.Trap}
 	start := t.start
 	r.collect(g.Log[start:])
@@ -155,6 +158,7 @@ func (g *Game) settleAction() {
 		} else {
 			r.StayDays = v.Roll
 			r.Text = fmt.Sprintf("%s强制入住 %d 天，首日房费 %d", s.Name, v.Roll, v.Paid)
+			r.Waived = v.Waived
 			if v.Waived {
 				r.Text += "（免租卡）"
 			}
@@ -170,6 +174,8 @@ func (g *Game) settleAction() {
 			r.Spent += PointPrices[id] + slot
 		}
 		r.Text = fmt.Sprintf("到店购买%s，合计 %d 道具点", strings.Join(labels, "、"), r.Spent)
+	case t.card == "steal":
+		r.Kind, r.Other, r.Text = "card", t.arg, r.Notes[len(r.Notes)-1].Text
 	case t.op == "skip":
 		r.Kind, r.Text = "skip", "跳过"+s.Name+"的操作"
 	case t.phase == "buy" || t.phase == "take" || t.phase == "upgrade":
@@ -263,10 +269,14 @@ func (g *Game) finishAction() {
 		g.recordChanges()
 		r := &g.Activity[len(g.Activity)-1]
 		r.StaySteps = t.stays
-		for i, e := range g.Log[t.start:] {
+		end := len(g.Log)
+		if g.Debt != nil && g.Debt.Kind == "stay" && g.Debt.Start >= t.start {
+			end = g.Debt.Start
+		}
+		for _, e := range g.Log[t.start:end] {
 			// Keep secondary personal events (damage, hotel charges, winnings)
-			// separate from the triggering move. The regular budget has its own feed.
-			if e.Who >= 0 && !slices.Contains(t.budgets, t.start+i) {
+			// separate from the triggering move.
+			if e.Who >= 0 {
 				r.After = append(r.After, e)
 			}
 		}
@@ -282,7 +292,10 @@ func (g *Game) finishAction() {
 	r.Text = r.Notes[len(r.Notes)-1].Text
 	if t.op == "card" {
 		r.Text = "使用" + Tools[t.card].Name
-		if t.card == "reverse" {
+		if t.card == "steal" {
+			r.Other, r.Pos = t.arg, g.Players[t.arg].Pos
+			r.Text = fmt.Sprintf("使用偷窃卡，从%s处偷得 %s", g.Players[t.arg].Name, eventMoney(r.Cash[g.Current]))
+		} else if t.card == "reverse" {
 			r.Other = t.arg
 			r.Pos = g.Players[t.arg].Pos
 		} else if t.card == "pit" || t.card == "meet" {

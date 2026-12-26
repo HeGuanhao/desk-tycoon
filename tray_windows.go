@@ -286,7 +286,7 @@ func (t *nativeTray) choose(id uintptr) {
 	case menuQuit:
 		t.exiting = true
 		if err := t.saveExit(); err != nil {
-			t.warn("存档失败，游戏仍在运行。请检查存档目录的写入权限和磁盘空间，处理后重新选择「保存并退出」。\n\n" + err.Error())
+			t.warn("[DT-D201] 存档失败，游戏仍在运行。请检查存档目录的写入权限和磁盘空间，处理后重新选择「保存并退出」。\n\n" + err.Error())
 			t.exiting = false
 		}
 	}

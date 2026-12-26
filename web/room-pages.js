@@ -1,8 +1,8 @@
 import { S, button, colors, esc, host, icon, mine, netFee, rollable } from './ui.js'
-import { portrait } from './people.js'
+import { portrait, rolePortrait, team } from './people.js'
 import { invitationBlock } from './invite.js'
 import { playbackSpeeds } from './camera.js'
-import { itemSummary, itemSymbol, rideTip, storeCards } from './commerce.js'
+import { itemSummary, itemSymbol, roadClosure, storeCards } from './commerce.js'
 import { aimChoices, landingCardReady } from './targeting.js'
 
 const close = () => button('dismiss', '关闭', 'outline')
@@ -41,11 +41,11 @@ function seat(i) {
         : m.online
           ? '在线'
           : '离线'
-  const label = `${portrait(i, 39)}<span><b>${esc(m.name)}</b><small>${role}</small></span><em>${state}</em>`
+  const label = `${rolePortrait(m.role ?? i, 39)}<span><b>${esc(m.name)}</b><small>${role}</small></span><em>${state}</em>`
   const intro = p
     ? button('person:' + i, label, 'seat-intro', `aria-label="查看${esc(m.name)}的资产"`)
     : `<div class="seat-intro">${label}</div>`
-  return `<div class="room-seat ${current ? 'current' : ''} ${!m.bot && !m.online ? 'offline' : ''}" style="--seat:${colors[i]}">
+  return `<div class="room-seat ${current ? 'current' : ''} ${!m.bot && !m.online ? 'offline' : ''}" style="--seat:${team[m.role ?? i].ink}">
     ${intro}${
       p
         ? `<div class="seat-summary"><span>现金 <b>${netFee(p.cash)}</b></span>
@@ -90,13 +90,14 @@ export function roomPage() {
       <h4>当前席位 <small>${g ? '点头像查看资产，点道具查看卡包' : '成员加入后自动更新'}</small></h4>
       <div class="seat-grid">${Array.from({ length: r.limit }, (_, i) => seat(i)).join('')}</div>
       ${!done ? roomPace(r) : ''}
-      <p class="room-note">${r.rules?.wealthGoal ? '总资产先达 ' + r.rules.wealthGoal / 10000 + ' 万即胜。' : '期满按总资产排名。'}${g ? '已开局，仅原成员可重连。' + (r.saving ? (r.saveFailed ? '存档异常，请联系房主。' : '进度自动保存在房主电脑上。') : '当前为临时对局。') : host() ? '可直接开始，空位将由人机补齐。' : '等待房主开始，也可以先查看玩法设置。'}</p>
+      <p class="room-note">${r.rules?.wealthGoal ? '总资产先达 ' + r.rules.wealthGoal / 10000 + ' 万即胜。' : '期满按总资产排名。'}${g ? '已开局，仅原成员可重连。' + (r.saving ? (r.saveFailed ? '[DT-D201] 存档异常，请联系房主。' : '进度自动保存在房主电脑上。') : '当前为临时对局。') : host() ? '可直接开始，空位将由人机补齐。' : '等待房主开始，也可以先查看玩法设置。'}</p>
       ${footer(button('leave', '退出房间', 'leave-room') + (!g ? button('rules', '玩法设置', 'outline') : '') + close() + start + pause)}
     </section>`,
   ]
 }
 
 function timing(id) {
+  if (id === 'steal') return '掷骰前或补款'
   const target = S.cat.tools[id].target
   return target === 'passive'
     ? '自动生效'
@@ -114,7 +115,10 @@ function readiness(id, p) {
     t = S.cat.tools[id]
   if (p.out || g.phase === 'done') return '已结束'
   if (t.target === 'passive') return timing(id)
-  if (S.cat.rideRest[id] && rideTip(p, g.round)) return '第 ' + p.rideReady + ' 期可用'
+  if (g.phase === 'debt') return '等待结算'
+  if (roadClosure(g, id)) return '本期道路限行'
+  if (id === 'steal' && mine() && g.theft)
+    return g.theft.amount ? '可使用' : '对手暂无现金'
   if (id === 'build') {
     if (!mine()) return '等待自己回合'
     if (g.upgradeUsed) return '本回合已升级'

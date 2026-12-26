@@ -36,8 +36,8 @@ func TestParkStartsAtConstructionAndNeverBillsVisitors(t *testing.T) {
 	g := fresh()
 	owned(g, 9, 0, 3, "park")
 	g.move(9, nil)
-	if g.Players[0].Cash != StartCash {
-		t.Fatal("park inspection generated money")
+	if g.Players[0].Cash != StartCash+InspectionBonus {
+		t.Fatal("missing full-level inspection")
 	}
 }
 
@@ -60,18 +60,18 @@ func TestParkSplitIsLimitedToUpliftAndPaidOnce(t *testing.T) {
 				g.Players[1].Pos = Jail
 				g.Players[1].ReturnLeft = 5
 			case "bankrupt":
-				g.Players[0].Cash = 8050
+				g.Players[0].Cash = g.site(1).Base * 115 / 200
 			}
 			owned(g, 9, who, 1, "park")
-			expected := 210 // 14,000 x 15% x 10%
-			paid := 16100
+			expected := g.site(1).Base * 15 / 1000
+			paid := g.site(1).Base * 115 / 100
 			switch mode {
 			case "waived", "closed":
 				expected, paid = 0, 0
 			case "landlord":
 				expected = 0
 			case "bankrupt":
-				expected, paid = 105, 8050
+				expected, paid = expected/2, paid/2
 			}
 			g.Players[0].Hand = append(g.Players[0].Hand, "plan")
 			check(t, g, Action{Type: "card", Card: "plan", Arg: 1})
@@ -100,20 +100,21 @@ func TestOverlappingParksShareOneCap(t *testing.T) {
 	owned(g, 29, 2, 1, "park")
 	owned(g, 34, 0, 3, "park")
 	b := g.Plots[19]
-	if b.ParkBonus != 60 || b.ParkFee != 1620 || b.ParkFee > ParkShareCap {
+	fee := (min(rentCaps[5], g.site(19).Base*360*160/10000) - g.site(19).Base*360/100) / 10
+	if b.ParkBonus != 60 || b.ParkFee != fee || b.ParkFee > ParkShareCap {
 		t.Fatal("missing overlapping parks", b, parkNeighbors)
 	}
 	g.Players[0].Pos = 18
 	g.Players[0].Hand = []string{"plan"}
 	check(t, g, Action{Type: "card", Card: "plan", Arg: 1})
 	r := g.Activity[len(g.Activity)-1]
-	if len(r.ParkShares) != 2 || r.ParkShares[0].Amount != 405 || r.ParkShares[1].Amount != 1215 || r.Paid != b.Rent || r.Cash != [4]int{-b.Rent + 1215, b.Rent - 1620, 405, 0} {
+	if len(r.ParkShares) != 2 || r.ParkShares[0].Amount != fee/4 || r.ParkShares[1].Amount != fee*3/4 || r.Paid != b.Rent || r.Cash != [4]int{-b.Rent + fee*3/4, b.Rent - fee, fee / 4, 0} {
 		t.Fatal("cap/split mismatch", r)
 	}
 	g.damage(29, true, "测试")
 	g.damage(34, true, "测试")
 	g.revalue()
-	if g.Plots[19].ParkBonus != 0 || g.Plots[19].ParkFee != 0 || g.rent(19) != Sites[19].Base*180/100 {
+	if g.Plots[19].ParkBonus != 0 || g.Plots[19].ParkFee != 0 || g.rent(19) != g.site(19).Base*360/100 {
 		t.Fatal("stale bonus or share")
 	}
 }

@@ -1,3 +1,4 @@
+import { roleFor } from './roles.js'
 import { parcel, tiers } from './architecture.js'
 import { streetIcon } from './avenues.js'
 import { team } from './people.js'
@@ -21,7 +22,7 @@ export function miniature(kind, b = {}, i = 0) {
     return glyphs[kind]
       ? `<svg class="model small-glyph" viewBox="-39 -39 78 78">${streetIcon(glyphs[kind])}</svg>`
       : '<svg class="model" viewBox="0 0 44 44"><path d="M9 31 16 13h20l-7 18Z" fill="#c9d5d6"/><path d="M22 28l4-12" stroke="white" stroke-dasharray="4 3" stroke-width="2"/></svg>'
-  const key = [kind, b.building, b.level, b.owner].join('/')
+  const key = [kind, b.building, b.level, roleFor(b.owner)].join('/')
   if (cache.has(key)) return cache.get(key)
   const size =
     kind === 'large'
@@ -34,7 +35,7 @@ export function miniature(kind, b = {}, i = 0) {
   const face = parcel(
     buildingName[b.building] || '',
     b.level || 0,
-    team[b.owner]?.ink || '#93a59a',
+    team[roleFor(b.owner)]?.ink || '#93a59a',
     kind === 'large',
   )
   const html = `<svg class="model" aria-hidden="true" viewBox="${size}">${face}</svg>`
@@ -45,7 +46,7 @@ export function miniature(kind, b = {}, i = 0) {
 // the map needs interactive SVG geometry. The bounded cache lasts one page.
 const images = new Map()
 export function thumbnail(kind, b) {
-  const key = [kind, b.building, b.level, b.owner].join('/')
+  const key = [kind, b.building, b.level, roleFor(b.owner)].join('/')
   if (!images.has(key)) {
     const svg = miniature(kind, b).replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" ')
     const source = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }))

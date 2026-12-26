@@ -92,7 +92,7 @@ func TestLotteryRolloverAndWin(t *testing.T) {
 	want := DrawResult{Round: 45, Number: num, Guarantee: 300_000, Stakes: 70_000, Pool: 370_000, Winners: 1, Hits: [4]int{0, 1},
 		Seats: []DrawSeat{{Tickets: []int{1, 2, 3}}, {Tickets: []int{num}}, {}},
 	}
-	if g.LastDraw != num || !reflect.DeepEqual(*g.DrawResult, want) || g.Players[1].Cash != before+OperatingBase+370_000 || g.Guarantee != 100_000 || g.Pot != 100_000 || g.Stakes != 0 || len(g.availableTickets()) != 99 {
+	if g.LastDraw != num || !reflect.DeepEqual(*g.DrawResult, want) || g.Players[1].Cash != before+370_000 || g.Guarantee != 100_000 || g.Pot != 100_000 || g.Stakes != 0 || len(g.availableTickets()) != 99 {
 		t.Fatal("wrong settlement", num, g.LastDraw, *g.DrawResult, g.Players[1].Cash-before)
 	}
 }
@@ -162,6 +162,8 @@ func TestFinancialSaveMigration(t *testing.T) {
 }
 func TestQuotesCappedEveryPeriodAndPortfolio(t *testing.T) {
 	g := fresh()
+	g.Players[0].Cash = 1_200_000 // 15% limit permits a total of 180,000
+	g.revalue()
 	for i := 0; i < 3; i++ {
 		g.begin()
 		check(t, g, Action{Type: "trade", Arg: 0, Qty: 50})

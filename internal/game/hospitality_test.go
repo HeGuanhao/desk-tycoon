@@ -72,7 +72,7 @@ func TestHotelGraceAndDemolition(t *testing.T) {
 	if len(r.StaySteps) != 1 || !r.StaySteps[0].Waived || r.StaySteps[0].Paid != 0 || g.Players[0].Stay.Left != 2 {
 		t.Fatal("waiver must not remove rest day", r.StaySteps)
 	}
-	g.Plots[9].Invested = Sites[9].Price
+	g.Plots[9].Invested = g.site(9).Price
 	g.Players[1].Hand = nil
 	g.Players[2].Hand = []string{"lower"}
 	passOnHouse(t, g)
@@ -132,7 +132,7 @@ func TestZeroFloorsAlwaysReleaseOneTitle(t *testing.T) {
 		}
 		check(t, g, Action{Type: "accept"})
 		if g.Plots[n].Building == "" || g.Plots[n].Owner != 2 || g.Plots[n].Level != 1 ||
-			g.Plots[n].Invested != price || g.Players[0].Cash != StartCash+Stipend {
+			g.Plots[n].Invested != price || g.Players[0].Cash != StartCash {
 			t.Fatal("incorrect new purchase", g.Plots[n], g.Players[0])
 		}
 	}
@@ -156,7 +156,7 @@ func TestDisasterOrShieldAtHotel(t *testing.T) {
 			t.Fatal(event, g.Plots[9], g.Events)
 		}
 		g.closePeriod()
-		if g.Players[1].Cash != StartCash+619000+Stipend {
+		if g.Players[1].Cash != StartCash+619000 {
 			t.Fatal("duplicate refund")
 		}
 	}
@@ -171,14 +171,14 @@ func TestRestoreRuinsAndPendingRebuild(t *testing.T) {
 			t.Fatal(g.Phase)
 		}
 		for i := 8; i <= 10; i++ {
-			g.Plots[i] = Plot{Owner: 0, Level: 0, Invested: paid, Building: "hotel", Value: Sites[9].Price / 2}
+			g.Plots[i] = Plot{Owner: 0, Level: 0, Invested: paid, Building: "hotel", Value: g.site(9).Price / 2}
 		}
 		g.Players[0].Hand = []string{"build"}
 		g = restoreEvent(t, g)
 		g = restoreEvent(t, g)
 		expect := paid
 		if expect == 0 {
-			expect = Sites[9].Price / 2
+			expect = g.site(9).Price / 2
 		}
 		if g.Phase != "buy" || g.Cost != g.ask(9) || g.Plots[8].Owner != -1 || g.Players[0].Cash != StartCash+expect || g.Players[0].Count != 0 {
 			t.Fatal("bad migration", g.Phase, g.Players[0])

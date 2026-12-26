@@ -5,6 +5,51 @@ import { team } from './people.js'
 const sole = '#f6f1dd',
   eye = '#302d3d'
 const mirror = [-1, 1]
+
+// A continuous cheek and jaw avoid a hard seam where two ellipsoids meet.
+// Bend the lower half forward, rotating each normal by the inverse transpose
+// of that deformation. The soft blush is vertex colour, never a raised disc.
+function complexion(b, skin) {
+  const geo = new T.SphereGeometry(1, 56, 36)
+  const { position, normal } = geo.attributes
+  const first = b.colors.length
+  const base = new T.Color(skin), rose = new T.Color('#ff8378'), tint = new T.Color()
+  for (let i = 0; i < position.count; i++) {
+    const y = Math.min(0, position.getY(i))
+    position.setZ(i, position.getZ(i) + 0.16 * y * y)
+    normal.setY(i, normal.getY(i) - 0.32 * y * normal.getZ(i))
+  }
+  b.add(geo, 0, 0, 0, 0.273, 0.246, 0.244, skin)
+  for (let i = first; i < b.colors.length; i += 3) {
+    if (b.pos[i + 2] < 0.12) continue
+    const dx = (Math.abs(b.pos[i]) - 0.158) / 0.05, dy = (b.pos[i + 1] + 0.076) / 0.029
+    tint.copy(base).lerp(rose, 0.59 * Math.exp(-dx * dx - dy * dy)).toArray(b.colors, i)
+  }
+  geo.dispose()
+}
+
+// Loose, curved locks narrow towards one end. The highlight follows the
+// strand as the character turns, without separate floating line meshes.
+function lock(b, color, center, size, angle, taper = 0, curve = 0.24) {
+  const geo = new T.SphereGeometry(1, 18, 12)
+  const { position, normal } = geo.attributes
+  const first = b.colors.length
+  const base = new T.Color(color), shine = new T.Color(white), tint = new T.Color()
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i), y = position.getY(i), z = position.getZ(i)
+    const width = 1 + taper * x
+    position.setXYZ(i, x, width * y + curve * (1 - x * x), z * width)
+    normal.setXYZ(i, x - (taper * (1 - x * x) - 2 * curve * x * y) / width, y / width, z / width)
+  }
+  b.add(geo, ...center, ...size, color, angle)
+  for (let i = 0; i < position.count; i++) {
+    const u = position.getX(i), v = position.getY(i)
+    const gleam = (v - 0.56 + 0.26 * u * u) / 0.27
+    const amount = Math.max(0, position.getZ(i)) * Math.exp(-gleam * gleam - 2 * u * u)
+    tint.copy(base).multiplyScalar(0.99 + 0.17 * v).lerp(shine, amount * 0.042).toArray(b.colors, first + i * 3)
+  }
+  geo.dispose()
+}
 function hair(b, id, h, c) {
   const dark = mix(h, '#0e1121', 0.29)
   b.ball(0, 0.062, -0.064, 0.284, 0.253, 0.233, dark, 24)
@@ -17,103 +62,67 @@ function hair(b, id, h, c) {
     }
   }
   if (id === 0 || id === 2) {
-    // Side part with swept tufts and a small cowlick.
-    for (let i = 0; i < 4; i++) {
-      b.ball(
-        -0.152 + 0.082 * i,
-        0.189 + i * 0.016,
-        0.136 + i * 0.013,
-        0.112,
-        0.073,
-        0.09,
-        h,
-        19,
-        [0.1, 0, 0.51],
-      )
-    }
-    b.ball(0.174, 0.171, 0.137, 0.119, 0.067, 0.091, h, 18, [-0.25, 0.13, -0.62])
-    b.ball(-0.09, 0.267, 0.027, 0.191, 0.069, 0.146, h, 17, [0, 0.17, 0.38])
-    b.ball(0.058, 0.309, -0.045, 0.121, 0.033, 0.036, h, 14, [0, 0.2, 0.51])
+    lock(b, h, [-0.114, 0.188, 0.158], [0.175, 0.066, 0.087], [0.05, -0.26, 0.55], 0.31)
+    lock(b, h, [-0.017, 0.209, 0.175], [0.153, 0.07, 0.085], [0.15, -0.08, 0.59], 0.34)
+    lock(b, h, [0.083, 0.207, 0.164], [0.135, 0.065, 0.076], [0.1, 0.12, 0.53], 0.23)
+    lock(b, h, [0.174, 0.17, 0.137], [0.117, 0.065, 0.092], [-0.25, 0.21, -0.62], -0.2)
+    lock(b, h, [-0.089, 0.267, 0.027], [0.188, 0.07, 0.146], [0, 0.17, 0.38], 0.22)
+    lock(b, h, [0.058, 0.309, -0.045], [0.121, 0.033, 0.036], [0, 0.2, 0.51], -0.5, 0.35)
     if (id === 2) {
       for (let i = 0; i < 4; i++)
-        b.ball(
-          0.223 - i * 0.094,
-          0.222 + 0.032 * Math.sin(i),
-          0.059,
-          0.092,
-          0.087,
-          0.141,
-          h,
-          16,
-          [0.16, 0.12, -0.11],
-        )
-      b.box(0.261, 0.1, -0.047, 0.024, 0.041, 0.189, c, 0.01, [-0.35, 0.08, 0])
+        b.ball(0.209 - i * 0.094, 0.227 + 0.032 * Math.sin(i), 0.06, 0.092, 0.087, 0.139, h, 16, [0.16, 0.12, -0.11])
+      // The compact headphones match the orange player's lobby portrait.
+      b.sweep([[-0.299, 0.02, 0], [-0.258, 0.226, 0], [-0.134, 0.33, -0.047],
+        [0.028, 0.352, -0.069], [0.208, 0.277, -0.055], [0.29, 0.159, 0], [0.299, 0.02, 0]],
+        0.019, graphite, 24, 8)
+      for (const d of mirror) {
+        b.ball(d * 0.291, -0.02, 0.022, 0.048, 0.077, 0.078, graphite, 14)
+        b.ball(d * 0.32, -0.02, 0.022, 0.036, 0.064, 0.065, c, 14)
+        b.ball(d * 0.347, -0.02, 0.022, 0.012, 0.037, 0.039, brass, 12)
+      }
     }
-    const gloss = mix(h, '#ffffff', 0.052)
-    for (const j of [-1, 1]) {
-      b.sweep(
-        [
-          [-0.161, 0.22 + j * 0.009, 0.217],
-          [-0.127, 0.246 + j * 0.007, 0.214],
-          [-0.074, 0.27 + j * 0.006, 0.202],
-        ],
-        0.0038,
-        gloss,
-        9,
-      )
-    }
-    b.sweep(
-      [
-        [0.109, 0.249, 0.224],
-        [0.147, 0.222, 0.231],
-        [0.166, 0.199, 0.235],
-      ],
-      0.003,
-      mix(h, white, 0.047),
-      8,
-    )
   } else if (id === 1) {
     b.ball(0.027, 0.118, -0.294, 0.134, 0.146, 0.12, c, 19)
     b.ball(0.044, 0.056, -0.404, 0.147, 0.237, 0.124, h, 22, [0.38, 0.03, 0.14])
     b.ball(0.137, -0.116, -0.43, 0.087, 0.132, 0.086, dark, 17, [0.51, 0, 0.632])
     for (const d of mirror) {
-      b.ball(d * 0.115, 0.175, 0.174, 0.176, 0.067, 0.074, h, 22, [0, d * 0.38, -0.49 * d])
+      lock(b, h, [d * 0.119, 0.174, 0.17], [0.176, 0.07, 0.082], [0, d * 0.395, -0.49 * d], -0.16 * d)
       b.ball(0.21 * d, 0.09, 0.113, 0.037, 0.113, 0.059, h, 16, [0, 0, 0.37 * d])
     }
-    b.box(0.206, 0.142, 0.193, 0.019, 0.077, 0.018, brass, 0.008, [0, 0.08, -0.66])
-    b.box(0.237, 0.126, 0.174, 0.015, 0.056, 0.016, brass, 0.007, [0, 0.08, -0.66])
+    for (const shift of [0, 0.022]) {
+      b.sweep([[0.162 + shift, 0.175 + shift * 0.6, 0.236 - shift * 0.43],
+        [0.184 + shift, 0.144 + shift * 0.6, 0.219 - shift * 0.43],
+        [0.204 + shift, 0.112 + shift * 0.6, 0.191 - shift * 0.43]], 0.008, brass)
+    }
   } else {
     for (const d of mirror) {
       b.ball(0.269 * d, 0.081, -0.138, 0.091, 0.1, 0.091, c, 17)
       b.ball(0.34 * d, 0.017, -0.196, 0.104, 0.167, 0.106, h, 19, [0.22, 0.12, 0.46 * d])
       b.ball(0.357 * d, -0.079, -0.232, 0.066, 0.131, 0.072, h, 15, [0.41, 0, -0.19 * d])
-      b.ball(0.28 * d, 0.184, -0.131, 0.073, 0.061, 0.033, c, 15, [0, 0.17, 0.72 * d])
-      b.ball(0.225 * d, 0.157, -0.082, 0.05, 0.038, 0.048, topRibbon(c), 14)
+      b.ball(0.315 * d, 0.182, -0.112, 0.06, 0.043, 0.037, topRibbon(c), 15, [0, 0.17, 0.72 * d])
+      b.ball(0.256 * d, 0.198, -0.091, 0.044, 0.056, 0.035, c, 14, [0, 0, 0.53 * d])
+      b.ball(0.288 * d, 0.155, -0.067, 0.024, 0.022, 0.021, brass, 12)
     }
-    for (let i = -2; i <= 2; i++)
-      b.ball(i * 0.077, 0.184 - 0.014 * Math.abs(i), 0.207 - 0.019 * i * i, 0.077, 0.071, 0.053, h, 17, [
-        0.146,
-        0,
-        -0.177 * i,
-      ])
+    for (const d of mirror) {
+      lock(b, h, [0.144 * d, 0.165, 0.162], [0.127, 0.066, 0.076], [0, 0.45 * d, -0.39 * d], -0.17 * d)
+      lock(b, h, [0.059 * d, 0.168 - 0.008 * d, 0.202], [0.094, 0.06, 0.065], [0, 0.186 * d, -0.22 * d - 0.16], -0.1 * d)
+    }
   }
 }
 const topRibbon = (c) => mix(c, white, 0.26)
 function face(b, id, skin, h, c) {
   const pink = mix(skin, '#ff786e', 0.49)
-  b.ball(0, 0, 0, 0.273, 0.246, 0.244, skin, 34)
-  b.ball(0, -0.067, 0.025, 0.243, 0.172, 0.214, skin, 30)
-  b.ball(0, -0.071, 0.237, 0.024, 0.017, 0.019, mix(skin, '#de7949', 0.16), 15)
+  complexion(b, skin)
+  b.ball(0, -0.066, 0.234, 0.021, 0.016, 0.018, mix(skin, '#de7949', 0.14), 15)
   for (const d of mirror) {
     b.ball(d * 0.263, -0.037, 0.014, 0.049, 0.055, 0.034, skin, 16)
     b.ball(d * 0.28, -0.038, 0.037, 0.02, 0.032, 0.012, pink, 10)
     if (id === 1 || id === 3) b.ball(d * 0.279, -0.081, 0.042, 0.014, 0.017, 0.015, brass, 12)
-    b.ball(d * 0.159, -0.079, 0.186, 0.043, 0.017, 0.009, pink, 19, [0, d * 0.59, 0.08])
     b.sweep(
       [
-        [d * 0.062, 0.078, 0.229],
-        [d * 0.1, 0.091, 0.213],
-        [d * 0.137, 0.081, 0.194],
+        [d * 0.062, 0.069, 0.228],
+        [d * 0.1, 0.079, 0.216],
+        [d * 0.139, 0.066, 0.2],
       ],
       0.009,
       h,
@@ -121,11 +130,11 @@ function face(b, id, skin, h, c) {
   }
   b.sweep(
     [
-      [-0.045, -0.119, 0.226],
-      [-0.024, -0.132, 0.222],
-      [0, -0.135, 0.223],
-      [0.024, -0.131, 0.224],
-      [0.045, -0.117, 0.227],
+      [-0.043, -0.114, 0.222],
+      [-0.023, -0.127, 0.221],
+      [0, -0.131, 0.22],
+      [0.023, -0.127, 0.221],
+      [0.043, -0.113, 0.223],
     ],
     0.008,
     '#843e39',
@@ -176,11 +185,12 @@ function eyes(b, id, smile) {
       )
       continue
     }
-    b.ball(x, 0.002, 0.224, 0.035, 0.049, 0.018, eye, 18, [0, d * 0.362, 0])
-    b.ball(x, -0.014, 0.233, 0.026, 0.03, 0.012, '#594032', 15, [0, d * 0.362, 0])
-    b.ball(x, 0.006, 0.234, 0.025, 0.034, 0.013, '#232333', 17, [0, d * 0.362, 0])
-    b.ball(x - 0.009, 0.023, 0.248 - (d < 0 ? 0.006 : 0), 0.0095, 0.012, 0.008, white, 12)
-    b.ball(x + 0.009, -0.021, 0.245 - (d > 0 ? 0.005 : 0), 0.005, 0.005, 0.005, ivory, 10)
+    const tilt = [0, d * 0.362, 0]
+    b.ball(x, 0.003, 0.224, 0.036, 0.05, 0.018, eye, 19, tilt)
+    b.ball(x, -0.012, 0.233, 0.027, 0.031, 0.012, '#865541', 15, tilt)
+    b.ball(x, 0.009, 0.235, 0.026, 0.034, 0.013, '#232333', 17, tilt)
+    b.ball(x - 0.01, 0.023, 0.247 + d * 0.004, 0.011, 0.013, 0.007, white, 12)
+    b.ball(x + 0.009, -0.021, 0.246 - d * 0.003, 0.006, 0.006, 0.004, ivory, 10)
     if (id === 1 || id === 3)
       b.sweep(
         [
@@ -199,13 +209,16 @@ function outfit(b, id, c, skin) {
   const lining = mix(c, graphite, 0.25)
   b.drum(0, 0.35, 0, 0.067, 0.129, skin, 15)
   b.box(0, 0.169, 0, 0.278, 0.327, 0.204, c, 0.057)
-  b.box(0, 0.047, 0, 0.281, 0.043, 0.216, lining, 0.017)
-  b.box(0, 0.199, 0.103, 0.071, 0.232, 0.017, white, 0.007)
-  b.box(0, 0.109, 0.115, 0.094, 0.049, 0.016, graphite, 0.007)
+  b.box(0, 0.047, 0, id % 2 ? 0.227 : 0.281, 0.043, 0.212, lining, 0.017)
+  b.box(0, 0.216, 0.103, 0.071, 0.198, 0.017, white, 0.007)
+  b.box(0, 0.132, 0.114, 0.099, 0.07, 0.016, lining, 0.007)
   for (const side of mirror) {
-    b.box(0.052 * side, 0.284, 0.105, 0.083, 0.051, 0.026, ivory, 0.006, [0, 0, side * 0.65])
-    b.box(0.036 * side, 0.239, 0.116, 0.012, 0.172, 0.012, graphite, 0.003, [0, 0, side * 0.322])
+    b.box(0.049 * side, 0.28, 0.105, 0.089, 0.049, 0.029, ivory, 0.009, [0, 0, side * 0.65])
+    b.box(0.059 * side, 0.234, 0.103, 0.027, 0.124, 0.018, mix(c, white, 0.12), 0.006, [0, 0, -side * 0.46])
+    b.sweep([[0.051 * side, 0.299, 0.122], [0.023 * side, 0.223, 0.124], [0.006 * side, 0.179, 0.129]],
+      0.006, graphite, 6)
   }
+  b.box(0.002, 0.179, 0.128, 0.027, 0.015, 0.012, brass, 0.005)
   b.box(0.002, 0.139, 0.121, 0.092, 0.071, 0.022, ivory, 0.008)
   b.box(-0.017, 0.14, 0.135, 0.032, 0.042, 0.012, lining, 0.002)
   for (const dy of [0.126, 0.148]) b.box(0.021, dy, 0.133, 0.023, 0.006, 0.009, graphite)
@@ -216,8 +229,9 @@ function outfit(b, id, c, skin) {
   b.ball(-0.1, 0.235, 0.11, 0.011, 0.011, 0.005, brass, 11)
   b.box(-0.087, 0.088, 0.103, 0.064, 0.014, 0.014, lining, 0.004)
   if (id === 1 || id === 3) {
-    b.drum(0, 0.024, 0, 0.169, 0.113, lining, 20, 0.13)
-    b.ring(0, 0.075, 0, 0.129, 0.009, brass)
+    b.drum(0, 0.024, 0, 0.171, 0.113, lining, 28, 0.148)
+    b.ring(0, 0.075, 0, 0.149, 0.007, brass, undefined, 28)
+    b.ring(0, -0.014, 0, 0.166, 0.005, topRibbon(c), undefined, 28)
   } else {
     b.box(0, 0.036, -0.002, 0.247, 0.103, 0.19, graphite, 0.033)
     b.box(0.067, 0.18, -0.095, 0.066, 0.196, 0.059, lining, 0.018, [0, 0, 0.13])
@@ -289,8 +303,10 @@ function limbs(id, parent, torso, mat, side) {
   part(shoe, mat, (b) => {
     b.box(0, -0.022, 0.03, 0.135, 0.084, 0.202, mix(c, graphite, 0.5), 0.036)
     b.box(0, -0.054, 0.028, 0.142, 0.037, 0.214, sole, 0.016)
-    b.box(0, -0.015, 0.096, 0.124, 0.047, 0.064, white, 0.02)
-    for (const dz of [0.02, 0.05]) b.box(0, 0.019, dz, 0.066, 0.009, 0.013, white, 0.003)
+    b.box(0, -0.016, 0.111, 0.128, 0.052, 0.064, ivory, 0.023)
+    for (const dz of [0.048, 0.074]) b.box(0, 0.022, dz, 0.07, 0.009, 0.012, white, 0.004)
+    b.sweep([[0.066 * side, -0.012, -0.04], [0.068 * side, -0.021, -0.003],
+      [0.066 * side, -0.006, 0.045]], 0.005, topRibbon(c), 5)
   })
   return { arm, forearm, leg, calf, shoe, side }
 }

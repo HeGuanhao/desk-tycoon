@@ -119,6 +119,7 @@ export function freshStays(g, prev, you) {
         anchor: receipt.pos,
         days: receipt.stayDays,
         paid: receipt.paid,
+        ...(receipt.waived ? { waived: true } : {}),
         arrival: true,
       })
     }

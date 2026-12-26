@@ -1,6 +1,7 @@
 // JSON long polling: one request per idle tab, woken by a room revision.
 // Session tokens live in request bodies and are never included in invitations.
 import { S, put, get, setRules, toast } from './ui.js'
+import { setRoles } from './roles.js'
 import { validSeat, recentSeats, recordSeat, forgetSeat, mergeSeats } from './backups.js'
 import { changedVersion } from './updates.js'
 import { example } from './plan-data.js'
@@ -50,7 +51,7 @@ async function rpc(path, body, c = new AbortController()) {
     return data
   } catch (e) {
     if (e.status) throw e
-    throw new Error('暂时无法连接，请确认局域网服务仍在运行')
+    throw new Error('[DT-N401] 暂时无法连接，请确认局域网服务仍在运行')
   } finally {
     clearTimeout(timer)
   }
@@ -71,6 +72,7 @@ function reset(reason = '') {
   if (prior?.token === parseLogin(get('lastSeat'))?.token) put('lastSeat', '')
   S.recover = parseLogin(get('lastSeat'))
   S.room = null
+  setRoles()
   S.comment = ''
   S.code = ''
   S.mode = 'new'
@@ -86,6 +88,7 @@ function receive(s, force = false) {
   if (S.room && s.version <= S.room.version && !force) return
   const old = S.room
   S.room = s
+  setRoles(s.game ? s.members : [])
   S.waitFrom = Date.now() - (s.elapsed || 0)
   S.name = s.members[s.you].name
   recordSeat(credentials, s)
@@ -101,7 +104,7 @@ function receive(s, force = false) {
     refresh('update', old)
   } catch (error) {
     console.error(error)
-    if (!S.report) toast('工作表更新遇到问题，请刷新页面。当前席位仍然保留。')
+    if (!S.report) toast('[DT-W502] 工作表更新遇到问题，请刷新页面。当前席位仍然保留。')
   }
 }
 async function watch(seq) {
@@ -320,7 +323,7 @@ export async function openRoom(kind) {
     const join = kind === 'join'
     const data = join
       ? { name: S.name.trim(), code: S.code }
-      : { name: S.name.trim(), rules: S.setup, limit: S.limit, rounds: S.rounds, quick: kind === 'quick' }
+      : { name: S.name.trim(), role: S.role, rules: S.setup, limit: S.limit, rounds: S.rounds, quick: kind === 'quick' }
     const s = await rpc(join ? 'join' : 'create', data)
     login(s)
   } catch (e) {

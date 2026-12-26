@@ -13,6 +13,7 @@ const cards = {
   pit: ['前后 1–6 格，踩中住院', 'hit'],
   lower: ['对手的楼降一级', 'hit'],
   wreck: ['点楼即拆 · 全款退还原主', 'hit'],
+  steal: ['偷最近对手现金 · 上限 20 万', 'hit'],
   take: ['落点可收购 · 不限等级', 'estate'],
   build: ['任选自有地付费升级', 'estate'],
   guard: ['自动抵挡一次破坏', 'safe'],
@@ -24,21 +25,15 @@ export function itemSymbol(id) {
   const type = cards[id][1]
   return `<i class="item-icon ${type}">${itemArt(id)}</i>`
 }
-export function rideForecast(id, g) {
-  const next = g.round + S.cat.rideRest[id] + 1
-  return (
-    '消耗 1 辆' +
-    S.cat.tools[id].name +
-    ' · ' +
-    (next <= g.rounds ? '第 ' + next + ' 期可再用载具' : '本局内无法再用载具')
-  )
+export function roadClosure(g, id) {
+  if (id && id !== 'bike' && id !== 'car') return ''
+  const city = g?.city?.at(-1)
+  return city?.id === 'walk' && city.round + 1 === g.round ? '小鸭过马路 · 本期暂停使用车卡' : ''
 }
 const cta = (a, label, reason = '', skin = 'primary') =>
   button(a, label, skin, reason ? `disabled title="${reason}"` : '')
 const tip = (s) => `<p class="market-tip" role="status">${s}</p>`
 const balance = (label, value) => `<div><small>${label}</small><b>${value}</b></div>`
-export const rideTip = (p, round) =>
-  (p?.rideReady || 0) > round ? `载具冷却 · 第 ${p.rideReady} 期可用` : ''
 export function storeCards(rules) {
   return Object.keys(cards).filter((k) => {
     if (k === 'pit') return rules.hospital
@@ -107,7 +102,7 @@ export function storeWindow(choice) {
   const block = !free
     ? station ? `下一家商店还有 ${station.steps} 格。停在商店才可购买。` : '仅供查阅'
     : hand.length >= cat.handLimit ? '背包已满，可跳过补给。' : ''
-  const waiting = cat.rideRest[id] && rideTip(p, g.round)
+  const waiting = roadClosure(g, id)
   const price = (k) => free ? '免费' : cat.pointPrices[k] + ' 点'
   const list = ids.map((k) => {
     const count = hand.filter((v) => v === k).length

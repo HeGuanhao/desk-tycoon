@@ -38,14 +38,14 @@ func TestWealthGoalIsTheWholeBalanceSheet(t *testing.T) {
 }
 
 func TestGoalOnRentIsAfterParkSplit(t *testing.T) {
-	for _, goal := range []int{1_260_000, 1_270_000} {
+	for _, goal := range []int{StartCash + 60_000, StartCash + 70_000} {
 		g := fresh()
 		owned(g, 1, 1, 1, "house")
 		owned(g, 9, 2, 3, "park")
 		g.Players[1].Cash = goal - g.Plots[1].Value - g.rent(1)
 		g.Players[2].Cash = StartCash - g.Plots[9].Value
 		g.Rules.WealthGoal = goal
-		win := goal == 1_260_000
+		win := goal == StartCash+60_000
 		if win {
 			g.Players[1].Cash += g.Plots[1].ParkFee
 		}
@@ -82,7 +82,7 @@ func TestPassingStartWithTakeoverCardCannotSkipRentToWin(t *testing.T) {
 	pos := 1
 	g.Players[0].Pos = Loop - 5 // the first die for seed 99 is six
 	g.Players[0].Hand = []string{"take", "bike", "bike", "bike", "bike", "bike"}
-	g.Players[1].Cash = StartCash - Sites[pos].Price
+	g.Players[1].Cash = StartCash - g.site(pos).Price
 	owned(g, pos, 1, 1, "house")
 	g.Rules.WealthGoal = StartCash + Salary
 	check(t, g, Action{Type: "roll"})
@@ -97,14 +97,15 @@ func TestPassingStartWithTakeoverCardCannotSkipRentToWin(t *testing.T) {
 
 func TestWealthGoalAfterSharedPaymentsAndDraw(t *testing.T) {
 	g := fresh()
-	g.Rules.WealthGoal = StartCash + Stipend
+	g.Round = 10
+	g.Rules.WealthGoal = StartCash + MayorCash
 	g.Current = 2
 	g.endTurn()
-	if g.Phase != "done" || g.Round != 1 || g.Ranking[0] != 0 || g.Players[2].Cash != g.Rules.WealthGoal {
+	if g.Phase != "done" || g.Round != 10 || g.Ranking[0] != 0 || g.Players[2].Cash != g.Rules.WealthGoal {
 		t.Fatal("shared close not atomic", g.Round, g.Phase, g.Ranking)
 	}
 	g = fresh()
-	g.Rules.WealthGoal = StartCash + Stipend + JackpotBase
+	g.Rules.WealthGoal = StartCash + JackpotBase
 	g.Round = 15
 	for n := 1; n <= Numbers; n++ {
 		g.Players[1].Tickets = append(g.Players[1].Tickets, n)

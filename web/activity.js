@@ -266,7 +266,7 @@ export function recapWindow(g, you) {
       <section class="rc-summary">
         <div><span>${ownTurn ? '刚刚完成' : '自上次行动后'}</span><strong>${esc(headline)}</strong></div>
         <div><span>你的现金变化</span>${change ? money(change) : '<b>0</b>'}</div>
-        <small>${ownTurn ? '含本次移动和落点收支，不含经营预算' : '不含你的上次落点收支和经营预算'}</small>
+        <small>${ownTurn ? '含本次移动和落点收支' : '不含你的上次落点收支'}</small>
         ${highlight}
       </section>
       ${draw ? button('ticket', icon('ticket', 15) + draw, 'draw-news') : ''}

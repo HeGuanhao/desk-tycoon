@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/HeGuanhao/desk-tycoon/internal/diagnostic"
 	"github.com/HeGuanhao/desk-tycoon/internal/game"
 	"github.com/HeGuanhao/desk-tycoon/internal/update"
 )
@@ -26,15 +27,17 @@ import (
 // a slow client. Waiters listen to the room's change channel instead of polling.
 type Server struct {
 	// Desktop metadata is set once before the HTTP server starts.
-	Version  string
-	Updates  *update.Manager
-	mu       sync.Mutex
-	stopping atomic.Bool
-	rooms    map[string]*room
-	links    func() []string
-	static   http.Handler
-	dir      string
-	reserved map[string]bool
+	Version     string
+	Interrupted int64
+	Updates     *update.Manager
+	mu          sync.Mutex
+	prefsMu     sync.Mutex
+	stopping    atomic.Bool
+	rooms       map[string]*room
+	links       func() []string
+	static      http.Handler
+	dir         string
+	reserved    map[string]bool
 }
 
 func New(web fs.FS, links func() []string) *Server {
@@ -80,7 +83,7 @@ func (s *Server) tick(now time.Time) {
 
 func (s *Server) create(a request, now time.Time) (*room, error) {
 	if a.Rules != nil && !a.Rules.ValidGoal() {
-		return nil, errors.New("总资产目标应为 121 至 9999 万的整数，或选择期满排名")
+		return nil, errors.New("总资产目标应为 301 至 9999 万的整数，或选择期满排名")
 	}
 	if !settings(a.Limit, a.Rounds) {
 		return nil, errors.New("人数应为 2 至 4，请选择有效的经营周期")
@@ -89,7 +92,7 @@ func (s *Server) create(a request, now time.Time) (*room, error) {
 	if a.Rules != nil {
 		r.rules = *a.Rules
 	}
-	if _, err := r.enter(a.Name, now); err != nil {
+	if _, err := r.enterAs(a.Name, a.Role, now); err != nil {
 		return nil, err
 	}
 	r.members[0].localOwner = a.local
@@ -152,6 +155,15 @@ func fail(w http.ResponseWriter, req *http.Request, status int, msg string) {
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	defer func() {
+		if v := recover(); v != nil {
+			if v == http.ErrAbortHandler {
+				panic(v)
+			}
+			diagnostic.Record(s.dir, s.Version, diagnostic.Request)
+			fail(w, req, http.StatusInternalServerError, "[DT-G603] 服务处理请求时异常，请先刷新确认进度，再继续操作。")
+		}
+	}()
 	h := w.Header()
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("X-Frame-Options", "DENY")
@@ -160,6 +172,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	route := req.URL.Path
 	if s.Version != "" {
 		h.Set("X-Desk-Tycoon-Version", s.Version)
+	}
+	if route == "/api/preferences" && req.Method == http.MethodGet {
+		s.preferences(w, req)
+		return
 	}
 	if route == "/api/updates" {
 		if s.Updates == nil {
@@ -239,6 +255,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		fail(w, req, 415, "请使用 JSON 格式")
 		return
 	}
+	if route == "/api/preferences" {
+		s.preferences(w, req)
+		return
+	}
 	var a request
 	dec := json.NewDecoder(http.MaxBytesReader(w, req.Body, 4096))
 	dec.DisallowUnknownFields()
@@ -268,9 +288,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			fail(w, req, 400, err.Error())
 			return
 		}
-		r.mu.Lock()
-		b := encode(r.view(0, now, true))
-		r.mu.Unlock()
+		b := func() []byte {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			return encode(r.view(0, now, true))
+		}()
 		send(w, req, 200, b)
 		return
 	}
@@ -283,14 +305,24 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		fail(w, req, 404, "未找到协作，请确认编号与服务器地址")
 		return
 	}
+	held := false
+	release := func() {
+		if held {
+			held = false
+			r.mu.Unlock()
+		}
+	}
+	// Release on panic too, otherwise this room and subsequent saves can hang.
+	defer release()
 	// Recheck after taking the lock. SaveAndStop may have completed
 	// while this request was waiting for the room.
 	lockRoom := func() bool {
 		r.mu.Lock()
+		held = true
 		if !s.stopping.Load() {
 			return true
 		}
-		r.mu.Unlock()
+		release()
 		fail(w, req, http.StatusServiceUnavailable, "服务正在退出")
 		return false
 	}
@@ -300,36 +332,36 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	if route == "/api/recover" {
 		id, err := r.recoverLocal(a.Version, now)
 		if err != nil {
-			r.mu.Unlock()
+			release()
 			fail(w, req, http.StatusConflict, err.Error())
 			return
 		}
 		b := encode(r.view(id, now, true))
-		r.mu.Unlock()
+		release()
 		send(w, req, http.StatusOK, b)
 		return
 	}
 	if route == "/api/join" {
-		id, err := r.enter(a.Name, now)
+		id, err := r.enterAs(a.Name, a.Role, now)
 		if err != nil {
-			r.mu.Unlock()
+			release()
 			fail(w, req, 409, err.Error())
 			return
 		}
 		b := encode(r.view(id, now, true))
-		r.mu.Unlock()
+		release()
 		send(w, req, 200, b)
 		return
 	}
 	id := r.lookup(a.Token)
 	if id < 0 {
-		r.mu.Unlock()
+		release()
 		fail(w, req, 401, errSession.Error())
 		return
 	}
 	if route == "/api/gesture" {
 		err := r.gesture(id, a.Type, now)
-		r.mu.Unlock()
+		release()
 		if err != nil {
 			fail(w, req, 409, err.Error())
 		} else {
@@ -340,7 +372,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	r.touch(id, now)
 	if route == "/api/watch" && r.version == a.Version && (a.Pulse == nil || *a.Pulse == r.pulse) {
 		signal := r.updated
-		r.mu.Unlock()
+		release()
 		timeout := time.NewTimer(watchPeriod)
 		defer timeout.Stop()
 		select {
@@ -356,7 +388,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		}
 		id = r.lookup(a.Token)
 		if id < 0 {
-			r.mu.Unlock()
+			release()
 			fail(w, req, 401, errSession.Error())
 			return
 		}
@@ -367,18 +399,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		// A wave must never invalidate a pending roll, rerender an order
 		// form, or require a fresh copy of the board on every screen.
 		b := encode(r.gesturesSince(id, *a.Pulse, now))
-		r.mu.Unlock()
+		release()
 		send(w, req, 200, b)
 		return
 	}
 	if route == "/api/action" {
 		if err := r.apply(id, a, now); err != nil {
-			r.mu.Unlock()
+			release()
 			fail(w, req, 409, err.Error())
 			return
 		}
 		if a.Type == "leave" {
-			r.mu.Unlock()
+			release()
 			send(w, req, 200, []byte(`{"left":true}`))
 			return
 		}
@@ -386,6 +418,6 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		id = r.lookup(a.Token)
 	}
 	b := encode(r.view(id, now, false))
-	r.mu.Unlock()
+	release()
 	send(w, req, 200, b)
 }

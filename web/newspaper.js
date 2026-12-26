@@ -134,7 +134,7 @@ export function monthMarkup({ month, players, ms, points = 3 }) {
     <p class="month-caption">${prize ? '排名及净赚按发放鼓励金前统计。' : ''}净赚按总资产增减计算。租金含房费、油费及公园分成。购入含收购，大地三格只计一栋。</p>
     ${ms ? '' : balances(month.rows, name)}
     ${productionSummary(month.output, players)}
-    <footer><b>${icon('star', 14)} 市民福利 · 全员道具点 +${points}</b><span>${ms ? '可在园区动态回看' : '历史盘点'}</span></footer>
+    <footer><b>${icon('star', 14)} ${month.mayorCash ? '十期经营补贴 · 现金 +' + num(month.mayorCash) + ' · ' : ''}全员道具点 +${points}</b><span>${ms ? '可在园区动态回看' : '历史盘点'}</span></footer>
     ${ms ? '<div class="story-clock" aria-hidden="true"></div>' : ''}</article>`
 }
 
@@ -321,7 +321,7 @@ export function districtBrief(g, cat) {
     <header><span>${icon('time', 16)} 第 <b>${g.round}</b> / ${g.rounds} 期</span><span>${g.phase === 'done' ? '已结算' : '本期日程'}</span></header>
     <div class="due-grid">
       ${tile('彩票开奖', 'ticket', cat.drawInterval || 15, 'ticket', enabled ? '奖池 ' + num(g.pot || 0) : '彩票已关闭', enabled)}
-      ${tile('市民福利', 'star', cat.mayorInterval || 10, '', '全员 +' + (cat.mayorPoints || 3) + ' 道具点')}
+      ${tile('经营补贴', 'star', cat.mayorInterval || 10, '', '+' + num(cat.mayorCash || 300000) + ' · +' + (cat.mayorPoints || 3) + ' 道具点')}
       ${tile('园区盘点', 'chart', cat.monthLength || 30, 'issues:months', '鼓励金 ' + num(cat.encouragement || 50000))}
     </div>
     ${

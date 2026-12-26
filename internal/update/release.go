@@ -30,11 +30,11 @@ const (
 
 var (
 	tagPattern  = regexp.MustCompile(`^v(0|[1-9][0-9]{0,7})\.(0|[1-9][0-9]{0,7})\.(0|[1-9][0-9]{0,7})$`)
-	errRate     = errors.New("GitHub 暂时限制访问，请稍后重试。")
-	errRelease  = errors.New("未找到可验证的 Windows 正式版，请稍后再试或查看发布页。")
-	errNetwork  = errors.New("无法连接 GitHub。请检查网络或代理，稍后再试。")
-	errFile     = errors.New("无法写入程序目录，请检查磁盘空间和文件夹的写入权限。")
-	errChecksum = errors.New("下载的文件未通过完整性校验，已取消更新，请重新检查版本。")
+	errRate     = errors.New("[DT-U701] GitHub 暂时限制访问，请稍后重试。")
+	errRelease  = errors.New("[DT-U702] 未找到可验证的 Windows 正式版，请稍后再试或查看发布页。")
+	errNetwork  = errors.New("[DT-U701] 无法连接 GitHub。请检查网络或代理，稍后再试。")
+	errFile     = errors.New("[DT-U704] 无法写入程序目录，请检查磁盘空间和文件夹的写入权限。")
+	errChecksum = errors.New("[DT-U703] 下载的文件未通过完整性校验，已取消更新，请重新检查版本。")
 )
 
 // Only stable tags from our packaging command are comparable. Do not order

@@ -87,7 +87,7 @@ export function inspectTickets(id) {
 }
 
 // Stop-only sales. Show distance to the next station, even when reaching
-// it would take several turns. A foreign roadblock breaks this turn's path.
+// it would take several turns. Any roadblock breaks this turn's path.
 export function nextStation(g, who, sites, kind = 'lottery') {
   const p = g.players[who]
   if (!p || p.out || (kind === 'lottery' && g.rules?.lottery === false)) return null
@@ -98,7 +98,7 @@ export function nextStation(g, who, sites, kind = 'lottery') {
     pos = nextStop(pos, p.detour ? -1 : 1)
     route.push(pos)
     const b = g.plots[pos] ?? g.returnRoad?.[pos]
-    if (b?.meeting && (b.meetingBy ?? b.owner) !== who && !block) block = { pos, steps: n + 1 }
+    if (b?.meeting && !block) block = { pos, steps: n + 1 }
     if (sites[pos]?.kind === kind) return { pos, steps: route.length, route, block }
   }
   return null

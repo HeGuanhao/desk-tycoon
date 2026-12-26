@@ -49,6 +49,19 @@
   font-weight: 500;
   font-size: 11px;
 }
+.map-receipts {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  width: 100%;
+  gap: 2px 16px;
+  padding-top: 4px;
+  border-top: 1px solid #dcece6;
+  font-weight: 500;
+}
+.map-receipts strong {
+  color: #087c59;
+  text-align: right;
+}
 .map-bubble::after {
   content: '';
   position: absolute;
@@ -94,6 +107,31 @@
   }
   .plan-canvas:not(.minimal) .map-feedback polyline {
     animation: rc-line 0.9s linear 7;
+  }
+}
+/* A journal link locates the whole title, including a previously sold lot.
+   Use a steady outline for reduced motion, otherwise pulse exactly three times. */
+.map-feedback.property-focus .map-beacon.prime {
+  border: 3px solid #ffe088;
+  box-shadow: 0 0 0 2px #614512, 0 0 0 5px #fff7d5, 0 0 14px 5px #ffbf4a99;
+  background-color: #ffd86626;
+  animation: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .map-feedback.property-focus .map-beacon.prime {
+    animation: property-flash 850ms ease-in-out 3;
+  }
+}
+@keyframes property-flash {
+  0%, 100% {
+    opacity: .64;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  46% {
+    opacity: 1;
+    background-color: #ffdf6475;
+    box-shadow: 0 0 0 3px #895014, 0 0 0 6px #fffdf2, 0 0 20px 9px #ffd051cb;
+    transform: translate(-50%, -50%) scale(1.14);
   }
 }
 @keyframes rc-light {
@@ -206,10 +244,38 @@
   transform-box: view-box;
   animation: smash var(--build-time) cubic-bezier(0.44, 0.03, 0.77, 0.38) both;
 }
-.worksite.demolished .scatter {
+.worksite.damaged b {
+  position: absolute;
+  bottom: 92%;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 12px;
+  line-height: 1.7;
+  white-space: nowrap;
+  background: #aa4227;
+  color: white;
+  border: 1px solid white;
+  padding: 0 7px;
+  border-radius: 6px;
+}
+.worksite.damaged.compact-impact b {
+  font-size: 10px;
+  padding-inline: 2px;
+  word-spacing: -2px;
+  letter-spacing: -0.4px;
+}
+.worksite .falling-floor {
+  animation: falling-floor var(--build-time) ease-in both;
+}
+@keyframes falling-floor {
+  0% { transform: translateY(-16px); }
+  38% { transform: translateY(10px); opacity: 1; }
+  53%, 100% { transform: translateY(29px); opacity: 0; }
+}
+.worksite .scatter {
   animation: debris var(--build-time) linear both;
 }
-.worksite.demolished .collapse-dust {
+.worksite .collapse-dust {
   animation: collapse-smoke var(--build-time) ease-out both;
 }
 .plan-lot .structure.falling {

@@ -17,7 +17,6 @@ func TestSeatBalance(t *testing.T) {
 			for trial := 1; trial <= trials; trial++ {
 				seed := int64(131 * trial)
 				g := NewWithRules([]string{"甲", "乙", "丙", "丁"}, rounds, seed, rules)
-				ready := [4]int{}
 				for actions := 0; g.Phase != "done"; actions++ {
 					if actions > rounds*4*12 {
 						t.Fatalf("seed %d stalled in %s", seed, g.Phase)
@@ -25,14 +24,12 @@ func TestSeatBalance(t *testing.T) {
 					who, serial := g.Current, g.Serial
 					a := g.BotAction()
 					if a.Type == "card" {
-						if rest := RideRest[a.Card]; rest > 0 {
-							if ready[who] > g.Round || g.Players[who].RideReady > g.Round {
-								t.Fatalf("seed %d ride before %d", seed, ready[who])
-							}
-							ready[who] = g.Round + rest + 1
-							rides[who]++
-						}
 						switch a.Card {
+						case "bike", "car":
+							if g.walkOnly() || !g.Players[who].has(a.Card) {
+								t.Fatalf("seed %d invalid vehicle card %s", seed, a.Card)
+							}
+							rides[who]++
 						case "lower", "wreck", "take":
 							hits[g.Plots[a.Arg].Owner]++
 						}
@@ -45,9 +42,6 @@ func TestSeatBalance(t *testing.T) {
 						if n := len(g.Events); n > 0 && g.Events[n-1].Serial == g.Serial {
 							e := g.Events[n-1]
 							events[e.ID] = true
-							if e.ID == "express" && ready[who] > e.Round+1 {
-								ready[who]--
-							}
 						}
 					}
 					p := g.Players[who]

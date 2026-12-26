@@ -50,7 +50,7 @@ func (g *Game) releaseTitle(pos int, reason string) {
 	}
 	b.clearTitle()
 	g.checkoutGuests(pos)
-	g.change(who, paid, "%s，%s已拆除，退回购地和付费升级款 %d，地块无主待售", reason, Sites[pos].Name, paid)
+	g.plotChange(who, pos, paid, "%s，%s已拆除，退回购地和付费升级款 %d，地块无主待售", reason, Sites[pos].Name, paid)
 	g.cardEffect(who, "refund", "%s已拆除，退回全部购地和升级款 %d，地块无主待售", Sites[pos].Name, paid)
 }
 
@@ -59,7 +59,7 @@ func (g *Game) shield(pos int, reason string) bool {
 	if !g.Players[who].remove("guard") {
 		return false
 	}
-	g.notice(who, 0, "%s使用防拆盾，抵消%s", Sites[pos].Name, reason)
+	g.plotChange(who, pos, 0, "%s使用防拆盾，抵消%s", Sites[pos].Name, reason)
 	g.cardEffect(who, "guard", "保护了%s，抵消%s", Sites[pos].Name, reason)
 	return true
 }
@@ -78,7 +78,7 @@ func (g *Game) damage(pos int, all bool, reason string) {
 		return
 	}
 	b.Level--
-	g.notice(b.Owner, 0, "%s，%s降至 %d 级", reason, Sites[pos].Name, b.Level)
+	g.plotChange(b.Owner, pos, 0, "%s，%s降至 %d 级", reason, Sites[pos].Name, b.Level)
 }
 func (g *Game) overhaul() {
 	streets := g.eventTargets().residential

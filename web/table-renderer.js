@@ -1,3 +1,4 @@
+import { roleFor } from './roles.js'
 import { boardDice } from './board-throw.js'
 import { releaseTime } from './throw-path.js'
 import { S, $, esc, game, rollable, colors, icon } from './ui.js'
@@ -104,6 +105,7 @@ export function createTable(map, handlers) {
   preview.opacity = 0.42
   preview.depthWrite = false
   const shapeFor = (type, level, owner, big) => {
+    owner = roleFor(owner)
     const key = [type, level, owner, +big].join('-')
     if (!geometry.has(key)) {
       const b = new Batch()
@@ -224,7 +226,7 @@ export function createTable(map, handlers) {
       const effect = effects.get(p.id)
       const prev = blocks.get(p.id)
       let shell
-      if (effect === 'demolished' && prev) {
+      if ((effect === 'demolished' || effect === 'damaged') && prev) {
         // Geometry is cached. This temporary, non-pickable mesh has no
         // lights, parcel identity, or shadow to leave behind after impact.
         shell = new T.Mesh(prev.geometry, mat)
@@ -233,13 +235,14 @@ export function createTable(map, handlers) {
         scene.add(shell)
       }
       buildLot(p)
+      if (effect === 'damaged' && shell) prev.scale.y = 0.001
       paint = true
       if (effect)
         lifted.set(p.id, {
           time: performance.now(),
           effect,
           shell,
-          duration: effect === 'built' || effect === 'demolished' ? constructionTime() : 438 / S.motionSpeed,
+          duration: effect === 'transferred' ? 438 / S.motionSpeed : constructionTime(),
         })
     }
     if (paint) {
@@ -252,14 +255,23 @@ export function createTable(map, handlers) {
   }
   const peerActions = new Map()
   const selectable = []
+  const figuresByRole = []
   function grow(count) {
-    while (players.length < count) {
-      const id = players.length
-      const f = figurine(scene, pieceMaterial, id)
+    if (players.length === count && players.every((f, i) => f.role === roleFor(i))) return
+    // Reuse the four models when switching from the demo or joining a new
+    // room. Picking, motion, gestures and network actions still use the seat.
+    for (const f of players) f.root.visible = f.contact.visible = false
+    players.length = 0
+    for (let id = 0; id < count; id++) {
+      const role = roleFor(id)
+      if (!figuresByRole[role]) {
+        const f = figurine(scene, pieceMaterial, role)
+        figuresByRole[role] = { ...f, role, contact: shade(1.04, 0.83) }
+        selectable.push(f.root)
+      }
+      const f = figuresByRole[role]
       f.root.userData.pick = { person: id }
-      const contact = shade(1.04, 0.83)
-      players.push({ ...f, id, contact, ride: 'walk', heading: [0.16, -0.35, 0.28, -0.09][id] })
-      selectable.push(f.root)
+      players.push({ ...f, id, ride: 'walk', heading: [0.16, -0.35, 0.28, -0.09][role] })
     }
   }
   function groundPiece(p) {
@@ -721,13 +733,18 @@ export function createTable(map, handlers) {
         const drop = clamp((k - 0.215) / 0.365, 0, 1)
         const shake = Math.sin(PI * clamp(k / 0.58, 0, 1))
         anim.shell.rotation.z = 0.055 * Math.sin(k * PI * 11) * shake
-        anim.shell.scale.y = 1 - drop * drop
+        const lowered = anim.effect === 'damaged'
+        anim.shell.scale.y = 1 - (lowered ? 0.38 : 1) * drop * drop
         anim.shell.visible = drop < 1
+        if (lowered) {
+          // Change models inside the dust cloud, then settle the remaining floors.
+          const bounce = clamp((k - 0.58) / 0.31, 0, 1)
+          m.scale.y = drop < 1 ? 0.001 : 1 + 0.12 * Math.sin(2 * PI * bounce) * (1 - bounce)
+        }
       } else if (anim.effect === 'built') {
         const rise = clamp((k - 0.36) / 0.47, 0, 1)
         m.scale.y = 0.39 + 0.61 * ease(rise) + 0.1 * Math.sin(rise * PI)
-      } else if (anim.effect === 'damaged') m.rotation.z = 0.069 * Math.sin(5 * k * PI) * progress
-      else m.position.y = progress * 0.143
+      } else m.position.y = progress * 0.143
       if (k < 1) again = true
       else {
         finishLift(id)

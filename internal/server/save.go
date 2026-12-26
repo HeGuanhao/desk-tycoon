@@ -14,12 +14,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/HeGuanhao/desk-tycoon/internal/diagnostic"
 	"github.com/HeGuanhao/desk-tycoon/internal/game"
 )
 
 // Only matches in progress are saved. The directory is outside the static
 // website. Chat, raw session tokens, and transient connectivity stay in memory.
 type savedSeat struct {
+	Role *int   `json:"role,omitempty"` // Older rooms used the seat index.
 	ID   string `json:"id,omitempty"`
 	Auto bool   `json:"auto,omitempty"`
 }
@@ -75,7 +77,7 @@ func (r *room) save() error {
 		if m.localOwner && !m.Bot {
 			owner = i
 		}
-		data.Seats = append(data.Seats, savedSeat{ID: m.key(), Auto: m.Auto})
+		data.Seats = append(data.Seats, savedSeat{ID: m.key(), Auto: m.Auto, Role: &r.members[i].Role})
 	}
 	f, err := os.CreateTemp(filepath.Dir(r.file), ".saving-*")
 	if err != nil {
@@ -103,13 +105,36 @@ func (r *room) persist() error {
 	err := r.save()
 	if err != nil {
 		if !r.saveFailed {
-			log.Printf("房间 %s 暂未保存：%v", r.code, err)
+			diagnostic.Record(filepath.Dir(r.file), "", diagnostic.Save)
+			log.Printf("[DT-D201] 房间 %s 暂未保存：%v", r.code, err)
 		}
 		r.saveFailed = true
 	} else {
 		r.saveFailed = false
 	}
 	return err
+}
+
+// IdleForUpdate excludes waiting rooms, saved games, unreadable files and
+// recovery after a crash. A second check at hand-off closes the create race.
+func (s *Server) IdleForUpdate() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.idleLocked()
+}
+
+func (s *Server) idleLocked() bool {
+	return !s.stopping.Load() && len(s.rooms) == 0 && len(s.reserved) == 0 && s.Interrupted == 0
+}
+
+func (s *Server) StopIfIdle() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.idleLocked() {
+		return false
+	}
+	s.stopping.Store(true)
+	return true
 }
 
 // SaveAndStop drains in-flight moves under their room locks. Long-poll
@@ -182,7 +207,14 @@ func readRoom(file, code string, now time.Time) (*room, error) {
 		waiting: data.Waiting, pausedAt: data.PausedAt, paused: !data.PausedAt.IsZero(), g: g,
 		version: max(data.Revision+1, uint64(now.UnixMilli())), lastSeen: now, updated: make(chan struct{})}
 	for i, p := range data.Seats {
-		m := member{Name: g.Players[i].Name, Bot: p.ID == "", savedKey: p.ID, Auto: p.Auto, seen: now}
+		role := i
+		if p.Role != nil {
+			role = *p.Role
+		}
+		if _, err := r.chooseRole(&role, -1); err != nil {
+			return nil, invalid
+		}
+		m := member{Name: g.Players[i].Name, Role: role, Bot: p.ID == "", savedKey: p.ID, Auto: p.Auto, seen: now}
 		if !validText(m.Name, 12) {
 			return nil, invalid
 		}
@@ -235,7 +267,8 @@ func (s *Server) Load(dir string) (int, error) {
 		}
 		r, err := readRoom(filepath.Join(dir, name), code, now)
 		if err != nil {
-			log.Printf("跳过存档 %s：%v", name, err)
+			diagnostic.Record(s.dir, s.Version, diagnostic.Room)
+			log.Printf("[DT-D202] 跳过存档 %s：%v", name, err)
 			s.reserved[code] = true
 			continue
 		}

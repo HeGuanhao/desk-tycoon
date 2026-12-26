@@ -1,8 +1,9 @@
+import { roleFor } from './roles.js'
 import { blossomWalk, pavilion, flowerBeds, pocketTrees, stools, studs } from './gardens.js'
 import { lampSites } from './lamps.js'
 import { T, PI, TAU, Batch, part, group, ink, mix, brass, graphite, white, ivory } from './solid.js'
 import { tree, bench, lamp, parked, blooms } from './little-city.js'
-import { marks, road, roadCells, streets, sites } from './plan-data.js'
+import { marks, tileMarks, road, roadCells, streets, sites } from './plan-data.js'
 import { outline, stopXZ } from './table-view.js'
 import { branches } from './facilities.js'
 
@@ -829,8 +830,8 @@ export function makeRoad(s) {
         continue
       }
       const { plot, sx, sy, corner, pos } = road[id],
-        type = marks[id]
-      const tone = type === 'cash' ? '#ffd4ad' : type ? mix(markColors[type], white, 0.23) : '#95a5b2'
+        type = tileMarks[id]
+      const tone = type ? mix(markColors[type], white, 0.23) : '#95a5b2'
       const b = new Batch()
       b.box(0, 0.071, 0, 0.948, 0.049, 0.948, tone, 0.014)
       if (type) b.at(0, 0.104, 0, 0, () => badge(b, type))
@@ -844,11 +845,17 @@ export function makeRoad(s) {
             for (const k of sides) b.box(0.365 * k, 0, 0, 0.011, 0.01, 0.714, '#aebfca')
           }
         })
+      // Leave the facility badge and lane paint intact under movable objects.
+      const item = marks[id]
+      if (item && item !== type) {
+        if (type) b.at(0.21, 0.17, 0.24, 0, () => badge(b, item), 0.74)
+        else b.at(0, 0.11, 0, 0, () => badge(b, item))
+      }
       if (plot) {
         const dx = plot.x - pos[0],
           dz = plot.y - pos[1]
         const alongZ = Math.abs(dz) >= Math.abs(dx)
-        const tint = ink[plot.owner] || '#d7dfde'
+        const tint = ink[roleFor(plot.owner)] || '#d7dfde'
         b.at(
           alongZ ? 0 : Math.sign(dx) * 0.408,
           0.114,

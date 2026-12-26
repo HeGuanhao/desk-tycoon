@@ -17,30 +17,11 @@ export function assetDetails(g, id, sites) {
   return { player, total, titles, stocks, changes }
 }
 
-// Only forecast the current close. Gifts, sales and other players' moves
-// can change the amount before the room actually settles the period.
-export function budgetHint(g, total, rules) {
-  if (!rules.reliefInterval || g.phase === 'done') return ''
-  if (g.round >= g.rounds) return '最后一期不再发下期预算和周转补贴'
-  const next = Math.ceil(g.round / rules.reliefInterval) * rules.reliefInterval
-  const late = rules.operatingBase != null && g.round > (rules.monthLength || 30)
-  const extra = late ? Math.min(total.small || 0, rules.housingLimit) * rules.housingAllowance : 0
-  const amountDue = late ? rules.operatingBase + extra : rules.stipend
-  const budget = '期末预算 +' + num(amountDue) + (late ? '（含住宅补贴 ' + num(extra) + '）' : '')
-  if (next >= g.rounds) return budget + ' · 本局后续没有周转补贴'
-  const now = total.cash + total.stocks + amountDue
-  const amount = Math.min(rules.reliefCap, Math.max(0, rules.liquidTarget - now))
-  if (next === g.round)
-    return budget + ' · 按当前现金和股票试算，本期周转补贴 +' + num(amount) + '，以期末结算为准'
-  return (
-    budget +
-    ' · 第 ' +
-    next +
-    ' 期末若现金和股票合计低于 ' +
-    num(rules.liquidTarget) +
-    '，最多补 ' +
-    num(rules.reliefCap)
-  )
+export function budgetHint(g, rules) {
+  if (g.phase === 'done' || !rules.mayorInterval || !rules.mayorCash) return ''
+  const next = Math.ceil(g.round / rules.mayorInterval) * rules.mayorInterval
+  if (next > g.rounds) return '本局后续没有十期经营补贴'
+  return '第 ' + next + ' 期末 · 经营补贴 +' + num(rules.mayorCash) + '、道具点 +' + rules.mayorPoints
 }
 
 export function renderAssets({ shell, c, index, headings }) {
@@ -78,8 +59,8 @@ export function renderAssets({ shell, c, index, headings }) {
     return c(col + n, x, sign ? signed(x) : num(x), 'figure ' + style)
   }
   const link = (action, label) => button(action, label + icon('right', 13), 'asset-link')
-  const budget = real && !player.out && budgetHint(g, total, S.cat)
-  if (budget) line('资金周转', budget, link('tab:logs', '经营流水'))
+  const budget = real && !player.out && budgetHint(g, S.cat)
+  if (budget) line('下次补贴', budget, link('tab:logs', '经营流水'))
   line(
     '房产明细',
     `小地 ${total.small} · 大地 ${total.large}　大地三格计一宗`,
@@ -131,7 +112,7 @@ export function renderAssets({ shell, c, index, headings }) {
     `累计收到租金、房费和油费 ${num(player.rentEarned || 0)}　只列影响现金的记录`,
     link('tab:logs', '全部流水'),
   )
-  if (!changes.length) empty('还没有现金收支记录。购地、升级、每期预算和租金将分笔显示。')
+  if (!changes.length) empty('还没有现金收支记录。购地、升级、经营补贴和租金将分笔显示。')
   let balance = total.cash
   for (const e of changes.slice(0, 16)) {
     n++

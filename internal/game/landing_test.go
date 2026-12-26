@@ -71,7 +71,7 @@ func TestGateRequiresExactLanding(t *testing.T) {
 	}
 }
 
-func TestGatePassedInVehicleAndOwnBlock(t *testing.T) {
+func TestOwnBlockStopsVehicleBeforeGateWouldActivate(t *testing.T) {
 	for _, dice := range [][]int{{3, 4}, {5, 2, 1}} {
 		g := fresh()
 		owner := 0
@@ -83,8 +83,8 @@ func TestGatePassedInVehicleAndOwnBlock(t *testing.T) {
 		// Avoid the random event beyond the gate.
 		g.Players[0].Pos = 90 - n
 		g.move(n, dice)
-		if g.Phase != "supply" || g.Players[0].Pos != 90 || g.Players[0].Wait != 0 || !g.Plots[89].Meeting {
-			t.Fatalf("passed gate stopped a vehicle: %+v", g.Last)
+		if !g.Last.Blocked || g.Players[0].Pos != 89 || g.Players[0].Wait != 0 || g.Plots[89].Meeting {
+			t.Fatalf("own block must stop the vehicle without triggering the gate: %+v", g.Last)
 		}
 	}
 }

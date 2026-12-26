@@ -16,7 +16,6 @@ func TestBotDecisions(t *testing.T) {
 	var decisions, missed, offers, left, profits, losses, turnover, sameTurn, guards, cashPoor, seatsOut, upgrades, passes int
 	capital, revenue, visits, peak := map[string]int64{}, map[string]int64{}, map[string]int{}, map[string]int{}
 	var lastWorth, lastCash, poorest, richest, selloffs, endPlayers int64
-	var subsidies int64
 	var peakHouse, peakLodge, points, spent, labPoints, garageLoss, deliveries int
 	var baskets [ShopLimit + 1]int
 	large := map[string]int{}
@@ -31,12 +30,6 @@ func TestBotDecisions(t *testing.T) {
 			}
 			if lastRound != g.Round {
 				lastRound = g.Round
-				if g.Round < g.Rounds {
-					for i := range g.Players {
-						_, extra := g.operatingBudget(i)
-						subsidies += int64(extra)
-					}
-				}
 				for i, b := range g.Plots {
 					if canonical(i) && b.Owner >= 0 {
 						capital[b.Building] += int64(g.value(i))
@@ -48,7 +41,7 @@ func TestBotDecisions(t *testing.T) {
 			}
 			p := &g.Players[g.Current]
 			a := g.BotAction()
-			if g.Phase == "buy" {
+			if g.Phase == "buy" && a.Card != "steal" {
 				offers++
 			}
 			if g.Phase == "take" {
@@ -140,7 +133,7 @@ func TestBotDecisions(t *testing.T) {
 				}
 			}
 			for _, e := range g.Log[begin:] {
-				if strings.HasPrefix(e.Text, "按七折出售") {
+				if strings.HasPrefix(e.Text, "抵债按半价出售") {
 					selloffs++
 				}
 				if strings.HasPrefix(e.Text, "预算不足，未能购入") {
@@ -173,7 +166,6 @@ func TestBotDecisions(t *testing.T) {
 		richest += int64(hi)
 	}
 	t.Logf("Mean cash %d, mean net %d, mean first %d last %d, liquidated %d, max house quoted %d, max booked hotel %d", lastCash/endPlayers, lastWorth/endPlayers, richest/games, poorest/games, selloffs, peakHouse, peakLodge)
-	t.Logf("Residential allowance %d, gross with rent/round per million %d", subsidies, (revenue["house"]+subsidies)*1000000/max(1, capital["house"]))
 	for _, k := range []string{"house", "hotel", "gas"} {
 		t.Logf("%s paid visits %d, paid %d, peak %d, per contact %d, per round per million invested %d", k, visits[k], revenue[k], peak[k], revenue[k]/int64(max(1, visits[k])), revenue[k]*1000000/max(1, capital[k]))
 	}

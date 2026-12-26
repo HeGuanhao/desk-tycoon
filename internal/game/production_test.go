@@ -48,7 +48,6 @@ func TestGarageFullHandAndResume(t *testing.T) {
 	owned(g, 29, 0, 1, "gas")
 	p := &g.Players[0]
 	p.Hand = []string{"pass", "pass", "pass", "pass", "pass", "pass"}
-	p.RideReady = 12
 	g.Round = 10
 	g.closePeriod()
 	if len(p.Hand) != HandLimit || p.Points != StartPoints+MayorPoints || !slices.Equal(p.Garage, []string{"car", "bike"}) {
@@ -63,11 +62,11 @@ func TestGarageFullHandAndResume(t *testing.T) {
 	if !g.Players[0].has("car") || len(g.Players[0].Garage) != 1 {
 		t.Fatal("garage refill")
 	}
-	rejectProperty(t, g, Action{Type: "card", Card: "car"})
 	check(t, g, Action{Type: "discard", Card: "pass"})
 	if !g.Players[0].has("bike") || len(g.Players[0].Garage) != 0 {
 		t.Fatal("garage order")
 	}
+	check(t, g, Action{Type: "card", Card: "car"})
 	cp := g.Checkpoint()
 	cp.State.Players[0].Garage = []string{"wreck"}
 	if _, err := cp.Restore(1); err == nil {
@@ -115,12 +114,12 @@ func TestFeesHaveSeparateBandsAndOldBookingsKeepRate(t *testing.T) {
 	for l := 1; l <= 5; l++ {
 		owned(g, 19, 1, l, "house")
 		r := g.rent(19)
-		if r <= last || r != rentCaps[l] || g.Plots[19].ParkFee != 0 || r >= fuelRates[1]+FuelStep {
+		if r <= last || r != rentCaps[l] || g.Plots[19].ParkFee != 0 {
 			t.Fatal("cap", l, g.Plots[19])
 		}
 		last = r
 	}
-	if fuelRates[3]+6*FuelStep >= hotelRates[1] || hotelRates[3]*3 > 300000 {
+	if rentCaps[5] >= hotelRates[1] || fuelRates[3]+6*FuelStep >= hotelRates[3] || hotelRates[3]*3 > 450000 {
 		t.Fatal("travel fee bands")
 	}
 	for _, old := range []int{68000, 124000, 182000} {
@@ -167,34 +166,41 @@ func TestBasketIsAtomicAndUsesSlotPrices(t *testing.T) {
 	rejectProperty(t, h, accept(0, 1))
 }
 
-func TestResidentialBudgetAfterStartup(t *testing.T) {
+func TestOperatingGrantEveryTenIncludingLast(t *testing.T) {
 	g := fresh()
-	g.Rounds = 120
-	owned(g, 9, 0, 3, "hotel")
-	owned(g, 19, 0, 5, "house")
-	g.Round = 30
-	if base, allow := g.operatingBudget(0); base != 80000 || allow != 0 {
-		t.Fatal(base, allow)
+	g.Rounds = 150
+	g.Rules = Rules{}
+	g.Players[0].Cash, g.Players[1].Cash = 0, 0
+	g.Players[2].Out = true
+	if StartCash != 3_000_000 || g.Players[2].Cash != StartCash {
+		t.Fatal("opening cash")
 	}
-	g.Round = 31
-	if base, allow := g.operatingBudget(0); base != 45000 || allow != 1000 {
-		t.Fatal(base, allow)
-	}
-	for i, s := range Sites {
-		if s.Kind == "small" {
-			owned(g, i, 0, 1, "house")
+	for n := 1; n <= g.Rounds; n++ {
+		g.Round = n
+		g.closePeriod()
+		for _, p := range g.Players[:2] {
+			if p.Cash != n/10*300_000 || p.Points != StartPoints+n/10*3 {
+				t.Fatal(n, p)
+			}
+		}
+		if g.Players[2].Cash != StartCash || g.Players[2].Points != StartPoints || len(g.Effects) != n/10 {
+			t.Fatal("wrong recipients or receipt count", n)
+		}
+		if n%10 == 0 {
+			e := g.Effects[n/10-1]
+			if e.Round != n || e.MayorCash != 300_000 || e.Card != "mayor" {
+				t.Fatal(e)
+			}
+		}
+		if n%30 == 0 && g.Months[n/30-1].MayorCash != 300_000 {
+			t.Fatal(g.Months)
 		}
 	}
+	owned(g, 19, 0, 5, "house")
+	g.Round = 35
 	before := g.Players[0].Cash
 	g.closePeriod()
-	if g.Players[0].Cash-before != 60_000 || g.Players[1].Cash-StartCash != 45_000 {
-		t.Fatal("incorrect operating allowance")
-	}
-	g.Round = g.Rounds
-	before = g.Players[0].Cash
-	g.revalue()
-	g.closePeriod()
 	if g.Players[0].Cash != before {
-		t.Fatal("phantom final budget")
+		t.Fatal("property allowance outside a landing")
 	}
 }
