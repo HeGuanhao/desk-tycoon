@@ -23,7 +23,9 @@ import {
   posName,
 } from './ui.js'
 import { landingText } from './movement-notice.js'
-import { visitSummary, waitLabelFor } from './visits.js'
+import { summaryStrip } from './activity.js'
+import { ticketStatus } from './lottery.js'
+import { waitLabelFor } from './visits.js'
 import { portrait } from './people.js'
 import { roomLinks } from './invite.js'
 import { miniature, displayLevel } from './symbols.js'
@@ -226,7 +228,7 @@ function decisions(g, p) {
     current = r.members[g.current]
   if (g.phase === 'done') {
     return `<h3>核算完成</h3><p class="caption">第一名 · ${esc(g.players[g.ranking[0]].name)}　总资产 ${netFee(g.players[g.ranking[0]].worth)}</p>
-      ${main('results', '查看排名与结算')}${host() ? button('restart', '再来一局', 'green leave-link') : ''}${button('leave', '退出协作', 'muted leave-link')}`
+      ${main('results', '查看排名与结算')}${summaryStrip(g, r.you)}${host() ? button('restart', '再来一局', 'green leave-link') : ''}${button('leave', '退出协作', 'muted leave-link')}`
   }
   const active = mine(),
     title = r.paused
@@ -241,10 +243,10 @@ function decisions(g, p) {
       ? ''
       : `<span class="timer" title="已等待时长，不限时">${icon('time', 14)}已等 <span class="elapsed">${waitLabel()}</span>${canRemind(g.current) ? ib('remind:' + g.current, 'copy', '复制私聊提醒', 14, 'remind') : ''}</span>`
   const report = g.last?.dice?.length ? dieText(g.last.dice) : '指定'
-  const last = g.last
+  const last = summaryStrip(g, r.you) || (g.last
     ? `<div class="last-turn"><button data-a="property:${g.last.to}" class="last-step" title="${esc(landingText(g.players[g.last.who], g.last, S.cat.sites[g.last.to]?.kind, posName(g.last.to)))}">上次 · ${esc(g.players[g.last.who].name)}　${report} → ${posName(g.last.to)}</button>
        ${g.last.path?.length && S.movement && !matchMedia('(prefers-reduced-motion: reduce)').matches ? button('replay:' + g.last.serial, icon('cycle', 13) + '回看', 'replay-step', 'title="在地图上回看上次移动"') : ''}</div>`
-    : ''
+    : '')
   let control = ''
   if (r.paused) control = host() ? main('pause', '继续经营') : main('hold', '等待房主继续', true)
   else if (m.auto) control = main('auto:0', '收回托管')
@@ -265,7 +267,11 @@ function decisions(g, p) {
     ['properties', 'build', '房产'],
     ['store', 'wallet', '商店'],
   ]
-  if (S.rules.lottery) tools.push(['ticket', 'ticket', '彩票'])
+  if (S.rules.lottery) {
+    const info = ticketStatus(g, r.you, S.cat)
+    const suffix = info.station && info.open.length ? ' ' + info.station.steps + '格' : info.here ? ' 到站' : ''
+    tools.push(['ticket', 'ticket', '彩票' + suffix, info.label + ' · 需要正好停在彩票站才能购买'])
+  }
   if (S.rules.stocks) tools.push(['trade:' + S.focusedStock, 'chart', '股票'])
   const warning = g.plots.findIndex((b, i) => b.owner === r.you && b.due && S.cat.sites[i].anchor === i)
   const urgent =
@@ -277,10 +283,8 @@ function decisions(g, p) {
     ${s ? '<span>·</span>' + kindName[s.kind] : ''} · ${p.detour ? '反向' : '正向'}</div>
     ${urgent}${control}
     <div class="point-line"><span>我的道具点 <b>${g.players[r.you].points}</b></span><span>${mine() && g.shopped ? '本期已购' : '每期 +1 · 过起点 +2'}</span></div>
-    <div class="utilities" style="grid-template-columns:repeat(${tools.length},1fr)">${tools.map(([a, k, t]) => button(a, icon(k, 18) + t)).join('')}</div>
-    ${g.advisory && g.eventRound >= g.round - 1 ? button('hot', esc(g.advisory) + icon('right', 14), 'turn-news', 'title="查看本期动态和事件回顾"') : ''}
+    <div class="utilities" style="grid-template-columns:repeat(${tools.length},1fr)">${tools.map(([a, k, t, title]) => button(a, icon(k, 18) + t, '', title ? 'title="' + esc(title) + '"' : '')).join('')}</div>
     ${S.rules.lottery && g.drawResult?.round === g.round - 1 ? button('ticket', icon('ticket', 14) + drawReceipt(g, r.you), 'draw-news') : ''}
-    ${g.visit && g.visit.round >= g.round - 1 ? button('receipt', icon(g.visit.kind === 'gas' ? 'car' : 'landmark', 14) + visitSummary(g, g.visit), 'draw-news') : ''}
     ${last}`
 }
 export function feed(g) {

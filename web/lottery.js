@@ -1,4 +1,5 @@
-import { S, game, mine, me, button, icon, esc, pad, netFee, colors } from './ui.js'
+import { nextStop } from './plan-data.js'
+import { S, game, mine, me, rollable, posCode, button, icon, esc, pad, netFee, colors } from './ui.js'
 
 export function ticketPool(tickets, size) {
   const claimed = new Set(tickets)
@@ -81,6 +82,88 @@ export function inspectTickets(id) {
     .forEach((node) => node.setAttribute('aria-pressed', String(+node.dataset.holder === S.ticketInspect)))
 }
 
+// Stop-only sales. Show distance to the next station, even when reaching
+// it would take several turns. A foreign roadblock breaks this turn's path.
+export function nextStation(g, who, sites) {
+  const p = g.players[who]
+  if (!p || p.out || g.rules?.lottery === false) return null
+  const route = []
+  let pos = p.pos,
+    block = null
+  for (let n = 0; n < sites.length + 5; n++) {
+    pos = nextStop(pos, p.detour ? -1 : 1)
+    route.push(pos)
+    const b = g.plots[sites[pos]?.anchor ?? pos]
+    if (b?.meeting && b.owner !== who && !block) block = { pos, steps: n + 1 }
+    if (sites[pos]?.kind === 'lottery') return { pos, steps: route.length, route, block }
+  }
+  return null
+}
+export function ticketStatus(g, who, cat) {
+  const next = Math.ceil(g.round / cat.drawInterval) * cat.drawInterval
+  const closed = g.phase === 'done' || next > g.rounds || !g.rules.lottery
+  const here = g.phase === 'lottery' && g.current === who
+  const station = !closed && !here ? nextStation(g, who, cat.sites) : null
+  const open = availableNumbers(g, cat.numbers)
+  const label = closed
+    ? '本局已停售'
+    : !open.length
+      ? '本期已售罄'
+      : here
+        ? '已到站，选 1–3 注'
+        : station
+          ? '下一站 ' + station.steps + ' 格' + (station.block ? ' · 前方有路障' : '')
+          : '查看开奖'
+  return { next, closed, here, open, station, label }
+}
+
+function routeCard(g, p, info) {
+  const { station, closed, open, next, here } = info
+  if (!station || closed || !open.length || here) {
+    const title = closed ? '本局已停止售票' : !open.length ? '本期号码已售罄' : here ? '已到站' : '本局观赛中'
+    return `<section class="route-card"><h3>${title}</h3>
+      <p>${closed ? '本局剩余时间内没有下一次开奖。' : here ? '暂停或托管时无法操作，请先恢复行动。' : '可在下方查看每位玩家的票根。'}</p>
+      ${g.drawResult ? '<div class="last-draw">' + drawReceipt(g, S.room.you) + '</div>' : ''}
+    </section>`
+  }
+  const { steps, pos, block } = station
+  const site = S.cat.sites[pos]
+  const district = S.cat.districts[site.zone]
+  const canPlan = !block && steps <= 6 && rollable() && !g.used && S.room.hand?.includes('plan')
+  const dir = p.detour ? '反向' : '正向'
+  const branch = p.pos >= 120 ? '先走回程支路 · ' : ''
+  const location = p.pos >= 120 ? '回程' : posCode(p.pos)
+  const title = p.wait
+    ? '还需休息 ' + p.wait + ' 天'
+    : p.stay
+      ? '还需住店 ' + p.stay.left + ' 天'
+      : '按当前方向'
+  const warning = block
+    ? `<p class="route-block">第 ${block.steps} 格有路障，遇到后这次移动会提前结束。</p>`
+    : ''
+  const prior = g.activity
+    ?.slice()
+    .reverse()
+    .find(
+      (r) =>
+        r.kind === 'lottery' &&
+        r.who === S.room.you &&
+        r.round > (g.drawResult?.winners ? g.drawResult.round : 0),
+    )
+  return `<section class="route-card">
+    <div class="route-kicker">${icon('pin', 15)}${branch}${dir} · ${title}</div>
+    <h3>下一站还有 <b>${steps}</b> 格</h3>
+    <div class="route-rail"><span><b>${location}</b>我的位置</span>
+       <i>${icon('right', 18)}</i><span><b>${posCode(pos)}</b>${esc(district)} · 彩票站</span></div>
+    <p><b>停在彩票站</b>才会打开选号页，路过不售票。每次限买 1–3 注，依次花 1 万、2 万、3 万。号码由全桌独占。</p>
+    ${warning}
+    <div class="route-buttons">${button('stationMap', icon('map', 15) + '在地图上看', 'outline')}
+      ${canPlan ? button('step:' + steps, '指定 ' + steps + ' 格到站', 'primary', 'title="下一步确认使用指定步数卡"') : ''}</div>
+    ${prior ? `<div class="route-order">上次购票　${prior.picks?.map(pad).join(' · ')}　${netFee(prior.paid)}</div>` : ''}
+    <small>第 ${next} 期末开奖 · 本期还有 ${open.length} 个空号</small>
+  </section>`
+}
+
 export function lotteryWindow(raw) {
   const g = game(),
     p = me(),
@@ -89,10 +172,9 @@ export function lotteryWindow(raw) {
   const total = cat.numbers,
     limit = cat.ticketLimit,
     interval = cat.drawInterval
-  const next = Math.ceil(g.round / interval) * interval
-  const closed = g.phase === 'done' || next > g.rounds
-  const here = mine() && g.phase === 'lottery'
-  const open = availableNumbers(g, total)
+  const info = ticketStatus(g, S.room.you, cat)
+  const { next, closed, open } = info
+  const here = mine() && info.here
   const canPick = here && !closed && open.length > 0
   const chosen = canPick ? selection(raw, g, cat) : []
   const cost = ticketCost(chosen.length, cat.ticketPrice)
@@ -104,10 +186,12 @@ export function lotteryWindow(raw) {
     : !open.length
       ? '本期 99 个号码已全部选完'
       : !here
-        ? '到达彩票站后可购买，当前仅供查看'
-        : cost > p.cash
-          ? '现金不足，请减少注数'
-          : ''
+        ? '停到站里才能选号，经过不售票'
+        : p.cash < cat.ticketPrice
+          ? '现金不足 1 万，无法购票'
+          : cost > p.cash
+            ? '现金不足，请减少注数'
+            : ''
   const held = [...(p.tickets || [])].sort((a, b) => a - b)
   const waiting = closed ? '本局开奖已结束' : next === g.round ? '本期结束开奖' : `第 ${next} 期末开奖`
   const picks = Array.from(
@@ -128,7 +212,9 @@ export function lotteryWindow(raw) {
         ? '已选择，点击取消'
         : limitHit
           ? '已选满 3 注'
-          : '可选'
+          : canPick
+            ? '可选'
+            : '未售'
     return button(
       'ticket:' + n,
       pad(n),
@@ -141,7 +227,7 @@ export function lotteryWindow(raw) {
       'randomTicket:' + n,
       (n === 1 ? icon('cycle', 14) : '') + `机选 ${n} 注`,
       'outline',
-      !canPick || open.length < n ? 'disabled' : '',
+      !canPick || open.length < n || p.cash < ticketCost(n, cat.ticketPrice) ? 'disabled' : '',
     )
   const base = g.guarantee ?? cat.jackpotBase
   const bar = `<div class="draw-slip">
@@ -149,8 +235,8 @@ export function lotteryWindow(raw) {
      <strong>${netFee(g.pot)}</strong>
      <div class="slip-prize"><div>保底 <b>${netFee(base)}</b></div><span>＋</span><div>购票款 <b>${netFee(g.stakes)}</b></div></div>
      <div class="slip-edge"></div>
-     <div class="slip-picks">${picks}</div>
-     <div class="slip-serial"><i></i>${String(g.round).padStart(3, '0')}　·　${pad(chosen.length)} / ${pad(limit)}</div>
+     ${here ? `<div class="slip-picks">${picks}</div>` : `<div class="held-slip"><b>我的票根 · ${held.length} 注</b><div>${held.map((n) => '<i>' + pad(n) + '</i>').join('') || '<span>还没有号码</span>'}</div></div>`}
+     <div class="slip-serial"><i></i>${String(g.round).padStart(3, '0')}　·　${here ? pad(chosen.length) + ' / ' + pad(limit) : '01 — 99'}</div>
   </div>`
   return [
     '彩票站',
@@ -158,13 +244,17 @@ export function lotteryWindow(raw) {
    <div class="station-info">${bar}
     <div class="pool-count"><span>已售及赠票 <b>${total - open.length} / ${total}</b></span><span>我持有 <b>${held.length} 注</b></span></div>
     <p class="draw-policy">每 ${interval} 期从 01–99 中开一个号码，中奖独得全部奖金。无人中奖时保留号码和购票款，保底再加 10 万。下次到站从 1 万起购。</p>
-    ${receipt ? '<div class="last-draw">' + receipt + '</div>' : ''}
+    ${receipt && (here || (info.station && open.length)) ? '<div class="last-draw">' + receipt + '</div>' : ''}
    </div>
-   <div class="number-desk">
-    <div class="pick-toolbar"><b>${here ? '选择 1–3 注' : '号码一览'}</b><div>${canPick ? machine(1) + machine(3) : '<span>剩余 ' + open.length + ' 个号码</span>'}</div></div>
+   ${
+     here
+       ? `<div class="number-desk">
+    <div class="pick-toolbar"><b>${here ? '选择 1–3 注' : '号码一览'}</b><div>${canPick ? machine(1) + machine(2) + machine(3) : '<span>剩余 ' + open.length + ' 个号码</span>'}</div></div>
     <div class="lotto-balls" role="group" aria-label="01 至 99 号">${balls}</div>
     <div class="ball-legend"><span><i></i>可选</span><span><i></i>已选</span><span><i></i>我持有</span><small>点下方小人查看对应号码</small></div>
-   </div>
+   </div>`
+       : routeCard(g, p, info)
+   }
    ${ticketHolders(g)}
    <footer class="station-footer">
      <div class="order-sum" aria-live="polite"><b>${chosen.length ? '已选 ' + chosen.map(pad).join('、') : '现金 ' + netFee(p.cash)}</b><small>${warning || (chosen.length ? '购后现金 ' + netFee(p.cash - cost) : '本次可选最多 3 注，号码全局独占')}</small></div>

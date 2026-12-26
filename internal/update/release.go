@@ -56,9 +56,10 @@ func newer(candidate, current string) bool {
 }
 
 type release struct {
-	tag  string
-	size int64
-	hash [sha256.Size]byte
+	signed Manifest
+	tag    string
+	size   int64
+	hash   [sha256.Size]byte
 }
 type releaseAsset struct {
 	Name   string `json:"name"`
@@ -130,9 +131,9 @@ func request(ctx context.Context, c *http.Client, endpoint string) (*http.Respon
 		return nil, errRelease
 	}
 	req.Header.Set("User-Agent", "DeskTycoon-Updater")
+	req.Header.Set("Cache-Control", "no-cache")
 	if endpoint == latestURL {
 		req.Header.Set("Accept", "application/vnd.github+json")
-		req.Header.Set("Cache-Control", "no-cache")
 	} else {
 		req.Header.Set("Accept-Encoding", "identity")
 	}
@@ -155,9 +156,41 @@ func request(ctx context.Context, c *http.Client, endpoint string) (*http.Respon
 func latest(ctx context.Context, c *http.Client) (release, error) {
 	r, err := apiLatest(ctx, c)
 	if errors.Is(err, errNetwork) || errors.Is(err, errRate) {
-		return webRelease(ctx, c)
+		r, err = webRelease(ctx, c)
 	}
-	return r, err
+	if err != nil {
+		return release{}, err
+	}
+	return authenticate(ctx, c, r)
+}
+
+// Discovery can switch channels. Trust never switches to unsigned metadata.
+func authenticate(ctx context.Context, c *http.Client, r release) (release, error) {
+	if !Stable(r.tag) {
+		return release{}, errRelease
+	}
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	resp, err := request(ctx, c, releasePath+r.tag+"/"+ManifestName)
+	if errors.Is(err, errRelease) {
+		return release{}, ErrSignature
+	}
+	if err != nil {
+		return release{}, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, ManifestLimit+1))
+	if err != nil {
+		return release{}, errNetwork
+	}
+	m, err := ParseManifest(raw)
+	if err != nil || m.Version != r.tag || (r.size != 0 && (r.size != m.Size || hex.EncodeToString(r.hash[:]) != m.SHA256)) {
+		return release{}, ErrSignature
+	}
+	hash, _ := hex.DecodeString(m.SHA256)
+	copy(r.hash[:], hash)
+	r.size, r.signed = m.Size, m
+	return r, nil
 }
 
 func apiLatest(ctx context.Context, c *http.Client) (release, error) {
@@ -180,7 +213,7 @@ func apiLatest(ctx context.Context, c *http.Client) (release, error) {
 }
 
 // The public API has a per-address quota. On a shared office connection the
-// official latest-page redirect and the tagged checksum file still work.
+// official latest-page redirect can still identify the tag to authenticate.
 func webRelease(ctx context.Context, c *http.Client) (release, error) {
 	ctx, cancel := context.WithTimeout(ctx, 18*time.Second)
 	defer cancel()
@@ -188,6 +221,7 @@ func webRelease(ctx context.Context, c *http.Client) (release, error) {
 	noRedirect.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, webLatest, nil)
 	req.Header.Set("User-Agent", "DeskTycoon-Updater")
+	req.Header.Set("Cache-Control", "no-cache")
 	resp, err := noRedirect.Do(req)
 	if err != nil {
 		return release{}, errNetwork
@@ -202,48 +236,29 @@ func webRelease(ctx context.Context, c *http.Client) (release, error) {
 	if !Stable(tag) || tagURL.String() != prefix+tag {
 		return release{}, errRelease
 	}
-	sums, err := request(ctx, c, releasePath+tag+"/SHA256SUMS.txt")
-	if err != nil {
-		return release{}, err
-	}
-	defer sums.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(sums.Body, 4097))
-	if err != nil || len(data) > 4096 {
-		return release{}, errRelease
-	}
-	var r release
-	for _, line := range strings.Split(string(data), "\n") {
-		f := strings.Fields(line)
-		if len(f) != 2 || f[1] != binaryName {
-			continue
-		}
-		hash, err := hex.DecodeString(f[0])
-		if err != nil || len(hash) != sha256.Size || r.tag != "" {
-			return release{}, errRelease
-		}
-		r.tag = tag
-		copy(r.hash[:], hash)
-	}
-	if r.tag == "" {
-		return release{}, errRelease
-	}
-	return r, nil
+	return release{tag: tag}, nil
 }
 
 // Download only the asset derived from a stable tag. Neither the LAN client
 // nor release notes can select an arbitrary executable, URL or filesystem path.
 func fetch(ctx context.Context, c *http.Client, r release, dir string, progress func(int)) (string, error) {
-	if !Stable(r.tag) || r.size < 0 || r.size > maxSize {
-		return "", errRelease
+	if r.signed.Verify() != nil || r.tag != r.signed.Version || r.size != r.signed.Size || hex.EncodeToString(r.hash[:]) != r.signed.SHA256 {
+		return "", ErrSignature
+	}
+	// Pin confirmation to this exact tag and signed payload, even if "latest"
+	// now refers to another build. Replaced assets require a new check.
+	fresh, err := authenticate(ctx, c, r)
+	if err != nil {
+		return "", err
+	}
+	if fresh != r {
+		return "", ErrSignature
 	}
 	resp, err := request(ctx, c, r.downloadURL())
 	if err != nil {
 		return "", err
 	}
 	defer resp.Body.Close()
-	if r.size == 0 {
-		r.size = resp.ContentLength
-	}
 	if r.size <= 0 || r.size > maxSize || resp.ContentLength >= 0 && resp.ContentLength != r.size {
 		return "", errChecksum
 	}
@@ -274,7 +289,7 @@ func fetch(ctx context.Context, c *http.Client, r release, dir string, progress 
 				return "", errFile
 			}
 			h.Write(buf[:n])
-			progress(int(100 * total / r.size))
+			progress(min(99, int(100*total/r.size)))
 		}
 		if readErr == io.EOF {
 			break
@@ -289,6 +304,10 @@ func fetch(ctx context.Context, c *http.Client, r release, dir string, progress 
 	if f.Sync() != nil || f.Close() != nil {
 		return "", errFile
 	}
+	if ctx.Err() != nil {
+		return "", errNetwork
+	}
 	keep = true
+	progress(100)
 	return file, nil
 }

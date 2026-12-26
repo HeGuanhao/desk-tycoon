@@ -2,10 +2,15 @@
 [CmdletBinding()]
 param(
     [string] $Version = 'dev',
-    [string] $Directory = 'dist'
+    [string] $Directory = 'dist',
+    [switch] $RequireSignature
 )
 $ErrorActionPreference = 'Stop'
 $directoryPath = (Resolve-Path -LiteralPath $Directory).Path
+if ($RequireSignature) {
+    go run ./cmd/sign-update -verify -version $Version -dir $directoryPath
+    if ($LASTEXITCODE -ne 0) { throw 'Signature check failed.' }
+}
 $exe = Join-Path $directoryPath 'desk-tycoon.exe'
 $archive = Join-Path $directoryPath 'desk-tycoon-windows-x64.zip'
 $checksums = Get-Content -LiteralPath (Join-Path $directoryPath 'SHA256SUMS.txt')
@@ -76,6 +81,10 @@ try {
     foreach ($path in @('/', '/app.js', '/vendor/three.module.min.js', '/table-renderer.js', '/lottery-crew.webp', '/updates.js', '/updates.css', '/events.js', '/events.css', '/backups.js', '/backups.css')) {
         $bytes = $client.GetByteArrayAsync($url + $path).GetAwaiter().GetResult()
         if ($bytes.Length -lt 100) { throw "Packaged resource is missing: $path" }
+    }
+    foreach ($clip in @('tea', 'effects', 'voice-0', 'voice-1', 'voice-2', 'voice-3')) {
+        $bytes = $client.GetByteArrayAsync("$url/audio/$clip.mp3").GetAwaiter().GetResult()
+        if ($bytes.Length -lt 10000) { throw "Missing offline audio: $clip" }
     }
     Write-Output "Verified Desk Tycoon $Version ZIP, EXE, launch, game data and offline assets."
 } finally {

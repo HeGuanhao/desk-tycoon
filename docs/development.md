@@ -87,7 +87,7 @@ node --test web.test.mjs
 正式版的构建命令会嵌入网页、版本和多尺寸托盘图标，目标是 Windows x64。使用 Go 的 `-H=windowsgui` 隐藏终端。可从支持 Go 的平台在项目根目录运行以下命令。
 
 ```sh
-go run ./cmd/package-windows -version v1.2.0
+go run ./cmd/package-windows -version v1.3.0
 ```
 
 版本号可换成要发布的标签，留空为 `dev`。输出目录 `dist/` 包含可执行文件、带快速说明和 Three.js 许可的 ZIP，以及两个文件的 SHA-256 校验值。网页资源从 `web/` 嵌入，更新前端后需要重新构建。
@@ -101,7 +101,7 @@ windres.exe -I resources -i resources/icon.rc -O coff -o icon_windows_amd64.syso
 在 Windows 的 PowerShell 7 中运行以下命令可验证校验值、图形界面子系统、解压后的版本、回环端口启动和离线资源。验证使用临时端口、禁用存档，不会修改正在玩的对局。
 
 ```powershell
-./scripts/check-package.ps1 -Version v1.2.0
+./scripts/check-package.ps1 -Version v1.3.0
 ```
 
 ### 托盘与存档测试
@@ -120,17 +120,48 @@ try {
 
 ## GitHub 版本发布
 
-启用 GitHub Actions 并推送 `v主版本.次版本.修订号` 格式的新标签后，[发布工作流](../.github/workflows/release.yml) 会在 Windows 上执行静态检查、前后端测试、打包和启动验证，全部通过再创建 Release。说明来自 [发布说明](release.md)，附件名保持稳定，首页直接下载链接指向最新版本。
+先在主分支检查本次修改和 [发布说明](release.md)，更新其中的版本与下载链接。推送形如 `v1.3.0` 的正式标签后，[发布工作流](../.github/workflows/release.yml) 依次执行三项任务。
+
+1. Windows 机器执行 Go 静态检查、后端测试、浏览器规则测试、打包和实际启动验证。只上传这一份 EXE、ZIP 和 `SHA256SUMS.txt` 供后续任务使用。
+2. 签名任务使用独立的 `desk-tycoon-release` 环境。先编译 [签名工具](../cmd/sign-update/)，校验 Windows 产物，再仅给签名步骤注入环境密钥。工具会对最终 EXE 计算摘要，生成 `desk-tycoon-update.json`，并用程序内置公钥立即验签。签名后禁止重新构建 EXE。
+3. 发布任务独占仓库内容写入权限，无权读取签名密钥。它复核清单和两个下载包，创建草稿，上传这四项附件与 `desk-tycoon-3d.mp4`。逐一核对 GitHub 返回的文件名、上传状态和摘要，五项都通过后才将草稿设为最新正式版。
+
+如签名任务失败，先核实密钥与公钥是否匹配。若已生成草稿但发布前检查失败，核对草稿和工作流日志，修复后重新验证所有附件。保持已公开版本的附件和标签不变，修订使用新版本号。
+
+### 验证正式版
+
+从同一正式版下载 `desk-tycoon.exe`、`desk-tycoon-update.json`、`desk-tycoon-windows-x64.zip` 和 `SHA256SUMS.txt`，放在 `dist` 目录。使用可信来源的仓库代码及内置公钥。下面的第一条命令只读取清单和 EXE，不需要私钥，也不运行下载的程序。第二条命令先验签，再检查 ZIP、校验值和 Windows 实际启动。
+
+```powershell
+go run ./cmd/sign-update -verify -version v1.3.0 -dir dist
+./scripts/check-package.ps1 -Version v1.3.0 -Directory dist -RequireSignature
+```
+
+Ed25519 签名覆盖官方 Windows x64 更新程序的元数据。ZIP 和演示视频不在这份清单里。它也不会改变 Windows 的 Authenticode 发布者提示。
+
+### 维护发布密钥
+
+- 生产仓库只提交 [验证公钥](../internal/update/key.go)。签名密钥为独立随机生成的 32 字节 Ed25519 种子，使用标准 Base64 编码，存放在 **Settings → Environments → desk-tycoon-release** 的环境密钥 `DESK_TYCOON_SIGNING_SEED`。勿使用仓库级密钥或复用其他项目的私钥。避免在日志、命令行参数、构建产物或提交历史中出现种子。
+- 该环境仅允许匹配 `v*.*.*` 的标签部署。构建工具会继续严格校验三段数字版本号。能创建发布标签或修改标签对应工作流的人处在发布信任范围内，需限制这些权限。详见 [GitHub 部署环境保护规则](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)。
+- 本机备份使用 Windows 当前用户的 [DPAPI](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) 加密，单独保存在仓库外。重装、换机或注销旧账户前先在原账户验证能解密且派生公钥匹配。迁移时通过安全介质和新环境重新加密，勿只拷贝密文后删除原账户。
+- 正常轮换前先发布兼容新旧两把公钥的过渡客户端，用旧密钥签署。待仍受支持的客户端完成迁移再切换签名密钥，之后移除旧公钥。单签名格式下，跳过过渡版本的老客户端需要手动升级。若旧密钥疑似泄露，应先停发、撤销密钥并独立公布新公钥，避免继续依赖旧密钥建立信任。
 
 ### Windows 版的更新流程
 
 [版本检查](../internal/update/)面向打包的 Windows x64 正式版。双击启动时异步查询本仓库最新正式版，比较稳定版标签的三个数字段。手动入口位于帮助菜单和托盘。启动检查的关闭标记是存档目录里的 `updates-disabled`。源码调试、只监听局域网网卡或 `-data off` 时不提供就地更新。
 
-- 版本查询只访问 GitHub，不上传房间、昵称或存档。首选 [GitHub Releases 接口](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)，共享网络受限时也可以解析本仓库最新版页面的跳转和对应标签的 `SHA256SUMS.txt`。
-- 局域网玩家只能看到版本号。更新接口检查回环连接、本机主机名、请求来源和本次启动的操作令牌。浏览器只能确认服务已查到的新版本，无法指定下载地址或本机文件路径。
-- 保持 `desk-tycoon.exe` 和 `SHA256SUMS.txt` 这两个附件名。更新器检查文件大小、SHA-256、Go 模块路径以及程序报告的版本号。校验值来自同一个 GitHub 发布渠道，不能代替独立的代码签名。
-- [桌面程序](../updater.go)在原目录备份并替换 EXE。新进程恢复存档并接管端口后，旧进程才会退出。启动失败时尝试恢复旧文件、端口和内存中的房间。
+- 首选 [GitHub Releases 接口](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)。网络失败或限流时从最新版页面跳转获取标签。两条路径都必须验证该标签的签名清单。API 路径还要求附件大小和摘要与清单一致。缺少清单或验签失败会停止检查。
+- [清单协议](../internal/update/manifest.go) 限制为 4 KiB，按固定顺序绑定 `DeskTycoon/1`、仓库、文件名、平台、带 v 的版本、精确字节数和小写 SHA-256。EXE 最大 96 MiB。JSON 字段顺序和缩进不影响签名，未知字段和重名字段会被拒绝。
+- 更新接口仍只接受直接回环访问，修改操作要求同源和启动令牌。确认或取消下载时同时绑定版本和摘要。下载前重新读取并核验同一份清单，即使此时发布了更新的版本也不会切换目标。写盘并校验完成才显示 100%。取消下载会清理临时文件，安装阶段不可取消。
+- 安装前再次验证签名、实际大小和摘要，再核对 Go 模块路径和 `-version`。随后 [桌面程序](../updater.go) 保存对局，复核摘要，备份并替换 EXE。新进程恢复存档并接管端口后，旧进程才会退出。启动失败时尝试恢复旧文件、端口和内存中的房间。
+- 为兼容 v1.1.0 和 v1.2.0，保持 `desk-tycoon.exe`、`SHA256SUMS.txt` 名称及格式。旧客户端在首次升级时仍使用原来的 SHA-256 流程。新客户端不接受只有校验值的更新。
+
+## 行动记录和声音
+
+[行动记录](../internal/game/activity.go) 由服务端在落点决策完成时生成。结算前冻结实际价格和关联地块，区分租金与随后发生的住店、开奖等收支。只保留最近 48 笔。旧存档没有行动记录时从下一笔继续，历史不参与规则结算。
+
+声音使用 Web Audio。默认静音，选择开启后由浏览器按需加载 `web/audio/` 下的六个 MP3。乐曲、音效和四个虚构角色的普通话录音均随程序提供。[录音索引](../web/sound-cues.js) 中的起点与时长单位为秒。变更音频时同步核对索引、页面试听、报表静音和暂停恢复。
 
 ## 实机演示
 
-[首页动图](demo/play.gif) 和 [完整视频](demo/desk-tycoon-3d.mp4) 录自立体棋盘。演示使用示例房间和预设路线，方便连续展示角色互动、顶面读点、三种出行方式和夜景。图文示例也使用了准备好的场景和本地测试房间。
+[首页动图](demo/play.gif) 和 [完整视频](demo/desk-tycoon-3d.mp4) 使用实际客户端和本机测试房间录制。为集中展示操作，不同片段预设了不同局面，包含人机决策、卡片、车辆、楼房、转盘、随机事件、彩票和声音设置。正式构建不包含录制用的局面。

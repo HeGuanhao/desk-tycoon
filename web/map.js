@@ -1,4 +1,6 @@
 import { showDice } from './toss.js'
+import { effect } from './sound.js'
+import { showRoute, showResult, positionMarkers, clearMarkers } from './markers.js'
 import { focusSeat } from './holdings.js'
 import {
   S,
@@ -660,6 +662,28 @@ export function onArrival(fn) {
   const active = motion.next || motion
   active.callbacks.push(fn)
 }
+function markerFrame() {
+  if (!map?.isConnected) return
+  positionMarkers((point, height) => {
+    const [u, v] = angle.place(point, height)
+    return [map.clientWidth / 2 + fx + (u - W / 2) * scale,
+      map.clientHeight / 2 + fy + (v - H / 2) * scale]
+  }, scale)
+}
+export function markResult(row, manual = false) {
+  const g = game()
+  const marked = showResult(map, g, row, manual)
+  if (!manual && g.last?.serial === row.serial && row.turn && S.tab === 'map') {
+    const m = g.last
+    if (marked && !row.blocked && !(m.steps > 0 && m.path?.includes(0))) clearNotice()
+    else finishNotice(g, m)
+  }
+  markerFrame()
+}
+export function markRoute(route) {
+  showRoute(map, game(), route, S.room.you)
+  markerFrame()
+}
 // A bot can finish a turn before a long drive has been painted. Compress
 // the remaining segment and start the next one at its own origin, without
 // slowing the room clock or making a real player wait for an animation.
@@ -683,6 +707,7 @@ function queueMove(g, move) {
   figures(g, motion.move.who)
 }
 function travel(g, entry) {
+  clearMarkers()
   if (loading) {
     entry.pending = true
     motion = entry
@@ -796,6 +821,7 @@ function travel(g, entry) {
   function leave() {
     if (run !== motion) return
     run.toss = null
+    if (ride !== 'walk') effect(ride)
     updateNotice = startNotice(g, m, ride, entry.replay)
     run.id = requestAnimationFrame(tick)
   }
@@ -814,7 +840,7 @@ export function drawMap(onPick) {
       : ''
   const m = g.last,
     moved = m && m.serial !== lastSerial
-  const animate = S.movement && !document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches
+  const animate = !S.resuming && S.movement && !document.hidden && !matchMedia('(prefers-reduced-motion: reduce)').matches
   if (!animate || (moved && !m.path?.length)) {
     clearMotion()
     clearNotice()
@@ -895,6 +921,7 @@ function update(following = false) {
     }
     scene.classList.toggle('enlarged', magnify > 1.12)
   }
+  markerFrame()
   const corners = [
     [0, 0],
     [w, 0],
@@ -1005,6 +1032,7 @@ export function reuseMap(newGame) {
   return true
 }
 export function disposeMap(reset = false) {
+  clearMarkers()
   queuedLocation = null
   focusSeat()
   generation++

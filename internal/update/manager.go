@@ -31,6 +31,7 @@ type Options struct {
 type State struct {
 	Current    string `json:"current"`
 	Latest     string `json:"latest,omitempty"`
+	SHA256     string `json:"sha256,omitempty"`
 	Phase      string `json:"phase"`
 	Message    string `json:"message,omitempty"`
 	Checked    int64  `json:"checked,omitempty"`
@@ -41,13 +42,14 @@ type State struct {
 	Token      string `json:"token"`
 }
 type Manager struct {
-	mu        sync.Mutex
-	ctx       context.Context
-	opts      Options
-	client    *http.Client
-	state     State
-	next      release
-	lastCheck time.Time
+	mu             sync.Mutex
+	ctx            context.Context
+	opts           Options
+	client         *http.Client
+	state          State
+	next           release
+	cancelDownload context.CancelFunc
+	lastCheck      time.Time
 }
 
 func New(ctx context.Context, opts Options) *Manager {
@@ -95,6 +97,7 @@ func (m *Manager) startCheck() error {
 	m.state.Percent = 0
 	m.state.Size = 0
 	m.state.Latest = ""
+	m.state.SHA256 = ""
 	m.next = release{}
 	go func() {
 		r, err := latest(m.ctx, m.client)
@@ -111,6 +114,7 @@ func (m *Manager) startCheck() error {
 			m.next = r
 			m.state.Phase = "available"
 			m.state.Size = r.size
+			m.state.SHA256 = r.signed.SHA256
 		} else {
 			m.state.Phase = "current"
 		}
@@ -118,31 +122,51 @@ func (m *Manager) startCheck() error {
 	return nil
 }
 
-func (m *Manager) apply(tag string) error {
+func (m *Manager) apply(tag, digest string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if !m.state.CanInstall || m.state.Phase != "available" || tag != m.next.tag || !newer(tag, m.opts.Current) {
+	if !m.state.CanInstall || m.state.Phase != "available" || tag != m.next.tag || !newer(tag, m.opts.Current) || digest == "" || digest != m.next.signed.SHA256 {
 		return errors.New("请先检查可用版本，再确认更新。")
 	}
 	r := m.next
+	ctx, cancel := context.WithCancel(m.ctx)
+	m.cancelDownload = cancel
 	m.state.Phase = "downloading"
 	m.state.Percent = 0
 	m.state.Message = ""
 	go func() {
-		if err := m.install(r); err != nil {
+		defer cancel()
+		if err := m.install(ctx, r); err != nil {
 			m.mu.Lock()
 			defer m.mu.Unlock()
-			m.next = release{}
-			m.state.Phase = "error"
+			m.cancelDownload = nil
 			m.state.Percent = 0
+			if ctx.Err() != nil && m.ctx.Err() == nil && m.state.Phase == "downloading" {
+				m.state.Phase = "available"
+				m.state.Message = "已取消下载，仍在使用当前版本。"
+				return
+			}
+			m.next = release{}
+			m.state.SHA256 = ""
+			m.state.Phase = "error"
 			m.state.Message = err.Error()
 		}
 	}()
 	return nil
 }
 
-func (m *Manager) install(r release) error {
-	path, err := fetch(m.ctx, m.client, r, m.opts.Dir, func(n int) {
+func (m *Manager) cancel(tag, digest string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.state.Phase != "downloading" || m.cancelDownload == nil || tag != m.next.tag || digest != m.next.signed.SHA256 {
+		return errors.New("当前没有可取消的下载。")
+	}
+	m.cancelDownload()
+	return nil
+}
+
+func (m *Manager) install(ctx context.Context, r release) error {
+	path, err := fetch(ctx, m.client, r, m.opts.Dir, func(n int) {
 		m.mu.Lock()
 		m.state.Percent = n
 		m.mu.Unlock()
@@ -151,10 +175,22 @@ func (m *Manager) install(r release) error {
 		return err
 	}
 	defer os.Remove(path)
-	if m.ctx.Err() != nil {
+	if ctx.Err() != nil {
 		return errors.New("服务正在退出，已取消更新。")
 	}
+	// No executable handoff (including the first -version probe) without
+	// the exact signed size, tag and digest the user approved.
+	if err := r.signed.CheckFile(path); err != nil {
+		return err
+	}
 	m.mu.Lock()
+	// Atomic boundary: a cancellation that succeeds under this lock can
+	// never race the probe, SaveAndStop or replacement.
+	if err := ctx.Err(); err != nil {
+		m.mu.Unlock()
+		return err
+	}
+	m.cancelDownload = nil
 	m.state.Phase = "restarting"
 	m.mu.Unlock()
 	return m.opts.Install(path, r.tag, r.hash)
@@ -227,6 +263,7 @@ func (m *Manager) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		var op struct {
 			Action string `json:"action"`
 			Tag    string `json:"tag"`
+			SHA256 string `json:"sha256"`
 			Auto   *bool  `json:"auto"`
 		}
 		dec := json.NewDecoder(http.MaxBytesReader(w, req.Body, 512))
@@ -237,11 +274,13 @@ func (m *Manager) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		}
 		var err error
 		switch {
-		case op.Action == "check" && op.Auto == nil && op.Tag == "":
+		case op.Action == "check" && op.Auto == nil && op.Tag == "" && op.SHA256 == "":
 			err = m.startCheck()
 		case op.Action == "apply" && op.Auto == nil && op.Tag != "":
-			err = m.apply(op.Tag)
-		case op.Action == "auto" && op.Auto != nil && op.Tag == "":
+			err = m.apply(op.Tag, op.SHA256)
+		case op.Action == "cancel" && op.Auto == nil && op.Tag != "" && op.SHA256 != "":
+			err = m.cancel(op.Tag, op.SHA256)
+		case op.Action == "auto" && op.Auto != nil && op.Tag == "" && op.SHA256 == "":
 			err = m.auto(*op.Auto)
 		default:
 			fail(http.StatusBadRequest, "无效的更新操作。")

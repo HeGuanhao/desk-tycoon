@@ -1,4 +1,5 @@
 import { $, S, colors, esc, get } from './ui.js'
+import { effect } from './sound.js'
 import { playbackRate } from './camera.js'
 import { diceLine } from './movement-notice.js'
 import { throwTiming, releaseTime } from './throw-path.js'
@@ -69,6 +70,7 @@ export function showDice(g, m, sheet = false, callback = null, replay = false, t
   const duration =
     (!replay && nominal > 0 && nominal <= 2000 ? nominal : local ? 1980 : automated ? 1440 : 1810) / speed
   const total = values.reduce((a, b) => a + b, 0)
+  effect('dice', Math.min(0.48, duration * 0.00021))
   const root = document.createElement('div')
   root.className = 'throw-card ' + (sheet ? 'ledger-throw' : 'map-throw')
   root.style.setProperty('--owner', colors[m.who])

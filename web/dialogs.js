@@ -29,6 +29,8 @@ import {
 import { portrait } from './people.js'
 import { miniature, displayLevel } from './symbols.js'
 import { storeWindow, stockWindow, lotteryWindow, rideTip, rideForecast, drawReceipt } from './commerce.js'
+import { recapWindow } from './activity.js'
+import { soundWindow, syncSound } from './sound.js'
 import {
   currentProperty,
   landingCardReady,
@@ -516,6 +518,10 @@ function content(a) {
   switch (id) {
     case 'backups':
       return backupPage()
+    case 'recap':
+      return recapWindow(g, r.you)
+    case 'sound':
+      return soundWindow()
     case 'confirmRestore': {
       const row = S.backups?.rows?.[i]
       if (!row?.local || row.known || row.online) return backupPage()
@@ -635,6 +641,7 @@ export function dismiss() {
   $('#modal').hidden = true
   $('#modal').innerHTML = ''
   S.dialog = null
+  syncSound()
 }
 export function dialog(a) {
   if (S.report && a !== 'reportHelp') return
@@ -644,10 +651,19 @@ export function dialog(a) {
   const same = previous?.split(':')[0] === a.split(':')[0]
   if (!same) S.ticketInspect = null
   const active = same && document.activeElement?.dataset?.a
-  const details = previous === a ? Array.from(m.querySelectorAll('details'), (d) => d.open) : []
-  const y = m.querySelector('.dialog-content')?.scrollTop || 0
+  const key = (d, i) => d.closest('[data-receipt]')?.dataset.receipt || (d.classList.contains('rc-older') ? 'older' : i)
+  const expanded = new Set()
+  if (previous === a) m.querySelectorAll('details').forEach((d, i) => {
+    if (d.open) expanded.add(key(d, i))
+  })
+  const page = m.querySelector('.dialog-content')
+  const y = page?.scrollTop || 0
+  const anchor = a === 'recap' && same && y > 0 &&
+    Array.from(page.querySelectorAll('[data-receipt]')).find((el) => el.getBoundingClientRect().bottom > page.getBoundingClientRect().top)
+  const offset = anchor && anchor.getBoundingClientRect().top
   const scroll = m.querySelector('.shelves')?.scrollTop || 0
   S.dialog = a
+  syncSound()
   if (a.split(':')[0] === 'gallery') {
     const index = +a.split(':')[1]
     mountCatalogue(m, S.cat, S.cat.sites[index], game()?.plots[index])
@@ -661,10 +677,18 @@ export function dialog(a) {
   if (previous?.startsWith('store') && a.startsWith('store') && m.querySelector('.shelves'))
     m.querySelector('.shelves').scrollTop = scroll
   m.querySelectorAll('details').forEach((d, i) => {
-    if (details[i]) d.open = true
+    if (expanded.has(key(d, i))) d.open = true
   })
   if (same && m.querySelector('.dialog-content') && (!/^(hand|eventBook)/.test(a) || previous === a))
     m.querySelector('.dialog-content').scrollTop = y
+  if (anchor) {
+    const next = m.querySelector('[data-receipt="' + anchor.dataset.receipt + '"]')
+    if (next) {
+      const group = next.closest('.rc-older')
+      if (group) group.open = true
+      m.querySelector('.dialog-content').scrollTop += next.getBoundingClientRect().top - offset
+    }
+  }
   const first =
     (same &&
       (a.startsWith('ticket') || previous === a) &&

@@ -1,5 +1,7 @@
 // A small, local, stroke icon set. No font downloads or remote requests.
 const paths = {
+  speaker: 'M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14',
+  mute: 'M3 9h4l5-4v14l-5-4H3zM16 9l6 6m-6 0 6-6',
   undo: 'M9 5 3 11l6 6 M4 11h10c4 0 6 2 7 7',
   redo: 'm15 5 6 6-6 6 M20 11H10c-4 0-6 2-7 7',
   print: 'M7 9V3h10v6M7 17H3v-7q0-2 2-2h14q2 0 2 2v7h-4M7 14h10v7H7zM17 11h1',

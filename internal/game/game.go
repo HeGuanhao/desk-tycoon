@@ -70,16 +70,18 @@ type MovePace struct {
 }
 
 type Move struct {
-	Pace    *MovePace `json:"pace,omitempty"`
-	Outcome string    `json:"outcome,omitempty"`
-	Blocked bool      `json:"blocked,omitempty"`
-	Who     int       `json:"who"`
-	From    int       `json:"from"`
-	To      int       `json:"to"`
-	Steps   int       `json:"steps"`
-	Serial  int       `json:"serial"`
-	Path    []int     `json:"path"`
-	Dice    []int     `json:"dice"`
+	LogStart int       `json:"logStart,omitempty"`
+	Card     string    `json:"card,omitempty"`
+	Pace     *MovePace `json:"pace,omitempty"`
+	Outcome  string    `json:"outcome,omitempty"`
+	Blocked  bool      `json:"blocked,omitempty"`
+	Who      int       `json:"who"`
+	From     int       `json:"from"`
+	To       int       `json:"to"`
+	Steps    int       `json:"steps"`
+	Serial   int       `json:"serial"`
+	Path     []int     `json:"path"`
+	Dice     []int     `json:"dice"`
 }
 
 // DrawResult records only settled wins. It never exposes a future draw.
@@ -90,6 +92,8 @@ type DrawResult struct {
 	Hits    [4]int `json:"hits"`
 }
 type Game struct {
+	Activity       []TurnResult `json:"activity,omitempty"`
+	tracking       *actionTrace
 	FinanceVersion int              `json:"financeVersion"`
 	Stakes         int              `json:"stakes"`
 	Guarantee      int              `json:"guarantee"`
@@ -173,6 +177,8 @@ func (g *Game) Apply(who int, a Action) error {
 	if g.Phase == "done" || who != g.Current {
 		return errors.New("现在不是你的操作时间")
 	}
+	g.tracking = g.traceAction(a)
+	defer func() { g.tracking = nil }()
 	var err error
 	switch g.Phase {
 	case "roll":
@@ -207,6 +213,7 @@ func (g *Game) Apply(who int, a Action) error {
 	if err != nil {
 		return err
 	}
+	g.finishAction()
 	g.revalue()
 	return nil
 }
@@ -278,6 +285,7 @@ func (g *Game) activeCount() int {
 }
 
 func (g *Game) endTurn() {
+	g.settleAction()
 	g.Choice = ""
 	g.Offered = nil
 	g.Cost = 0

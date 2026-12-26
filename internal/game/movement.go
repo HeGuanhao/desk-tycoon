@@ -41,6 +41,10 @@ func (g *Game) move(steps int, dice []int) {
 	}
 	g.Serial++
 	m := &Move{Serial: g.Serial, Who: g.Current, From: p.Pos, Dice: dice}
+	if t := g.tracking; t != nil {
+		m.Card = t.card
+		m.LogStart = t.start
+	}
 	g.Last = m
 	for i := 0; i < n; i++ {
 		old := p.Pos

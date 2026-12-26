@@ -1,4 +1,5 @@
 import { $, S, esc, icon, button, colors, game, toast } from './ui.js'
+import { soundStory } from './sound.js'
 import { portrait } from './people.js'
 
 export function reversalTargets(g, you, can) {
@@ -115,6 +116,7 @@ function showStory(item, update) {
     return
   }
   root.innerHTML = storyMarkup(item)
+  soundStory(item)
   root.hidden = false
 }
 

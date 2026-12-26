@@ -122,6 +122,7 @@ async function watch(seq) {
       continue
     }
     if (seq !== connection) return
+    if (failures) S.resuming = true
     setOnline(true)
     failures = 0
     if (Array.isArray(snap?.gestures)) {
@@ -138,6 +139,7 @@ async function watch(seq) {
       continue
     }
     receive(snap)
+    S.resuming = false
   }
 }
 // Network addresses belong to the server. Attach the current room number only

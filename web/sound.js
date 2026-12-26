@@ -1,0 +1,302 @@
+import { S, $, button, esc, get, icon, put, toast } from './ui.js'
+import { portrait } from './people.js'
+import { effects, lines } from './sound-cues.js'
+
+const defaults = { music: 26, effect: 55, voice: 72 }
+export const channels = Object.keys(defaults)
+export function readMix(read = get) {
+  const mix = { enabled: read('sound') === '1' }
+  for (const id of channels) {
+    const value = Number(read('volume.' + id, defaults[id]))
+    mix[id] = Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : defaults[id]
+  }
+  return mix
+}
+const mix = readMix()
+let ctx,
+  master,
+  bus,
+  music,
+  musicOffset = 0,
+  musicAt = 0,
+  speech,
+  loadingMusic = false
+let generation = 0,
+  speaking = 0,
+  pageAway = false,
+  active = false,
+  failed = false
+const cache = new Map(),
+  playing = new Set()
+const allowed = () =>
+  mix.enabled &&
+  !pageAway &&
+  !S.report &&
+  !document.hidden &&
+  S.connected &&
+  !S.room?.paused &&
+  ctx?.state === 'running'
+const playingRoom = () => (S.room?.game && S.room.game.phase !== 'done') || S.dialog === 'sound'
+
+async function recording(file) {
+  if (!cache.has(file)) {
+    const request = fetch('/audio/' + file + '.mp3')
+      .then((r) => {
+        if (!r.ok) throw Error()
+        return r.arrayBuffer()
+      })
+      .then((b) => ctx.decodeAudioData(b))
+      .catch(() => {
+        cache.delete(file)
+        if (!failed && allowed()) toast('声音资源加载失败，可在声音设置中重试')
+        failed = true
+        return null
+      })
+    cache.set(file, request)
+  }
+  return cache.get(file)
+}
+function volumes() {
+  if (!bus) return
+  for (const id of channels) {
+    const level = (mix[id] / 100) * (id === 'music' && speech ? 0.35 : 1)
+    const gain = bus[id].gain
+    gain.cancelScheduledValues(ctx.currentTime)
+    if (!level) gain.value = 0
+    else gain.setTargetAtTime(level, ctx.currentTime, 0.045)
+  }
+}
+function stopMusic() {
+  if (!music) return
+  musicOffset = (musicOffset + ctx.currentTime - musicAt) % 60
+  music.stop()
+  music = null
+}
+async function syncMusic() {
+  if (!active || !playingRoom() || !mix.music) return stopMusic()
+  if (music || loadingMusic) return
+  loadingMusic = true
+  const buffer = await recording('tea')
+  loadingMusic = false
+  if (!buffer || !allowed() || !active || !playingRoom() || !mix.music || music) return
+  music = ctx.createBufferSource()
+  music.buffer = buffer
+  music.loop = true
+  // The half-second handles keep codec edge padding out of the loop.
+  music.loopStart = 0.5
+  music.loopEnd = 60.5
+  music.connect(bus.music)
+  musicAt = ctx.currentTime
+  music.start(0, 0.5 + musicOffset)
+}
+export function quiet() {
+  generation++
+  speaking++
+  active = false
+  if (master) master.gain.value = 0
+  for (const source of playing) source.stop()
+  playing.clear()
+  speech = null
+  stopMusic()
+}
+export function syncSound() {
+  if (!allowed()) return active && quiet()
+  active = true
+  master.gain.value = 0.88
+  volumes()
+  void syncMusic()
+}
+export function unlock() {
+  if (!mix.enabled || S.report || pageAway || document.hidden) return
+  try {
+    if (!ctx) {
+      ctx = new AudioContext()
+      master = ctx.createGain()
+      master.connect(ctx.destination)
+      bus = Object.fromEntries(
+        channels.map((id) => {
+          const channel = ctx.createGain()
+          channel.gain.value = mix[id] / 100
+          channel.connect(master)
+          return [id, channel]
+        }),
+      )
+      ctx.onstatechange = syncSound
+    }
+    if (ctx.state === 'suspended') ctx.resume().then(syncSound, () => {})
+    if (!active) syncSound()
+    if (mix.effect && !cache.has('effects')) void recording('effects')
+  } catch {
+    if (!failed) toast('当前浏览器不支持播放声音')
+    failed = true
+  }
+}
+export function bindSound() {
+  document.addEventListener('pointerdown', unlock, true)
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key !== S.shortcut) unlock()
+    },
+    true,
+  )
+  document.addEventListener('visibilitychange', syncSound)
+  window.addEventListener('pagehide', () => {
+    pageAway = true
+    quiet()
+  })
+  window.addEventListener('pageshow', () => {
+    pageAway = false
+    syncSound()
+  })
+  document.addEventListener('input', (e) => {
+    const id = e.target.dataset.channel
+    if (!channels.includes(id)) return
+    mix[id] = Number(e.target.value)
+    put('volume.' + id, mix[id])
+    e.target.closest('label').querySelector('output').textContent = mix[id] + '%'
+    for (const btn of document.querySelectorAll('[data-a^="sample:"]'))
+      btn.disabled = !mix.enabled || !mix[btn.dataset.a.startsWith('sample:voice:') ? 'voice' : 'effect']
+    syncSound()
+  })
+}
+async function cue(file, channel, range, { delay = 0, preview = false } = {}) {
+  if (!range || !active || !allowed() || !mix[channel]) return
+  const vocal = channel === 'voice'
+  if (vocal && speech && !preview) return
+  const token = generation,
+    voiceToken = vocal && ++speaking
+  const start = ctx.currentTime
+  const buffer = await recording(file)
+  if (
+    !buffer ||
+    token !== generation ||
+    !allowed() ||
+    !mix[channel] ||
+    (vocal && voiceToken !== speaking) ||
+    ctx.currentTime - start > (preview ? 5 : 1.2)
+  )
+    return
+  if (playing.size >= 7 && !preview) return
+  const source = ctx.createBufferSource()
+  source.buffer = buffer
+  source.connect(bus[channel])
+  playing.add(source)
+  if (vocal) {
+    speech?.stop()
+    speech = source
+    volumes()
+  }
+  source.onended = () => {
+    playing.delete(source)
+    source.disconnect()
+    if (speech === source) {
+      speech = null
+      volumes()
+    }
+  }
+  source.start(Math.max(ctx.currentTime, start + delay), range[0], range[1])
+}
+export const effect = (id, delay = 0) => void cue('effects', 'effect', effects[id], { delay })
+export const say = (who, line, preview = false) =>
+  void cue('voice-' + who, 'voice', lines[who]?.[line], { preview, delay: preview ? 0 : 0.15 })
+const alternates = [0, 0, 0, 0]
+export function soundStory({ event, info }) {
+  effect(info.good ? 'good' : 'bad')
+  const index = alternates[event.who]++ % 2
+  say(event.who, (info.good ? 0 : 1) + index * 2)
+}
+export const actionEffect = (r) =>
+  ({
+    buy: 'build',
+    upgrade: 'build',
+    take: 'stamp',
+    sell: 'cash',
+    rent: 'cash',
+    gas: 'wheel',
+    hotel: 'wheel',
+    lottery: 'stamp',
+    shop: 'card',
+    trade: 'cash',
+    supply: 'card',
+    defend: 'pass',
+    waived: 'pass',
+    discard: 'card',
+    card:
+      { lower: 'damage', reverse: 'reverse', wreck: 'stamp', meet: 'block', pit: 'block' }[r.card] || 'card',
+  })[r.kind]
+export function soundResult(g, r, you, draw) {
+  if (draw?.winners) {
+    effect('win')
+    say(
+      draw.hits.findIndex((v) => v > 0),
+      11,
+    )
+    return
+  }
+  if (r.kind === 'event') return // timed by the shared illustration
+  const s = actionEffect(r)
+  if (s) effect(s)
+  if (r.blocked) effect('block')
+  if (r.kind === 'buy' || r.kind === 'take') say(r.who, r.street === 20 ? 8 : 4)
+  else if (r.kind === 'upgrade') say(r.who, 5)
+  else if (r.kind === 'rent' && r.paid) {
+    if (r.other === you || (r.who !== you && r.id % 2)) say(r.other, 6)
+    else say(r.who, 7)
+  } else if (r.kind === 'card') say(r.who, 9)
+  else if (r.kind === 'lottery') say(r.who, 10)
+  else if (!s && r.cash?.[r.who] > 0) effect('cash')
+  else if (!s && g.players[r.who].wait) effect('bad')
+}
+
+export function soundButton() {
+  return button(
+    'sound',
+    icon(mix.enabled ? 'speaker' : 'mute', 17),
+    'icon-button sound-button' + (mix.enabled ? ' enabled' : ''),
+    'aria-label="声音设置" title="声音设置 · ' + (mix.enabled ? '已开启' : '已静音') + '"',
+  )
+}
+export function toggleSound() {
+  mix.enabled = !mix.enabled
+  put('sound', mix.enabled ? '1' : '0')
+  failed = false
+  if (mix.enabled) {
+    unlock()
+    syncSound()
+  } else quiet()
+  const anchor = $('.sound-button')
+  if (anchor) anchor.outerHTML = soundButton()
+}
+let demo = 0
+export function sample(id, index) {
+  if (!mix.enabled) return
+  unlock()
+  if (id === 'voice') say(index, [0, 1, 4, 6, 10][demo++ % 5], true)
+  else effect(id)
+}
+export function soundWindow() {
+  const slider = (id, title) =>
+    `<label><b>${title}</b><input type="range" min="0" max="100" step="1" value="${mix[id]}" data-channel="${id}" aria-label="${title}音量"><output>${mix[id]}%</output></label>`
+  const previews = [
+    ['dice', '掷骰'],
+    ['card', '出卡'],
+    ['bike', '单车'],
+    ['build', '盖楼'],
+    ['cash', '收租'],
+  ]
+  const names = ['林晓', '周宁', '陈一凡', '苏禾']
+  return [
+    '声音设置',
+    `<div class="sound-settings">
+    <header><div>${icon(mix.enabled ? 'speaker' : 'mute', 22)}<b>${mix.enabled ? '声音已开启' : '已静音'}</b></div>
+    ${button('toggleSound', mix.enabled ? '一键静音' : '开启声音', mix.enabled ? 'outline' : 'primary', 'aria-pressed="' + mix.enabled + '"')}</header>
+    ${slider('music', '背景音乐')}${slider('effect', '动作音效')}${slider('voice', '角色语音')}
+    <h4>音效试听</h4>
+    <div>${previews.map(([id, title]) => button('sample:' + id, title, 'outline', mix.enabled && mix.effect ? '' : 'disabled')).join('')}</div>
+    <h4>角色试听 <small>每次换一句</small></h4>
+    <div>${names.map((name, i) => button('sample:voice:' + i, portrait(i, 23) + esc(S.room?.game?.players[i]?.name || name), 'outline', mix.enabled && mix.voice ? '' : 'disabled')).join('')}</div>
+    <p>设置仅保存在本浏览器。切到费用报表或其他标签页会立即静音，返回后继续播放音乐。</p>
+  </div>`,
+  ]
+}

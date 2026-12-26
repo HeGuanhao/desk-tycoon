@@ -448,6 +448,7 @@
     display: flex;
     align-items: center;
     flex-wrap: wrap;
+    gap: 2px 8px;
   }
   .station-footer button:only-of-type {
     grid-column: 1/-1;
@@ -755,5 +756,156 @@
   }
   .ticket-tags span {
     min-width: 20px;
+  }
+}
+
+.held-slip {
+  display: grid;
+  gap: 8px;
+  font-size: 12px;
+  color: #f4fffa;
+  grid-column: 1 / -1;
+}
+.held-slip div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 112px;
+  overflow: auto;
+}
+.held-slip i {
+  font:
+    700 14px/32px 'Segoe UI',
+    sans-serif;
+  color: #134e40;
+  text-align: center;
+  width: 32px;
+  border-radius: 50%;
+  background: #ffedbb;
+}
+.held-slip span {
+  color: #c9e2d9;
+}
+.route-card {
+  padding: 20px 26px 20px 3px;
+  line-height: 1.75;
+  color: #415c54;
+}
+.route-card h3 {
+  font-size: 20px;
+  margin: 3px 0 14px;
+  color: #1e4136;
+}
+.route-card h3 b {
+  color: #14765c;
+  font-size: 29px;
+}
+.route-kicker,
+.route-buttons,
+.route-rail {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.route-kicker,
+.route-card small {
+  color: #687e76;
+  font-size: 12px;
+}
+.route-card small {
+  display: block;
+  margin-top: 13px;
+}
+.route-buttons {
+  flex-wrap: wrap;
+  margin-top: 18px;
+}
+.route-buttons button {
+  padding: 8px 13px;
+  font-size: 13px;
+}
+.route-rail {
+  background: white;
+  border-radius: 8px;
+  border: 1px solid #dce7e2;
+  padding: 14px 18px;
+  text-align: center;
+  font-size: 12px;
+}
+.route-rail b {
+  font:
+    600 22px 'Segoe UI',
+    sans-serif;
+  display: block;
+  color: #1c745c;
+}
+.route-rail i {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  position: relative;
+  color: #219675;
+}
+.route-rail i::before {
+  content: '';
+  border-top: 2px dashed #81b8a4;
+  flex: 1;
+  margin-right: -11px;
+}
+.route-block {
+  background: #fff4e4;
+  border-radius: 6px;
+  padding: 6px 9px;
+  color: #9c5322;
+}
+.route-order {
+  margin-top: 12px;
+  font-weight: 600;
+}
+.utilities [data-a='ticket'] {
+  font-size: 11px;
+}
+@media (max-height: 810px) {
+  .utilities [data-a='ticket'] {
+    gap: 2px;
+  }
+  .utilities [data-a='ticket'] svg {
+    display: none;
+  }
+}
+@media (max-width: 680px) {
+  .route-card {
+    order: 1;
+    padding: 8px 14px;
+  }
+  .route-card h3 {
+    margin: 0 0 6px;
+    font-size: 17px;
+  }
+  .route-rail {
+    padding: 7px 13px;
+  }
+  .route-buttons {
+    margin-top: 8px;
+  }
+  .route-buttons button {
+    flex: auto;
+  }
+  .route-card p {
+    margin: 8px 0;
+  }
+  .held-slip {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .held-slip i {
+    line-height: 24px;
+    width: 24px;
+    font-size: 12px;
+  }
+  .lottery-station .pick-toolbar button {
+    padding-inline: 5px;
+    min-width: auto;
   }
 }

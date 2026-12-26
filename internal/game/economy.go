@@ -159,6 +159,9 @@ func (g *Game) closePeriod() {
 		for i, p := range g.Players {
 			if !p.Out {
 				g.Players[i].Points++
+				if t := g.tracking; t != nil {
+					t.budgets = append(t.budgets, len(g.Log))
+				}
 				g.change(i, Stipend, "发放下期经营预算及 1 道具点")
 			}
 		}
@@ -176,11 +179,17 @@ func (g *Game) collectRent(pos int) {
 	s := Sites[pos]
 	p := &g.Players[g.Current]
 	fee := g.rent(pos)
+	kind, paid := "rent", 0
 	if fee == 0 {
+		kind = "closed"
 		g.notice(g.Current, 0, "%s 暂停营业，免租", s.Name)
 	} else if p.remove("pass") {
+		kind = "waived"
 		g.notice(g.Current, 0, "使用免租卡，免去%s租金 %d", s.Name, fee)
 	} else {
-		g.pay(g.Current, b.Owner, fee, fmt.Sprintf("%s租金", s.Name))
+		paid = g.pay(g.Current, b.Owner, fee, fmt.Sprintf("%s租金", s.Name))
+	}
+	if t := g.tracking; t != nil {
+		t.rentKind, t.paid = kind, paid
 	}
 }

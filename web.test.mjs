@@ -1512,14 +1512,22 @@ test('desktop updates require an available local release and a separate confirma
     S.update = { phase: 'available', latest: 'v1.1.0', token: 'host-only', auto: true, canInstall: true }
     assert.doesNotMatch(updatesPage(true)[1], /checkUpdates|installUpdate|updateAuto|host-only/)
     S.localUpdates = true
+    assert.doesNotMatch(updatesPage(true)[1], /installUpdate|已验证发布签名/)
+    assert.match(updatesPage()[1], /更新信息不完整/)
+    S.update.sha256 = 'abcd'.repeat(16)
+    assert.match(updatesPage()[1], /已验证发布签名/)
     assert.match(updatesPage()[1], /updates:confirm/)
     assert.doesNotMatch(updatesPage()[1], /installUpdate|host-only/)
     assert.match(updatesPage(true)[1], /installUpdate/)
     assert.match(updatesPage(true)[1], /\.bak/)
+    assert.match(updatesPage(true)[1], /abcdabcdabcd…/)
     S.update.phase = 'downloading'
     S.update.percent = 23
     assert.match(updatesPage()[1], /23%/)
+    assert.match(updatesPage()[1], /cancelUpdate/)
     assert.doesNotMatch(updatesPage(true)[1], /installUpdate/)
+    S.update.phase = 'restarting'
+    assert.doesNotMatch(updatesPage()[1], /installUpdate|cancelUpdate/)
     S.update.phase = 'error'
     S.update.message = '<失败>'
     assert.match(updatesPage()[1], /&lt;失败&gt;/)
@@ -1528,5 +1536,165 @@ test('desktop updates require an available local release and a separate confirma
     assert.doesNotMatch(updatesPage(true)[1], /installUpdate|updates:confirm/)
   } finally {
     Object.assign(S, before)
+  }
+})
+
+import { nextStation, ticketStatus, lotteryWindow } from './web/lottery.js'
+import { sinceLastTurn, premiums, shortResult, recapWindow } from './web/activity.js'
+import { markerLabel } from './web/markers.js'
+import { readMix, actionEffect } from './web/sound.js'
+import { effects, lines } from './web/sound-cues.js'
+import { readFileSync } from 'node:fs'
+
+function ticketFixture() {
+  const cat = { ...roomCatalog(), numbers: 99, ticketLimit: 3, drawInterval: 15, districts: ['文创园'] }
+  for (const i of [18, 53, 68, 85, 115])
+    Object.assign(cat.sites[i], { name: '彩票站', kind: 'lottery', zone: 0 })
+  const g = {
+    players: [
+      { pos: 14, cash: 100000, name: '小明', tickets: [11, 28] },
+      { name: '乙', tickets: [12] },
+    ],
+    plots: cat.sites.map(() => ({ owner: -1 })),
+    rules: { lottery: true },
+    round: 15,
+    rounds: 20,
+    phase: 'roll',
+    current: 0,
+  }
+  return { g, cat }
+}
+
+test('lottery directions include detours and foreign roadblocks on a three-cell parcel', () => {
+  const { g, cat } = ticketFixture()
+  assert.deepEqual(nextStation(g, 0, cat.sites).route, [15, 16, 17, 18])
+  g.players[0].pos = 120
+  g.players[0].detour = 1
+  const returning = nextStation(g, 0, cat.sites)
+  assert.deepEqual(returning.route.slice(0, 6), [121, 122, 123, 124, 25, 24])
+  assert.equal(returning.pos, 18)
+  g.players[0].pos = 12
+  g.plots[9] = { owner: 1, meeting: true }
+  const behind = nextStation(g, 0, cat.sites)
+  assert.deepEqual(behind.block, { pos: 10, steps: 2 })
+  assert.equal(behind.pos, 115)
+  g.plots[9].owner = 0
+  assert.equal(nextStation(g, 0, cat.sites).block, null)
+  g.round = 16
+  assert.equal(ticketStatus(g, 0, cat).closed, true)
+  assert.equal(ticketStatus(g, 0, cat).station, null)
+  g.rounds = 30
+  assert.equal(ticketStatus(g, 0, cat).next, 30)
+})
+
+test('offsite tickets keep the player’s receipt and only offer legal moves', (t) => {
+  const saved = { ...S }
+  t.after(() => Object.assign(S, saved))
+  const { g, cat } = ticketFixture()
+  S.cat = cat
+  S.rules = g.rules
+  S.room = { game: g, members: [{}, {}], hand: ['plan'], you: 0 }
+  let html = lotteryWindow('22')[1]
+  assert.match(html, /下一站还有 <b>4/)
+  assert.match(html, /step:4/)
+  assert.match(html, /我的票根 · 2 注/)
+  assert.doesNotMatch(html, /buyTicket|lotto-ball|机选/)
+  g.plots[15] = { meeting: true, owner: 1 }
+  assert.doesNotMatch(lotteryWindow()[1], /step:4/)
+  g.plots[15].meeting = false
+  g.used = true
+  assert.doesNotMatch(lotteryWindow()[1], /step:4/)
+  g.phase = 'lottery'
+  g.players[0].pos = 18
+  html = lotteryWindow('12,33,45')[1]
+  assert.match(html, /已选 33、45/)
+  assert.match(html, /确认购买 · ¥ 30,000/)
+  assert.equal((html.match(/class="lotto-ball[ "]/g) || []).length, 99)
+  assert.match(html, /data-a="ticket:12"[^>]*disabled/)
+  g.players[0].cash = 500
+  assert.match(lotteryWindow('13')[1], /data-a="buyTicket" disabled/)
+})
+
+test('the player recap spans a reshuffled first seat, keeps extras separate and escapes names', (t) => {
+  const saved = { ...S }
+  t.after(() => Object.assign(S, saved))
+  const { g, cat } = ticketFixture()
+  S.cat = cat
+  S.room = { game: g, members: [{}, {}, {}, {}], you: 0 }
+  g.players = [{ name: '我' }, { name: '<乙>' }, { name: '丙' }, { name: '丁' }]
+  const move = (who, id) => ({
+    id,
+    round: id < 5 ? 1 : 2,
+    turn: true,
+    who,
+    pos: 18,
+    kind: 'move',
+    text: '到达',
+    other: -1,
+    steps: 2,
+    cash: [0, 0, 0, 0],
+  })
+  const own = { ...move(0, 1), after: [{ who: 0, delta: -80000, text: '后续房费' }], cash: [-10000, 0, 0, 0] }
+  g.activity = [own, ...[1, 2, 3, 3, 1, 2].map((who, i) => move(who, i + 2))]
+  Object.assign(g.activity[1], {
+    kind: 'rent',
+    other: 0,
+    paid: 96000,
+    cash: [96000, -96000, 0, 0],
+    street: 20,
+    hot: true,
+    park: 10,
+  })
+  const row = g.activity[1]
+  assert.equal(sinceLastTurn(g, 0).moves, 6)
+  assert.equal(sinceLastTurn(g, 0).delta, 16000)
+  assert.deepEqual(
+    sinceLastTurn(g, 0).impacts.map((r) => r.id),
+    [2, 1],
+  )
+  assert.equal(premiums(row).length, 3)
+  assert.match(markerLabel(g, row), /−96,000 → 我  \+96,000/)
+  assert.match(shortResult(g, row, 0, cat.sites), /付给你租金 96,000/)
+  const book = recapWindow(g, 0)[1]
+  assert.doesNotMatch(book, /<乙>/)
+  assert.match(book, /&lt;乙&gt;/)
+  assert.match(book, /同街 \+20%/)
+  g.activity.push(move(0, 8))
+  assert.equal(sinceLastTurn(g, 0).moves, 0)
+  assert.equal(sinceLastTurn(g, 0).delta, 0)
+  Object.assign(g.activity.at(-1), { kind: 'buy', cash: [-140000, 0, 0, 0], paid: 140000 })
+  const ownSummary = recapWindow(g, 0)[1].split('</section>')[0]
+  assert.match(ownSummary, /本次买地/)
+  assert.match(ownSummary, /-140,000/)
+  assert.doesNotMatch(ownSummary, /0 次移动/)
+})
+
+test('offline sound defaults to mute, clamps bad preferences and has complete cue sheets', () => {
+  assert.equal(readMix((key, fallback) => fallback).enabled, false)
+  assert.deepEqual(
+    readMix(
+      (key) => ({ sound: '1', 'volume.music': 'NaN', 'volume.effect': '220', 'volume.voice': '-1' })[key],
+    ),
+    { enabled: true, music: 26, effect: 100, voice: 0 },
+  )
+  assert.equal(actionEffect({ kind: 'card', card: 'reverse' }), 'reverse')
+  assert.equal(actionEffect({ kind: 'card', card: 'lower' }), 'damage')
+  assert.equal(actionEffect({ kind: 'event' }), undefined)
+  assert.equal(lines.length, 4)
+  for (const row of lines) {
+    assert.equal(row.length, 12)
+    assert.ok(row.every(([, , line]) => line.length > 1))
+  }
+  for (const clips of [Object.values(effects), ...lines]) {
+    let stop = 0
+    for (const [start, duration] of clips) {
+      assert.ok(start > stop && duration > 0 && duration < 3)
+      stop = start + duration
+    }
+  }
+  for (const file of ['effects', 'tea', 'voice-0', 'voice-1', 'voice-2', 'voice-3']) {
+    const clip = readFileSync(new URL('./web/audio/' + file + '.mp3', import.meta.url))
+    assert.ok(clip.length > 10000)
+    assert.equal(clip.subarray(0, 3).toString(), 'ID3')
   }
 })

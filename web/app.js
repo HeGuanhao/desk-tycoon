@@ -1,5 +1,6 @@
 import { stopDice, showDice, warmDice, afterDice } from './toss.js'
 import { stories, receiveStories } from './events.js'
+import { bindSound, syncSound, quiet, toggleSound, sample, effect, soundResult } from './sound.js'
 import { focusSeat } from './holdings.js'
 import {
   S,
@@ -32,7 +33,7 @@ import { roomLinks, selectLink } from './invite.js'
 import { dialog, dismiss } from './dialogs.js'
 import { rideTip } from './commerce.js'
 import { playbackSpeeds, playbackRate } from './camera.js'
-import { selection, updateSelection, inspectTickets } from './lottery.js'
+import { selection, updateSelection, inspectTickets, ticketStatus } from './lottery.js'
 import { aimChoices, aimResult } from './targeting.js'
 import { drawSheet, selectCell } from './sheets.js'
 import {
@@ -49,6 +50,8 @@ import {
   switchDepth,
   receiveGesture,
   onArrival,
+  markResult,
+  markRoute,
   replayMove,
 } from './map.js'
 import { setupBook, syncFormat, bookAction, closeMenus, arrow, setZoom, copyText } from './book.js'
@@ -202,6 +205,7 @@ function cover(hide) {
   dismiss()
   document.activeElement?.blur()
   if (hide) {
+    quiet()
     stories.clear()
     saveTab()
     restore = {
@@ -218,6 +222,7 @@ function cover(hide) {
       grid: S.grid,
     }
     S.report = true
+    syncSound()
     stopDice(true)
     $('#side').replaceChildren()
     S.tab = 'report'
@@ -236,6 +241,7 @@ function cover(hide) {
   } else {
     const tab = restore?.tab || stored('gw.tab', 'ledger')
     S.report = false
+    syncSound()
     document.body.classList.remove('masked')
     remember('gw.report', null)
     const restoreMobile = restore?.mobile
@@ -274,6 +280,7 @@ function showLast() {
   syncFormat()
 }
 function render(what, old) {
+  syncSound()
   if (what === 'links') {
     if (!S.report && S.room && !S.room.game) {
       renderSide()
@@ -308,6 +315,8 @@ function render(what, old) {
     S.modeTravel = 'walk'
   if (S.aim && (newTurn || !aimChoices().length)) stopAim(false)
   if (newRun || (!g && prev)) {
+    quiet()
+    syncSound()
     stories.clear()
     S.spinReceipt = null
     S.sub = 'events'
@@ -356,12 +365,33 @@ function render(what, old) {
   if (!commentOnly) draw()
   renderSide()
   if (r && S.dialog && /^(share|hand|inspectItem|person)(:|$)/.test(S.dialog)) dialog(S.dialog)
+  if (S.dialog === 'recap' && g && (newTurn || g.activity?.at(-1)?.id !== prev?.activity?.at(-1)?.id))
+    dialog('recap')
   if (moved && g.last.who === r.you && S.tab === 'ledger') showLast()
-  if (moved && prev && !newRun && S.tab !== 'map' && !S.dialog && g.last.dice?.length)
+  if (moved && prev && !newRun && !S.resuming && S.tab !== 'map' && !S.dialog && g.last.dice?.length)
     showDice(g, g.last, true)
   else if (!g || newRun) stopDice()
-  if (g && prev && !newRun)
+  if (g && prev && !newRun && !S.resuming && !document.hidden) {
     receiveStories(g, prev, S.tab === 'map' ? onArrival : afterDice)
+    const receipt = g.activity?.at(-1)
+    if (moved && g.last.card === 'plan') effect('card')
+    else if (moved && g.last.dice?.length && (!S.movement || matchMedia('(prefers-reduced-motion: reduce)').matches))
+      effect('dice')
+    if (receipt && receipt.id > (prev.activity?.at(-1)?.id || 0)) {
+      const present = () => {
+        if (S.room?.code !== r.code || S.report || document.hidden ||
+            game()?.activity?.at(-1)?.id !== receipt.id) return
+        soundResult(g, receipt, r.you, g.drawResult?.round !== prev.drawResult?.round && g.drawResult)
+        const mark = () => {
+          if (S.room?.code === r.code && game()?.activity?.at(-1)?.id === receipt.id) markResult(receipt)
+        }
+        if (stories.busy()) stories.after(mark)
+        else mark()
+      }
+      if (S.tab === 'map') onArrival(present)
+      else afterDice(present)
+    }
+  }
   if (
     S.followPiece &&
     newTurn &&
@@ -384,9 +414,12 @@ function render(what, old) {
   if (
     S.dialog &&
     (newTurn || r?.paused !== old?.paused || r?.members[r?.you]?.auto !== old?.members[old?.you]?.auto) &&
-    /^(tool|target|store|trade|ticket|spin|eventPick|confirmSell|discardCheck|step)/.test(S.dialog)
+    /^(tool|target|store|trade|ticket|spin|eventPick|confirmSell|discardCheck|step)/.test(S.dialog) &&
+    !(S.dialog === 'ticket' && !mine() && prev?.phase !== 'done' &&
+      !(prev?.phase === 'lottery' && prev.current === r.you) && g?.phase !== 'done')
   )
     dismiss()
+  if (S.dialog === 'ticket' && newTurn && g) dialog('ticket')
   if (
     g?.visit &&
     prev?.phase === 'spin' &&
@@ -432,6 +465,7 @@ function render(what, old) {
   }
 }
 function reset(reason) {
+  quiet()
   stories.clear()
   stopDice(true)
   stopAim(false)
@@ -528,10 +562,18 @@ async function action(a, node) {
   )
     stopAim()
   switch (key) {
+    case 'toggleSound':
+      toggleSound()
+      dialog('sound')
+      break
+    case 'sample':
+      sample(v, Number(x))
+      break
     case 'updates':
     case 'checkUpdates':
     case 'updateAuto':
     case 'installUpdate':
+    case 'cancelUpdate':
       return updateAction(a, dialog)
     case 'aim': {
       const list = aimChoices(v)
@@ -734,6 +776,13 @@ async function action(a, node) {
     case 'reset':
       resetMap()
       break
+    case 'recapMap': {
+      const item = game().activity?.find((row) => row.id === i)
+      if (!item || item.pos < 0) return toast('当前记录没有对应地块')
+      await action('locatePos:' + item.pos)
+      markResult(item, true)
+      break
+    }
     case 'locate':
     case 'locatePos': {
       const pos = key === 'locatePos' ? i : game().players[v == null ? S.room?.you || 0 : i].pos
@@ -748,6 +797,13 @@ async function action(a, node) {
       locate(pos)
       break
     }
+    case 'stationMap': {
+      const station = ticketStatus(game(), S.room.you, S.cat).station
+      if (!station) return toast('当前没有可前往的彩票站')
+      await action('locatePos:' + station.pos)
+      markRoute(station.route)
+      break
+    }
     case 'showTickets':
       inspectTickets(i)
       break
@@ -759,6 +815,7 @@ async function action(a, node) {
       }
       if (!mine() || game().phase !== 'lottery') break
       const next = updateSelection(key, i, S.dialog?.split(':')[1])
+      effect('pick')
       dialog('ticket:' + next.join(','))
       break
     }
@@ -790,6 +847,7 @@ async function action(a, node) {
       break
     case 'replay': {
       if (i !== game()?.last?.serial) return toast('刚刚有新的移动，请再点一次回看')
+      dismiss()
       if (S.tab !== 'map') go('map')
       if (isSmallScreen()) toggleSide(false)
       const message = replayMove()
@@ -812,7 +870,7 @@ async function action(a, node) {
       if (!mine() || game().phase !== 'lottery') break
       const picks = selection(S.dialog?.split(':')[1], game(), S.cat)
       if (!picks.length) return toast('先选择号码')
-      if (await command('accept', { picks }))
+      if ((await command('accept', { picks })) && S.tab !== 'map')
         toast('已购入 ' + picks.map((n) => String(n).padStart(2, '0')).join('、') + ' 号彩票')
       break
     }
@@ -1003,6 +1061,7 @@ function setPlayback(rate, save = true) {
   displayModes()
 }
 setPlayback(S.motionSpeed, false)
+bindSound()
 boot(render, reset, receiveGesture)
   .then(() => initUpdates(dialog))
   .catch((err) => {

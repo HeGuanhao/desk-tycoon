@@ -69,6 +69,7 @@ func TestOnlyNewStableTagsAndPinnedAssets(t *testing.T) {
 }
 
 func TestQuotaFallbackAndDownloadVerification(t *testing.T) {
+	manifest := signedFixture(t, testKey(t), fixture().Tag, testData)
 	var payload = testData
 	var redirect = "https://github.com/" + repository + "/releases/tag/v1.10.0"
 	c := &http.Client{CheckRedirect: releaseRedirect, Transport: transport(func(req *http.Request) *http.Response {
@@ -82,8 +83,8 @@ func TestQuotaFallbackAndDownloadVerification(t *testing.T) {
 			r := response(302, "")
 			r.Header.Set("Location", redirect)
 			return r
-		case releasePath + "v1.10.0/SHA256SUMS.txt":
-			return response(200, fmt.Sprintf("%x  desk-tycoon.exe\r\n", sha256.Sum256([]byte(testData))))
+		case releasePath + "v1.10.0/" + ManifestName:
+			return response(200, manifest)
 		case fixture().Assets[0].URL:
 			r := response(302, "")
 			r.Header.Set("Location", "https://release-assets.githubusercontent.com/public.asset")
@@ -109,7 +110,8 @@ func TestQuotaFallbackAndDownloadVerification(t *testing.T) {
 	}
 	for _, bad := range []string{"", testData[:3], testData + "wrong", strings.Repeat("-", len(testData))} {
 		payload = bad
-		if _, err = fetch(ctx, c, r, dir, func(int) {}); err == nil {
+		progress = 0
+		if _, err = fetch(ctx, c, r, dir, func(n int) { progress = n }); err == nil || progress == 100 {
 			t.Error("bad download accepted")
 		}
 		if files, _ := os.ReadDir(dir); len(files) > 0 {
@@ -133,6 +135,7 @@ func waitFor(t *testing.T, m *Manager, phase string) {
 	t.Fatalf("timeout awaiting %s, got %s", phase, m.Snapshot().Phase)
 }
 func TestLocalExplicitUpdateOnly(t *testing.T) {
+	manifest := signedFixture(t, testKey(t), fixture().Tag, testData)
 	dir := t.TempDir()
 	var downloads, installs atomic.Int32
 	options := Options{Current: "v1.9.0", Dir: dir, Data: dir, Auto: true, Install: func(path, tag string, hash [32]byte) error {
@@ -147,6 +150,9 @@ func TestLocalExplicitUpdateOnly(t *testing.T) {
 	m.client.Transport = transport(func(req *http.Request) *http.Response {
 		if req.URL.String() == latestURL {
 			return response(200, string(raw(fixture())))
+		}
+		if req.URL.String() == releasePath+fixture().Tag+"/"+ManifestName {
+			return response(200, manifest)
 		}
 		if req.URL.String() == fixture().Assets[0].URL {
 			downloads.Add(1)
@@ -176,7 +182,7 @@ func TestLocalExplicitUpdateOnly(t *testing.T) {
 		t.Fatal("local token")
 	}
 	send := func(body string) int { return call(ip, host, origin, token, body) }
-	const apply = `{"action":"apply","tag":"v1.10.0"}`
+	apply := fmt.Sprintf(`{"action":"apply","tag":"v1.10.0","sha256":"%x"}`, sha256.Sum256([]byte(testData)))
 	if send(apply) != 409 {
 		t.Fatal("install before check")
 	}
@@ -188,6 +194,9 @@ func TestLocalExplicitUpdateOnly(t *testing.T) {
 	}
 	m.Start()
 	waitFor(t, m, "available")
+	if m.Snapshot().SHA256 == "" || send(`{"action":"apply","tag":"v1.10.0"}`) != 409 || send(`{"action":"apply","tag":"v1.10.0","sha256":"wrong"}`) != 409 {
+		t.Fatal("stale same-tag confirmation")
+	}
 	if downloads.Load() != 0 || installs.Load() != 0 {
 		t.Fatal("automatic installation")
 	}
@@ -207,5 +216,98 @@ func TestLocalExplicitUpdateOnly(t *testing.T) {
 	}
 	if files, _ := os.ReadDir(dir); len(files) > 0 {
 		t.Fatal("failed installation left debris")
+	}
+}
+
+type interruptedTransfer struct {
+	ctx  context.Context
+	sent chan struct{}
+	once bool
+}
+
+func (b *interruptedTransfer) Read(buf []byte) (int, error) {
+	if !b.once {
+		b.once = true
+		return copy(buf, testData[:4]), nil
+	}
+	close(b.sent)
+	<-b.ctx.Done()
+	return 0, b.ctx.Err()
+}
+func (*interruptedTransfer) Close() error { return nil }
+
+func TestCancelDownloadBeforeInstall(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	dir := t.TempDir()
+	tag := fixture().Tag
+	valid := signedFixture(t, testKey(t), tag, testData)
+	started := make(chan struct{})
+	var installs atomic.Int32
+	m := New(ctx, Options{Current: "v1.2.0", Data: dir, Dir: dir, Install: func(path, tag string, hash [32]byte) error {
+		installs.Add(1)
+		return errFile
+	}})
+	m.client.Transport = transport(func(req *http.Request) *http.Response {
+		switch req.URL.String() {
+		case latestURL:
+			return response(200, string(raw(fixture())))
+		case releasePath + tag + "/" + ManifestName:
+			return response(200, valid)
+		case releasePath + tag + "/" + binaryName:
+			res := response(200, testData)
+			res.Body = &interruptedTransfer{ctx: req.Context(), sent: started}
+			return res
+		}
+		return response(404, "")
+	})
+	if err := m.startCheck(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, m, "available")
+	digest := m.Snapshot().SHA256
+	if err := m.apply(tag, digest); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(4 * time.Second):
+		t.Fatal("download did not start")
+	}
+	if m.Snapshot().Percent == 0 || m.cancel(tag, "stale") == nil {
+		t.Fatal("stale cancel or no progress")
+	}
+	if err := m.cancel(tag, digest); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, m, "available")
+	s := m.Snapshot()
+	if s.Percent != 0 || s.SHA256 != digest || !strings.Contains(s.Message, "取消") || installs.Load() != 0 {
+		t.Fatal("bad cancellation state")
+	}
+	if files, _ := os.ReadDir(dir); len(files) != 0 {
+		t.Fatal("left a partial file")
+	}
+	if m.cancel(tag, digest) == nil {
+		t.Fatal("accepted late cancellation")
+	}
+}
+
+func TestManagerDoesNotOfferUnsignedRelease(t *testing.T) {
+	dir := t.TempDir()
+	m := New(context.Background(), Options{Current: "v1.2.0", Data: dir, Dir: dir})
+	m.client.Transport = transport(func(req *http.Request) *http.Response {
+		if req.URL.String() == latestURL {
+			return response(200, string(raw(fixture())))
+		}
+		return response(404, "")
+	})
+	if err := m.startCheck(); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, m, "error")
+	s := m.Snapshot()
+	if s.Message != ErrSignature.Error() || s.SHA256 != "" || s.Latest != "" || s.Size != 0 {
+		t.Fatal("unsigned release advertised")
 	}
 }

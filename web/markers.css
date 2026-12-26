@@ -1,0 +1,120 @@
+.map-feedback {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 3;
+  font-variant-numeric: tabular-nums;
+}
+.plan-canvas.flipping .map-feedback {
+  visibility: hidden;
+}
+.map-feedback polyline {
+  fill: none;
+  stroke: var(--marker);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 4;
+  stroke-dasharray: 6 8;
+  filter: drop-shadow(0 1px 1px #fff);
+}
+.map-bubble {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 3px 6px;
+  width: max-content;
+  max-width: min(270px, 90%);
+  color: #263933;
+  font-size: 12px;
+  font-weight: 600;
+  background: #fffffff7;
+  border: 1px solid var(--marker);
+  border-radius: 8px;
+  padding: 7px 10px;
+  box-shadow: 0 3px 11px #153e3533;
+  transform: translate(-50%, -100%);
+  z-index: 1;
+}
+.map-bubble b {
+  color: var(--marker);
+}
+.map-bubble small {
+  width: 100%;
+  text-align: center;
+  color: #437768;
+  font-weight: 500;
+  font-size: 11px;
+}
+.map-bubble::after {
+  content: '';
+  position: absolute;
+  left: var(--tip, 50%);
+  top: 100%;
+  border: 5px solid transparent;
+  border-top-color: var(--marker);
+  transform: translate(-50%, 1px);
+}
+.map-bubble.below::after {
+  top: auto;
+  bottom: 100%;
+  border-top-color: transparent;
+  border-bottom-color: var(--marker);
+  transform: translate(-50%, -1px);
+}
+.map-beacon {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  color: var(--marker);
+  font-style: normal;
+  font-weight: 700;
+  text-shadow:
+    0 0 3px #fff,
+    0 0 5px #fff;
+  box-shadow:
+    0 0 0 2px var(--marker),
+    0 0 0 4px #ffffffcf,
+    0 0 13px #fff;
+}
+.map-beacon.prime {
+  background-color: color-mix(in srgb, var(--marker) 12%, transparent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .plan-canvas:not(.minimal) .map-beacon {
+    animation: rc-light 900ms ease-out 3;
+  }
+  .plan-canvas:not(.minimal) .map-bubble {
+    animation: rc-rise 0.33s ease-out;
+  }
+  .plan-canvas:not(.minimal) .map-feedback polyline {
+    animation: rc-line 0.9s linear 7;
+  }
+}
+@keyframes rc-light {
+  from {
+    transform: translate(-50%, -50%) scale(0.78);
+    opacity: 0.3;
+  }
+  45% {
+    opacity: 1;
+  }
+  to {
+    transform: translate(-50%, -50%) scale(1.09);
+  }
+}
+@keyframes rc-rise {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -60%);
+  }
+}
+@keyframes rc-line {
+  to {
+    stroke-dashoffset: -28;
+  }
+}

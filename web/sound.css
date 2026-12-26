@@ -1,0 +1,65 @@
+.sound-button.enabled {
+  color: var(--green);
+  background: #eef7f3;
+}
+.sound-settings header,
+.sound-settings header > div,
+.sound-settings > div,
+.sound-settings label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sound-settings header {
+  justify-content: space-between;
+  background: #f0f7f4;
+  padding: 12px;
+  border-radius: 8px;
+  color: #165e4c;
+  margin-bottom: 18px;
+}
+.sound-settings label {
+  margin: 14px 0;
+}
+.sound-settings input[type='range'] {
+  flex: 1;
+  min-width: 60px;
+  padding: 0;
+  height: 22px;
+  cursor: pointer;
+  accent-color: var(--green);
+}
+.sound-settings output {
+  width: 40px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.sound-settings h4 {
+  margin: 18px 0 9px;
+}
+.sound-settings h4 small {
+  color: var(--muted);
+  font-weight: normal;
+}
+.sound-settings > div {
+  flex-wrap: wrap;
+}
+.sound-settings > div button {
+  flex: auto;
+  font-size: 12px;
+  padding: 6px;
+  height: 37px;
+}
+.sound-settings p {
+  margin: 18px 0 0;
+  line-height: 1.7;
+  color: #697875;
+  font-size: 12px;
+}
+@media (max-width: 520px) {
+  .header-actions .sound-button {
+    padding: 2px;
+    width: 22px;
+    min-width: 22px;
+  }
+}

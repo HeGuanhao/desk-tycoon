@@ -172,6 +172,7 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 		g.Cost = 0
 	}
 	g.rng = rand.New(rand.NewSource(seed))
+	g.restoreActivity()
 	g.development = c.Development
 	if g.Phase == "release" {
 		g.restDay()

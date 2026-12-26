@@ -14,6 +14,9 @@ gongwei-data/
 *.log
 *.zip
 *.tar.gz
+*.dpapi
+.env
+.env.local
 
 # 开发环境
 .idea/

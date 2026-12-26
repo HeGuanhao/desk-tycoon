@@ -3,6 +3,7 @@ import { portrait } from './people.js'
 
 const releases = 'https://github.com/HeGuanhao/desk-tycoon/releases/'
 const stable = /^v\d+\.\d+\.\d+$/
+const hasDigest = (u) => /^[0-9a-f]{64}$/.test(u?.sha256 || '')
 let view,
   timer,
   requestID = 0,
@@ -109,8 +110,15 @@ export async function updateAction(cmd, dialog) {
       await refresh({ action: 'check' })
     } else if (cmd === 'updateAuto') {
       await refresh({ action: 'auto', auto: !S.update.auto })
-    } else if (cmd === 'installUpdate' && S.dialog === 'updates:confirm' && S.update?.phase === 'available') {
-      await refresh({ action: 'apply', tag: S.update.latest })
+    } else if (
+      cmd === 'installUpdate' &&
+      S.dialog === 'updates:confirm' &&
+      S.update?.phase === 'available' &&
+      hasDigest(S.update)
+    ) {
+      await refresh({ action: 'apply', tag: S.update.latest, sha256: S.update.sha256 })
+    } else if (cmd === 'cancelUpdate' && S.update?.phase === 'downloading') {
+      await refresh({ action: 'cancel', tag: S.update.latest, sha256: S.update.sha256 })
     }
   } finally {
     posting = false
@@ -146,19 +154,21 @@ export function updatesPage(confirm = false) {
     u = S.update || {}
   const version = esc(S.version === 'dev' ? '开发版' : S.version || '未知')
   const latest = stable.test(u.latest) ? u.latest : ''
-  const phase = local ? u.phase : 'remote',
+  const incomplete = local && u.phase === 'available' && (!latest || !hasDigest(u))
+  const phase = incomplete ? 'error' : local ? u.phase : 'remote',
     available = phase === 'available' && latest
   confirm = confirm && available && u.canInstall
   const values = {
     idle: ['检查新版本', '可随时手动检查，不影响当前对局。'],
-    checking: ['正在检查更新…', '正在查询 GitHub 上的最新正式版。'],
+    checking: ['正在检查更新…', '正在查询 GitHub 正式版并验证发布签名。'],
     current: ['已是最新版本', '可以继续使用当前版本。'],
     available: [
       '发现新版本 ' + latest,
-      '下载并校验通过后才会重启。' + (u.size ? ' 约 ' + (u.size / 1048576).toFixed(1) + ' MB。' : ''),
+      (u.message || '已验证发布签名。') +
+        (u.size ? ' 下载大小约 ' + (u.size / 1048576).toFixed(1) + ' MB。' : ''),
     ],
-    error: ['更新未完成', u.message || '请稍后重试。'],
-    downloading: ['正在下载 ' + latest, '完成后会自动核对文件并保存对局。'],
+    error: ['更新未完成', incomplete ? '更新信息不完整，请重新检查。' : u.message || '请稍后重试。'],
+    downloading: ['正在下载 ' + latest, '将复核签名、文件大小和 SHA-256，通过后保存对局并重启。'],
     restarting: ['正在保存并重启', u.message || '联机会短暂中断，重新连接后此页面会自动刷新。'],
     remote:
       S.version === 'dev'
@@ -174,7 +184,8 @@ export function updatesPage(confirm = false) {
     return [
       '更新并重启',
       `<section class="release-box">${status}
- <div class="release-note"><b>${version}　→　${esc(latest)}</b><p>下载完成后，将保存正在进行的对局并短暂中断所有联机。准备中的房间、已结算的房间和批注将清除。</p><p>会在原 EXE 旁保留一份 .bak 备份，存档目录保持不变。</p></div>
+ <div class="release-note"><b>${version}　→　${esc(latest)}</b><p>下载期间可以取消。验证完成后，将保存进行中的对局并短暂中断所有联机。准备中的房间、已结算的房间和批注将清除。</p><p>会在原 EXE 旁保留一份 .bak 备份，存档目录保持不变。</p>
+ <small>发布签名已验证　SHA-256　${esc(u.sha256.slice(0, 12))}…</small></div>
  <div class="release-actions">${button('updates', '稍后再说', 'outline')}${button('installUpdate', '确认更新并重启', 'primary')}</div></section>`,
     ]
   const disable = busy(phase) ? 'disabled' : ''
@@ -206,6 +217,6 @@ export function updatesPage(confirm = false) {
  ${button('updateAuto', '', 'release-toggle', `role="switch" aria-label="启动时检查更新" aria-checked="${!!u.auto}" ${disable}`)}</div>`
      : ''
  }
- <div class="release-actions">${close}${local && !busy(phase) ? action : ''}</div></section>`,
+ <div class="release-actions">${close}${local && phase === 'downloading' ? button('cancelUpdate', '取消下载', 'outline') : local && !busy(phase) ? action : ''}</div></section>`,
   ]
 }

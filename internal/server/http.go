@@ -178,6 +178,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			h.Set("Content-Type", "text/css; charset=utf-8")
 		case ".webp":
 			h.Set("Content-Type", "image/webp")
+		case ".mp3":
+			if path.Dir(route) != "/audio" || path.Clean(route) != route {
+				http.NotFound(w, req)
+				return
+			}
+			h.Set("Content-Type", "audio/mpeg")
 		case ".svg":
 			h.Set("Content-Type", "image/svg+xml")
 		case ".html":

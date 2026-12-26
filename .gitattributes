@@ -3,6 +3,7 @@
 *.gif binary
 *.webp binary
 *.mp4 binary
+*.mp3 binary
 *.bat text eol=crlf
 *.ico binary
 *.syso binary
