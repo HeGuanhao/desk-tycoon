@@ -36,12 +36,24 @@ func (g *Game) nearestCash() TheftOffer {
 	return best
 }
 
-// Keep an otherwise unaffordable landing open only if a single card can
-// cover the entire shortfall. A takeover already needs its own active card.
+// Offer a bridge only when the cards in hand can cover the shortfall.
+// The nearest player's available cash caps the entire sequence.
 func (g *Game) canBridge(phase string, cost int) bool {
 	p := &g.Players[g.Current]
-	return (phase == "buy" || phase == "upgrade") && !g.Used && p.Cash < cost &&
-		p.has("steal") && p.Cash+g.nearestCash().Amount >= cost
+	if (phase != "buy" && phase != "upgrade") || p.Cash >= cost {
+		return false
+	}
+	count := 0
+	for _, card := range p.Hand {
+		if card == "steal" {
+			count++
+		}
+	}
+	if count == 0 {
+		return false
+	}
+	offer := g.nearestCash()
+	return offer.Who >= 0 && min(count*offer.Amount, g.Players[offer.Who].Cash) >= cost-p.Cash
 }
 
 // A cash transfer never sells assets, triggers bankruptcy or counts as rent.
@@ -63,7 +75,7 @@ func (g *Game) transferCash(offer TheftOffer, id string) string {
 
 func (g *Game) useSteal(arg int) error {
 	p := &g.Players[g.Current]
-	if arg != 0 || g.Used || !p.has("steal") || (g.Phase != "roll" && !g.canBridge(g.Phase, g.Cost)) {
+	if arg != 0 || !p.has("steal") || (g.Phase != "roll" && !g.canBridge(g.Phase, g.Cost)) {
 		return errors.New("只能在掷骰前或买地、升级差钱时使用偷窃卡，目标自动选择")
 	}
 	offer := g.nearestCash()

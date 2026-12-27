@@ -143,3 +143,45 @@ func TestBotAvoidsUnproductiveTakeovers(t *testing.T) {
 		t.Fatal("spent operating reserves")
 	}
 }
+
+func TestBotKeepsCashForReachableLandWhenChaining(t *testing.T) {
+	g := fresh()
+	p := &g.Players[0]
+	p.Pos, p.Detour, p.Hand = 19, 1, []string{"bike", "build", "build"}
+	owned(g, 61, 0, 1, "house")
+	price := g.ask(9)
+	if g.botReserve() != price {
+		t.Fatal("ignored large property within bicycle range")
+	}
+	p.Hand = []string{"build", "build"}
+	if g.botReserve() >= price {
+		t.Fatal("reserved cash for an unreachable plot")
+	}
+	p.Hand = append(p.Hand, "car")
+	g.Plots[11].Meeting = true
+	if g.botReserve() >= price {
+		t.Fatal("looked past a roadblock")
+	}
+}
+
+func TestBotReservesCashOnLandingWithoutRestrictingHumans(t *testing.T) {
+	g := fresh()
+	owned(g, 1, 0, 1, "house")
+	g.move(1, nil)
+	if g.Phase != "upgrade" {
+		t.Fatalf("unexpected landing %s", g.Phase)
+	}
+	p := &g.Players[0]
+	p.Cash = g.Cost + 160_000
+	if a := g.BotAction(); a.Type != "accept" {
+		t.Fatalf("enough cash to upgrade: %+v", a)
+	}
+	p.Cash = g.Cost + 30_000
+	if a := g.BotAction(); a.Type != "skip" {
+		t.Fatalf("spent reserves on another floor: %+v", a)
+	}
+	check(t, g, Action{Type: "accept"})
+	if p.Cash != 30_000 || g.Plots[1].Level != 2 {
+		t.Fatal("bot policy interfered with manual upgrade")
+	}
+}

@@ -271,7 +271,7 @@ async function enableTable(saved) {
     figures(game(), motion?.move.who)
     showGuides()
     update()
-    if (!saved && S.room?.game && map.clientWidth < 640 && map.clientWidth < map.clientHeight)
+    if (!saved && S.aim !== 'build' && S.room?.game && map.clientWidth < 640 && map.clientWidth < map.clientHeight)
       locate(game().players[S.room.you].pos)
     resumeMap()
   } catch (error) {
@@ -388,6 +388,12 @@ function figures(g, who = -1) {
 
 function markTargets() {
   if (!S.aim && !map.classList.contains('aiming')) return
+  if (S.aim === 'build' && map.dataset.aim !== 'build') {
+    // A last roll can still be animating when the upgrade picker opens.
+    if (motion) motion.follow = false
+    if (motion?.next) motion.next.follow = false
+    if (loading) queuedLocation = null
+  }
   const items = aimChoices()
   const bar = $('#aim-bar')
   map.classList.toggle('aiming', !!items.length)
@@ -501,7 +507,7 @@ export function markResult(row, manual = false) {
   const marked = showResult(map, g, row, manual)
   if (!manual && g.last?.serial === row.serial && row.turn && S.tab === 'map') {
     const m = g.last
-    if (marked && !row.blocked && !(m.steps > 0 && m.path?.includes(0))) clearNotice()
+    if (marked && !row.blocked && !salaryStep(m)) clearNotice()
     else finishNotice(g, m)
   }
   markerFrame()

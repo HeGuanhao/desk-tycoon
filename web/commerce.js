@@ -9,6 +9,7 @@ const cards = {
   car: ['三颗骰子 · 3–18 格', 'drive'],
   plan: ['自己选走 1–6 格', 'drive'],
   reverse: ['切换自己或对手的方向', 'drive'],
+  clean: ['清除前方 15 格奖励和陷阱', 'safe'],
   meet: ['前后 1–6 格拦停首位经过者', 'hit'],
   pit: ['前后 1–6 格，踩中住院', 'hit'],
   lower: ['对手的楼降一级', 'hit'],

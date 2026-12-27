@@ -4,7 +4,7 @@ import { stopDice, showDice, warmDice, afterDice } from './toss.js'
 import { stories, receiveStories, replayDraw } from './events.js'
 import { freshIssues } from './newspaper.js'
 import { bindSound, syncSound, quiet, toggleSound, sample, effect, soundResult, reaction } from './sound.js'
-import { salaryStep } from './movement-notice.js'
+import { salaryStep, salaryMessage } from './movement-notice.js'
 import { focusSeat } from './holdings.js'
 import {
   S,
@@ -37,7 +37,7 @@ import { roomLinks, selectLink } from './invite.js'
 import { dialog, dismiss } from './dialogs.js'
 import { playbackSpeeds, playbackRate } from './camera.js'
 import { selection, updateSelection, inspectTickets, ticketStatus, nextStation } from './lottery.js'
-import { aimChoices, aimResult, directTool, toolReady } from './targeting.js'
+import { aimChoices, aimFocus, aimResult, directTool, toolReady } from './targeting.js'
 import { drawSheet, selectCell } from './sheets.js'
 import {
   drawMap,
@@ -436,8 +436,7 @@ function render(what, old) {
         const who = g.last.who
         effect('cash')
         reaction(who, 'salary', { important: true, delay: 0.03 })
-        const exact = g.last.to === 0 && g.last.outcome?.includes('全勤奖励')
-        toast(g.players[who].name + (exact ? ' · 到站领薪 16 万、全勤奖 6 万' : ' · 经过财务中心，领薪 16 万') + '，道具点 +2')
+        toast(g.players[who].name + ' · ' + salaryMessage(g.last))
       }
       if (S.tab === 'map') onPayday(g.last, salary)
       else afterDice(salary)
@@ -485,6 +484,8 @@ function render(what, old) {
     onArrival(() => {
       if (
         S.followPiece &&
+        S.aim !== 'build' &&
+        !S.dialog?.startsWith('target:build:') &&
         mine() &&
         !S.report &&
         S.tab === 'map' &&
@@ -682,9 +683,8 @@ async function action(a, node) {
       S.aim = v
       S.aimIndex = -1
       if (isSmallScreen()) toggleSide(false)
-      if (v === 'plan' && (isSmallScreen() || S.mapZoom > 112))
-        locate(me().pos, isSmallScreen(), list.map((item) => item.pos))
-      else if (S.mapZoom > 112) locate(list[0].offset ? me().pos : list[0].pos, false)
+      const focus = aimFocus(v, list, me().pos, S.mapZoom, isSmallScreen())
+      if (focus) locate(focus.pos, focus.zoom, focus.stops)
       showGuides()
       renderSide()
       break

@@ -32,7 +32,7 @@ func (g *Game) personalReward(id string, t *eventTargets) string {
 		return p.Name + " 获得 " + strings.Join(parts, "、")
 	}
 	switch id {
-	case "plan", "bike", "car", "build", "take", "meet", "pit", "guard", "lower", "wreck", "proof", "reverse", "steal", "bail":
+	case "plan", "bike", "car", "build", "take", "meet", "pit", "guard", "lower", "wreck", "proof", "reverse", "steal", "bail", "clean":
 		return give(0, 0, id)
 	case "free":
 		return p.Name + " 获赠 " + g.awardTicket(g.Current)

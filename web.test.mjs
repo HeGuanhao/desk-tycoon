@@ -65,6 +65,7 @@ import {
   toolReady,
   pathChoices,
   aimChoices,
+  aimFocus,
   aimResult,
   eligible,
   nearbyRoad,
@@ -709,7 +710,7 @@ test('车卡只取决于本次移动和持卡，旧冷却、旧新闻和已用�
   const g = { phase: 'roll', current: 0, round: 5, city: [{ id: 'walk', round: 4 }], players: [{ rideReady: 7 }], used: true }
   S.room = { game: g, members: [{}, {}], hand: ['bike', 'car', 'reverse'], you: 0 }
   assert.ok(toolReady('bike') && toolReady('car'))
-  assert.ok(!toolReady('reverse'))
+  assert.ok(toolReady('reverse'))
   S.room.hand.shift()
   assert.ok(!toolReady('bike') && toolReady('car'))
   g.phase = 'buy'
@@ -726,7 +727,8 @@ test('商店会根据规则提供道具，股票明细按成本计盈亏', () =>
   assert.ok(!storeCards({ jail: true }).includes('pit'))
   assert.ok(basic.includes('steal'))
   assert.ok(basic.includes('bail')) // a hotel does not require hospital or jail
-  assert.equal(storeCards({ hospital: true, damage: true }).length, 15)
+  assert.ok(basic.includes('clean'))
+  assert.equal(storeCards({ hospital: true, damage: true }).length, 16)
   assert.deepEqual(position({ shares: [20], basis: [2000] }, 0, 115), {
     shares: 20,
     total: 2300,
@@ -891,8 +893,8 @@ test('targeting separates paid remote upgrades, physical stops and onsite-only p
     assert.equal(eligible('upgrade', 9, plots[9], 0, sites[9]), false)
     assert.equal(aimChoices('build').length, 1)
     g.upgradeUsed = true
-    assert.equal(aimChoices('build').length, 0)
-    g.used = false
+    assert.equal(aimChoices('build').length, 1)
+    assert.equal(aimChoices('wreck').length, 1)
     S.room.hand.push('pit')
     S.aim = 'pit'
     assert.equal(aimResult(8).offset, 6)
@@ -1051,13 +1053,13 @@ test('a step badge clears both neighbouring tiles on a bend', () => {
   }
 })
 
-test('map receipts combine pickups with rent and never award a reverse salary', () => {
+test('map receipts show the actual finance payment alongside rent and roadblocks', () => {
   const p = { name: '北岸', pos: 1 }
-  const m = { path: [0, 1], to: 1, dice: [3, 4], steps: 2, outcome: '路边红包 +800 · 青禾路租金 -350' }
-  assert.match(landingText(p, m, 'small', '青禾路'), /发薪.*道具点.*路障.*实走 2 格.*800.*350/)
+  const m = { path: [0, 1], to: 1, dice: [3, 4], steps: 2, salary: 80000, outcome: '路边红包 +800 · 青禾路租金 -350' }
+  assert.match(landingText(p, m, 'small', '青禾路'), /正向经过财务中心 \+8 万.*道具点.*路障.*实走 2 格.*800.*350/)
   assert.equal(
-    landingText({ ...p, pos: 0 }, { path: [0], to: 0, steps: -1 }, 'pay', '财务中心'),
-    '逆向经过财务中心，不发薪',
+    landingText({ ...p, pos: 0 }, { path: [0], to: 0, steps: -1, salary: 150000 }, 'pay', '财务中心'),
+    '停在财务中心 +15 万',
   )
   assert.equal(
     landingText(p, { ...m, steps: 1, path: [1], dice: [], outcome: '北岸 · 领取 4 道具点' }, 'event', '随机'),
@@ -1579,7 +1581,7 @@ test('room details and illustrated inventories are scoped to the selected seat',
   try {
     S.rules = { hospital: true, jail: true, damage: true }
     const ids = storeCards(S.rules)
-    assert.equal(new Set(ids.map(itemSymbol)).size, 15)
+    assert.equal(new Set(ids.map(itemSymbol)).size, ids.length)
     for (const id of ids) {
       assert.match(itemSymbol(id), /<svg .*viewBox="0 0 84 72"/)
       assert.doesNotMatch(itemSymbol(id), /undefined|<image/)
@@ -2512,7 +2514,7 @@ import { palette, setRoles, roleFor, colors } from './web/roles.js'
 import { characterPicker, panelHeading } from './web/panel.js'
 import { journal, journalText } from './web/journal.js'
 import { drawLines, soundWindow } from './web/sound.js'
-import { salaryStep } from './web/movement-notice.js'
+import { salaryStep, salaryMessage } from './web/movement-notice.js'
 import { sculpt } from './web/tokens.js'
 
 test('旧版浏览器设置仅导入有效的缺失项，跳过登录凭据和异常数据', () => {
@@ -2612,9 +2614,11 @@ test('新模型保持角色比例和绘制批次，顶点与法线有效', () =>
   mat.dispose()
 })
 
-test('财务中心正向路过只标一次，路障不豁免放置者', () => {
+test('财务中心正反向只在实际经过时播放语音，路障不豁免放置者', () => {
   assert.equal(salaryStep({ path:[119,0,1],steps:3 }),2)
-  assert.equal(salaryStep({ path:[1,0,119],steps:-3 }),0)
+  assert.equal(salaryStep({ path:[1,0,119],steps:-3,salary:50000 }),2)
+  assert.equal(salaryStep({ path:[1,0,119],steps:-3 }),0, 'no new award on a legacy reverse replay')
+  assert.equal(salaryStep({ path:[],steps:0 }),0)
   assert.equal(salaryStep({ path:[119],steps:1 }),0)
   const g = { plots: [{meeting:true,meetingBy:0}] }
   const cat = { sites:[{name:'道具商店'}] }
@@ -2761,4 +2765,68 @@ test('新闻、月报和开奖按原期次回看，旧月报只补索引，现�
     assert.doesNotMatch(recovered, /class="delta/)
     assert.deepEqual(imported.log, [])
   } finally { Object.assign(S, before) }
+})
+
+test('指定升级选地不自动定位，其他卡保持原有路径预览', () => {
+  const list = [{ pos: 1 }, { pos: 61 }, { pos: 108 }]
+  for (const zoom of [100, 112, 113, 275, 1000]) {
+    for (const small of [true, false])
+      assert.equal(aimFocus('build', list, 105, zoom, small), null)
+  }
+  assert.deepEqual(aimFocus('plan', list, 105, 100, true), { pos: 105, zoom: true, stops: [1, 61, 108] })
+  assert.equal(aimFocus('plan', list, 105, 100, false), null)
+  assert.deepEqual(aimFocus('pit', [{ pos: 104, offset: 1 }], 105, 180, false), { pos: 105, zoom: false })
+})
+
+test('反向指定步数始终止于第一处路障，经过支路出口也一样', () => {
+  const plots = Array.from({ length: 120 }, () => ({}))
+  for (const meetingBy of [0, 1]) {
+    plots[119] = plots[118] = plots[24] = { meeting: true, meetingBy }
+    assert.deepEqual(pathChoices({ pos: 1, detour: 1 }, plots), [{ pos: 0, arg: 1 }, { pos: 119, arg: 2 }])
+    assert.deepEqual(pathChoices({ pos: 123, detour: 1 }, plots).map(({ pos }) => pos), [124, 25, 24])
+  }
+})
+
+test('财务中心按实收只报一档，反向没有道具点，截停按停下结算', () => {
+  for (const [steps, to, salary, text] of [
+    [2, 1, 80000, '正向经过财务中心 +8 万 · 道具点 +2'],
+    [-2, 119, 50000, '反向经过财务中心 +5 万'],
+    [1, 0, 150000, '停在财务中心 +15 万 · 道具点 +2'],
+    [-1, 0, 150000, '停在财务中心 +15 万'],
+  ]) {
+    const m = { path: to ? [0, to] : [0], steps, to, salary, blocked: !to }
+    assert.equal(salaryMessage(m), text)
+    const notice = landingText({ pos: to }, m, to ? 'small' : 'pay', '财务中心')
+    assert.equal(notice.split('财务中心').length, 2)
+    assert.ok(notice.includes(text))
+    assert.equal(notice.includes('路障'), !to)
+  }
+  assert.equal(salaryMessage({ path: [1, 2], steps: 2 }), '')
+})
+
+test('连用清洁卡看当前目标，清扫记录仅关联使用者和陷阱放置者', t => {
+  const old = { ...S }
+  t.after(() => Object.assign(S, old))
+  const g = {
+    players: [{ name: '甲' }, { name: '乙' }, { name: '丙' }],
+    round: 2, current: 0, used: true, phase: 'roll', plots: [],
+    log: [{ who: 0, round: 1, card: 'clean', related: 2, text: '使用清洁卡，反向清扫前方 15 格 · 地雷 ×1、礼包 ×1', delta: 0 }],
+  }
+  Object.assign(S, {
+    feedRound: 1, feedType: 'card', rules: {},
+    cat: { tools: Object.fromEntries(storeCards({}).map(id => [
+      id, id === 'clean' ? { name: '清洁卡', target: 'sweep' } : { name: id },
+    ])), handLimit: 6 },
+    room: { you: 0, members: [{}, {}, {}], hand: ['clean', 'clean'], game: g },
+  })
+  assert.ok(!toolReady('clean'))
+  assert.match(bagPage(0)[1], /前方无可清理物品/)
+  g.cleanTargets = [{ step: 15, item: 'pit', pos: 22 }]
+  assert.ok(toolReady('clean'))
+  assert.equal(aimChoices('clean').length, 0)
+  assert.match(bagPage(0)[1], /tool:clean.*清洁卡.*可使用/s)
+  for (const seat of [-1, 0, 1]) assert.match(journal(g, seat), /甲.*清洁卡.*地雷 ×1、礼包 ×1/s)
+  assert.doesNotMatch(journal(g, 2), /清洁卡/)
+  g.phase = 'buy'
+  assert.ok(!toolReady('clean'))
 })

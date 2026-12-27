@@ -200,8 +200,9 @@ func TestToolsMeetAndPass(t *testing.T) {
 	owned(g, 2, 0, 1, "house")
 	g.Players[0].Hand = []string{"meet", "reverse"}
 	check(t, g, Action{Type: "card", Card: "meet", Arg: 2})
-	if g.Apply(0, Action{Type: "card", Card: "reverse"}) == nil {
-		t.Fatal("second active tool")
+	check(t, g, Action{Type: "card", Card: "reverse"})
+	if g.Players[0].Detour != 1 || !g.Plots[2].Meeting || len(g.Players[0].Hand) != 0 || g.Current != 0 {
+		t.Fatal("second card lost the first placement or changed the turn")
 	}
 	g.Current = 1
 	g.begin()
@@ -267,12 +268,12 @@ func TestReverseAndWrap(t *testing.T) {
 	g := fresh()
 	g.Players[0].Pos = 119
 	g.move(1, nil)
-	if g.Players[0].Cash != StartCash+220000 {
+	if g.Players[0].Cash != StartCash+150_000 {
 		t.Fatal("payday")
 	}
 	g.Players[1].Pos = 2
 	g.move(-2, nil)
-	if g.Players[1].Cash != StartCash {
+	if g.Players[1].Cash != StartCash+150_000 {
 		t.Fatal("reverse payroll")
 	}
 }

@@ -118,9 +118,9 @@ func TestVehicleIsAMoveEvenAfterUsingAnItemOrLoadingRoadNews(t *testing.T) {
 						arg = 1
 						g.Plots[1].Hazard = ""
 					}
-					p.Hand = append(p.Hand, prior)
+					p.Hand = append(p.Hand, prior, "reverse")
 					check(t, g, Action{Type: "card", Card: prior, Arg: arg})
-					rejectProperty(t, g, Action{Type: "card", Card: "reverse"})
+					check(t, g, Action{Type: "card", Card: "reverse", Arg: 1})
 				}
 				g = continueGame(t, g)
 				rejectProperty(t, g, Action{Type: "card", Card: card, Arg: 1})
@@ -149,7 +149,7 @@ func TestStoreCurrencyAndRestore(t *testing.T) {
 		t.Fatal(p)
 	}
 	p.Pos = 7
-	g.land(1, true)
+	g.land(true)
 	if g.Phase != "shop" || g.Cost != 0 {
 		t.Fatal("no store")
 	}
@@ -387,8 +387,6 @@ func TestArrivalSummaryIsScopedToOneMove(t *testing.T) {
 		g := New([]string{"甲", "乙"}, 20, 219)
 		g.Current = 1
 		g.Players[1].Hand = nil
-		// A gift may itself be a takeover card. Keep this a rent-only test.
-		g.Used = true
 		g.Plots[1] = Plot{Owner: 0, Level: 1, Building: "house", Hazard: kind}
 		g.move(1, nil)
 		want := map[string]string{"cash": "+80000", "pit": "住院", "bag": "获得", "ticket": "彩票", "detour": "反向"}[kind]

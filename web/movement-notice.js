@@ -53,20 +53,28 @@ export function startNotice(g, m, ride, replay = false) {
   }
 }
 export function salaryStep(m) {
-  return m?.steps > 0 && m.path ? m.path.indexOf(0) + 1 : 0
+  // Old saves only paid for forward travel. A new move carries the amount
+  // actually credited, including a reverse crossing or an early stop.
+  return m?.path && (m.salary > 0 || m.steps > 0) ? m.path.indexOf(0) + 1 : 0
+}
+export function salaryMessage(m) {
+  if (!salaryStep(m)) return ''
+  const action = m.to === 0 ? '停在' : m.steps < 0 ? '反向经过' : '正向经过'
+  const pay = m.salary > 0 ? ' +' + m.salary / 10000 + ' 万' : '已发薪'
+  return action + '财务中心' + pay + (m.steps > 0 ? ' · 道具点 +2' : '')
 }
 export function landingText(p, m, kind, name) {
   const path = m.path || []
   const total = (m.dice || []).reduce((sum, value) => sum + value, 0)
   const notes = []
-  if (salaryStep(m)) notes.push('发薪 +16 万 · 道具点 +2')
+  if (salaryStep(m)) notes.push(salaryMessage(m))
   if (m.blocked || total > path.length) notes.push('路障截停后已撤除 · 实走 ' + path.length + ' 格')
   const outcome = m.outcome || ''
   if (m.trap?.card === 'pit' && !outcome.includes('地雷已消耗')) notes.push('地雷已消耗')
   if (outcome) notes.push(outcome.startsWith(p.name + ' · ') ? outcome.slice(p.name.length + 3) : outcome)
   else if (p.pos !== m.to) notes.push(p.status === 'jail' ? '被送入监狱' : '被送往医院')
   else if (m.to >= 120) notes.push('距主路 ' + p.returnLeft + ' 步')
-  else if (kind === 'pay' && m.steps < 0) notes.push('逆向经过财务中心，不发薪')
+  else if (kind === 'pay' && !notes.length) notes.push('到达财务中心')
   return notes.join(' · ') || stops[kind] || '到达 ' + name
 }
 export function finishNotice(g, m) {

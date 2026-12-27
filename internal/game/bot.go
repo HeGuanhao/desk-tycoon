@@ -72,7 +72,7 @@ func (g *Game) BotAction() Action {
 		if p.Cash < g.Cost {
 			return skip
 		}
-		if p.Cash-g.Cost < 30000 && left > 1 {
+		if p.Cash-g.Cost < reserve && left > 1 {
 			return skip
 		}
 		return accept
@@ -91,7 +91,7 @@ func (g *Game) BotAction() Action {
 	default:
 		return skip
 	}
-	if !g.UpgradeUsed && p.has("build") {
+	if p.has("build") {
 		if i := g.botUpgrade(reserve); i >= 0 {
 			return Action{Type: "card", Card: "build", Arg: i}
 		}
@@ -99,32 +99,32 @@ func (g *Game) BotAction() Action {
 	if a, ok := g.botTrade(reserve); ok {
 		return a
 	}
-	if !g.Used {
-		if p.has("steal") && (p.Cash < 900_000 || len(p.Hand) >= HandLimit || left < 3) && g.nearestCash().Amount > 0 {
-			return Action{Type: "card", Card: "steal"}
+	if p.has("steal") && (p.Cash < 900_000 || len(p.Hand) >= HandLimit || left < 3) && g.nearestCash().Amount > 0 {
+		return Action{Type: "card", Card: "steal"}
+	}
+	for j, b := range g.Plots {
+		if canonical(j) && b.Owner == id && b.Due > 0 && b.Level >= 2 && p.Cash > g.site(j).Price/2+45000 && !p.has("guard") {
+			return Action{Type: "defend", Arg: j}
 		}
-		for j, b := range g.Plots {
-			if canonical(j) && b.Owner == id && b.Due > 0 && b.Level >= 2 && p.Cash > g.site(j).Price/2+45000 && !p.has("guard") {
-				return Action{Type: "defend", Arg: j}
+	}
+	if p.has("clean") && g.botNeedsClean() {
+		return Action{Type: "card", Card: "clean"}
+	}
+	// Re-evaluate the board after each use. Movement is always last.
+	for _, card := range p.Hand {
+		switch card {
+		case "reverse":
+			if p.Detour > 0 {
+				return Action{Type: "card", Card: card, Arg: id}
 			}
-		}
-		// Use a non-moving card before the movement decision. A planned
-		// step remains legal after it, and still consumes the only roll.
-		for _, card := range p.Hand {
-			switch card {
-			case "reverse":
-				if p.Detour > 0 {
-					return Action{Type: "card", Card: card, Arg: id}
+			for i, q := range g.Players {
+				if i != id && !q.Out && q.Detour == 0 && q.Pos >= Loop-6 && q.Pos < Loop {
+					return Action{Type: "card", Card: card, Arg: i}
 				}
-				for i, q := range g.Players {
-					if i != id && !q.Out && q.Detour == 0 && q.Pos >= Loop-6 && q.Pos < Loop {
-						return Action{Type: "card", Card: card, Arg: i}
-					}
-				}
-			case "meet", "pit", "lower", "wreck":
-				if j := g.botTarget(card); j >= 0 {
-					return Action{Type: "card", Card: card, Arg: j}
-				}
+			}
+		case "meet", "pit", "lower", "wreck":
+			if j := g.botTarget(card); j >= 0 {
+				return Action{Type: "card", Card: card, Arg: j}
 			}
 		}
 	}
@@ -133,7 +133,7 @@ func (g *Game) BotAction() Action {
 			return Action{Type: "card", Card: "plan", Arg: steps}
 		}
 	}
-	if !g.roadAt(next(p.Pos, 1-p.Detour*2)).blocks() {
+	if !g.roadAt(next(p.Pos, p.direction())).blocks() {
 		for _, card := range []string{"car", "bike"} {
 			if p.has(card) {
 				return Action{Type: "card", Card: card}
@@ -143,18 +143,44 @@ func (g *Game) BotAction() Action {
 	return Action{Type: "roll"}
 }
 
+func (p *Player) botReach() int {
+	if p.has("car") {
+		return 18
+	}
+	if p.has("bike") {
+		return 12
+	}
+	return 6
+}
+
+// Save a sweep for a reachable hazard. An earlier gift or packet is worth
+// picking up first. Do not spend the card just to erase rewards.
+func (g *Game) botNeedsClean() bool {
+	p := &g.Players[g.Current]
+	reach := p.botReach()
+	for _, t := range g.cleanTargets() {
+		if t.Step > reach || t.Item == "bag" || t.Item == "cash" {
+			return false
+		}
+		if t.Item == "meet" || t.Item == "pit" && !p.has("proof") {
+			return true
+		}
+	}
+	return false
+}
+
 // Evaluate reachable *physical* stops. No knowledge of future dice, hidden
 // hands, or future random events. Never plan an impossible move past a barrier.
 func (g *Game) botSteps(reserve int) int {
 	id := g.Current
 	p := &g.Players[id]
-	dir := 1 - 2*p.Detour
+	dir := p.direction()
 	pos := p.Pos
 	best, worst, steps, travel := -1_000_000, 1_000_000, 0, 0
 	for d := 1; d <= 6; d++ {
 		pos = next(pos, dir)
-		if pos == 0 && dir > 0 {
-			travel += Salary
+		if pos == 0 {
+			travel += crossingSalary(dir)
 		}
 		b := g.roadAt(pos)
 		score := travel
@@ -176,8 +202,8 @@ func (g *Game) botSteps(reserve int) int {
 				unsafe = true
 			case s.Kind == "detour":
 				score -= dir * 50_000
-			case s.Kind == "pay" && dir > 0:
-				score += 60_000
+			case s.Kind == "pay":
+				score += StopSalary - crossingSalary(dir)
 			case s.Kind == "shop":
 				score += 30_000 + min(12, p.Points)*6_000
 			case s.Kind == "supply":
@@ -252,7 +278,7 @@ func (g *Game) botTarget(card string) int {
 				}
 				pos := q.Pos
 				for d := 1; d <= 6; d++ {
-					pos = next(pos, 1-2*q.Detour)
+					pos = next(pos, q.direction())
 					if pos == spot.pos {
 						reach += 7 - d
 						break

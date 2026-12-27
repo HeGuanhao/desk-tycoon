@@ -34,7 +34,7 @@ func (g *Game) propertyOffer() (phase string, cost int) {
 			return "upgrade", g.improvementCost(s.Anchor)
 		}
 	default:
-		if b.Building != "park" && b.Level > 0 && b.Due == 0 && !g.Used && p.has("take") {
+		if b.Building != "park" && b.Level > 0 && b.Due == 0 && p.has("take") {
 			return "take", g.takeoverCost(s.Anchor)
 		}
 	}
@@ -91,7 +91,7 @@ func (g *Game) decideProperty(a Action) error {
 			return errors.New("可用资金不足")
 		}
 	case "card":
-		if g.Used || !p.has(a.Card) || (a.Arg != s.Anchor && a.Arg != p.Pos) ||
+		if !p.has(a.Card) || (a.Arg != s.Anchor && a.Arg != p.Pos) ||
 			g.Phase != "take" || a.Card != "take" {
 			return errors.New("本次停留无法使用这张卡")
 		}
@@ -134,12 +134,12 @@ func (g *Game) decideProperty(a Action) error {
 }
 
 // The card grants the right to build remotely, never the cost of the work.
-// Preserve the pending landing decision, movement, and ordinary card budget.
+// Preserve the pending landing decision and movement across repeated uses.
 func (g *Game) upgradeWithCard(pos int) error {
 	who := g.Current
 	p := &g.Players[who]
-	if g.UpgradeUsed || !p.has("build") {
-		return errors.New("没有可用的指定升级卡，每回合限用一次")
+	if !p.has("build") {
+		return errors.New("没有可用的指定升级卡")
 	}
 	if pos < 0 || pos >= Loop || !Sites[pos].Land() {
 		return errors.New("请选择自己的地产")
@@ -156,7 +156,7 @@ func (g *Game) upgradeWithCard(pos int) error {
 	if p.Cash < fee {
 		return errors.New("升级资金不足，卡片已保留")
 	}
-	if g.Phase != "roll" && g.Last != nil {
+	if g.Phase != "roll" && g.Last != nil && g.Last.UpgradeLog == 0 {
 		g.Last.UpgradeLog = len(g.Log)
 	}
 	p.remove("build")

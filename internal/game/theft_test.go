@@ -129,3 +129,33 @@ func TestStealInShopAndBothEventPaths(t *testing.T) {
 		t.Fatal("no cash to take")
 	}
 }
+
+func TestMultipleStealsCanCoverAPurchaseAfterAnotherCard(t *testing.T) {
+	for _, available := range []int{85_000, 90_000} {
+		g := fresh()
+		cost := g.ask(1)
+		g.Players[0].Hand = []string{"pit", "plan", "steal", "steal"}
+		g.Players[0].Cash = cost - 90_000
+		g.Players[1].Cash = available
+		check(t, g, Action{Type: "card", Card: "pit", Arg: 2})
+		check(t, g, Action{Type: "card", Card: "plan", Arg: 1})
+		if available < 90_000 {
+			if g.Current == 0 || len(g.Players[0].Hand) != 2 {
+				t.Fatal("an empty wallet cannot cover the combined difference")
+			}
+			continue
+		}
+		for _, amount := range []int{50_000, 40_000} {
+			g = continueGame(t, g)
+			if g.Phase != "buy" || g.Theft == nil || g.Theft.Amount != amount {
+				t.Fatal(g.Phase, g.Theft)
+			}
+			check(t, g, Action{Type: "card", Card: "steal"})
+		}
+		check(t, g, Action{Type: "accept"})
+		r := g.Activity[len(g.Activity)-1]
+		if g.Players[0].Cash != 0 || g.Players[1].Cash != 0 || r.Paid != cost || r.Cash[0] != 90_000-cost || g.Plots[1].Owner != 0 {
+			t.Fatal("wrong combined cash impact", r)
+		}
+	}
+}

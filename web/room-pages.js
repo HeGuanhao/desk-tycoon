@@ -3,7 +3,7 @@ import { portrait, rolePortrait, team } from './people.js'
 import { invitationBlock } from './invite.js'
 import { playbackSpeeds } from './camera.js'
 import { itemSummary, itemSymbol, storeCards } from './commerce.js'
-import { aimChoices, landingCardReady, movementCard } from './targeting.js'
+import { aimChoices, landingCardReady } from './targeting.js'
 
 const close = () => button('dismiss', '关闭', 'outline')
 const footer = (html) => `<div class="dialog-end">${html}</div>`
@@ -118,16 +118,15 @@ function readiness(id, p) {
   if (id === 'bail' && g.phase === 'bail' && mine()) return '可使用'
   if (t.target === 'passive') return timing(id)
   if (g.phase === 'debt' || g.phase === 'bail') return '等待结算'
-  if (id === 'steal' && mine() && g.theft)
-    return g.theft.amount ? '可使用' : '对手暂无现金'
+  if (id === 'steal' && mine() && (g.theft || rollable()))
+    return g.theft?.amount ? '可使用' : '对手暂无现金'
   if (id === 'build') {
     if (!mine()) return '等待自己回合'
-    if (g.upgradeUsed) return '本回合已升级'
     return aimChoices(id).length ? '可使用' : '查看可升级地产'
   }
-  if (!movementCard(id) && mine() && g.used) return '本期已用卡'
   if (t.target === 'landing') return landingCardReady(id) ? '可使用' : timing(id)
   if (!rollable()) return '等待掷骰阶段'
+  if (id === 'clean') return g.cleanTargets?.length ? '可使用' : '前方无可清理物品'
   if (t.target && t.target !== 'player' && !aimChoices(id).length) return '暂无目标'
   return '可使用'
 }
@@ -175,9 +174,7 @@ export function bagPage(i) {
     .join('')
   const tiles = (list) => `<div class="bag-grid">${list.map((id) => bagTile(i, id, p)).join('')}</div>`
   const note = own
-    ? g.used && mine()
-      ? '已用主动道具，仍可用车卡、指定步数或指定升级。'
-      : '掷骰前可用一件主动道具。车卡和指定步数用于移动，指定升级独立计次。'
+    ? '掷骰前可连续用卡，同种卡也可连用。步行、车卡、指定步数每回合共用一次移动机会。'
     : '仅供查看，不能使用或丢弃其他人的道具。'
   const more =
     own && !p.out && g.phase !== 'done'

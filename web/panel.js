@@ -208,7 +208,7 @@ function transport(r) {
       )
     })
     .join('')}</div>
-    ${S.modeTravel !== 'walk' ? '<div class="ride-note">消耗 1 张' + S.cat.tools[S.modeTravel].name + '卡 · 不占主动道具次数</div>' : ''}
+    ${S.modeTravel !== 'walk' ? '<div class="ride-note">消耗 1 张' + S.cat.tools[S.modeTravel].name + '卡 · 本回合移动一次</div>' : ''}
     <div class="roll-options">${button('roll', icon('arrow', 19) + `掷 ${count} 颗骰子　${count}–${count * 6} 格 <kbd>空格</kbd>`, 'primary main-op roll-now', S.connected ? '' : 'disabled')}
       ${r.hand?.includes('plan') ? button('aim:plan', '指定步数', 'outline plan-now', 'title="用指定步数卡代替掷骰，可选 1–6 格"') : ''}</div>`
 }
@@ -220,7 +220,7 @@ function choose(g, s, p) {
   const warning = cashLeft < 0
     ? '现金还差 ' + netFee(-cashLeft) + '，可跳过本次办理'
     : cashLeft < 150000 ? '支付后只剩 ' + netFee(cashLeft) + ' 现金，请留意后续租金' : ''
-  const bridge = g.theft?.amount >= -cashLeft && cashLeft < 0 && ['buy', 'upgrade'].includes(g.phase)
+  const bridge = g.theft?.amount > 0 && cashLeft < 0 && ['buy', 'upgrade'].includes(g.phase)
   const risk = (warning ? '<p class="cash-warning">' + warning + '</p>' : '') +
     (bridge ? sub('tool:steal', '用偷窃卡补款 · +' + netFee(g.theft.amount)) : '')
   const decide = (body, label, cost) => {

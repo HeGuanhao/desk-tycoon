@@ -15,6 +15,9 @@ func TestJournalCoversAllCards(t *testing.T) {
 			g.Players[0].Hand = []string{card}
 			a := Action{Type: "card", Card: card, Arg: 1}
 			switch card {
+			case "clean":
+				a.Arg = 0
+				g.Plots[1].Hazard = "bag"
 			case "bike", "car", "steal":
 				a.Arg = 0
 			case "guard":

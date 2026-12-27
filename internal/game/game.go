@@ -87,6 +87,7 @@ type MovePace struct {
 }
 
 type Move struct {
+	Salary     int       `json:"salary,omitempty"`
 	LogStart   int       `json:"logStart,omitempty"`
 	UpgradeLog int       `json:"upgradeLog,omitempty"`
 	Card       string    `json:"card,omitempty"`
@@ -122,12 +123,13 @@ type DrawResult struct {
 	Seats     []DrawSeat `json:"seats,omitempty"`
 }
 type Game struct {
-	Bail   *BailOffer      `json:"bail,omitempty"`
-	Debt   *Debt           `json:"debt,omitempty"`
-	Theft  *TheftOffer     `json:"theft,omitempty"`
-	City   []CityStory     `json:"city,omitempty"`
-	Months []MonthlyReport `json:"months,omitempty"`
-	clock  Calendar
+	CleanTargets []CleanTarget   `json:"cleanTargets,omitempty"`
+	Bail         *BailOffer      `json:"bail,omitempty"`
+	Debt         *Debt           `json:"debt,omitempty"`
+	Theft        *TheftOffer     `json:"theft,omitempty"`
+	City         []CityStory     `json:"city,omitempty"`
+	Months       []MonthlyReport `json:"months,omitempty"`
+	clock        Calendar
 
 	Activity       []TurnResult `json:"activity,omitempty"`
 	tracking       *actionTrace
@@ -141,7 +143,7 @@ type Game struct {
 	First          int             `json:"first"`
 	MarketVersion  int             `json:"marketVersion"`
 	LandVersion    int             `json:"landVersion"`
-	UpgradeUsed    bool            `json:"upgradeUsed,omitempty"`
+	UpgradeUsed    bool            `json:"upgradeUsed,omitempty"` // permits skipping a now-unaffordable pending offer
 	ShopAwarded    bool            `json:"shopAwarded,omitempty"`
 	ShopBought     []string        `json:"shopBought,omitempty"`
 	Effects        []CardEffect    `json:"effects,omitempty"`
@@ -168,7 +170,7 @@ type Game struct {
 	LastDraw    int              `json:"lastDraw"`
 	Offered     []string         `json:"offered"`
 	Cost        int              `json:"cost"`
-	Used        bool             `json:"used"`
+	Used        bool             `json:"used"` // turn history only, never a card limit
 	Traded      bool             `json:"traded"`
 	Last        *Move            `json:"last"`
 	Log         []Record         `json:"log"`
@@ -271,7 +273,7 @@ func (g *Game) Apply(who int, a Action) error {
 	case "roll":
 		switch a.Type {
 		case "roll":
-			g.dice(1, 1)
+			g.dice(1)
 		case "card":
 			err = g.useTool(a.Card, a.Arg)
 		case "shop":
@@ -545,10 +547,14 @@ func (g *Game) revalue() {
 			g.Plots[i] = view
 		}
 	}
+	g.CleanTargets = nil
+	if g.Phase == "roll" && g.Players[g.Current].has("clean") {
+		g.CleanTargets = g.cleanTargets()
+	}
 	g.Theft = nil
-	if !g.Used && g.Players[g.Current].has("steal") && (g.Phase == "roll" || g.canBridge(g.Phase, g.Cost)) {
+	if g.Players[g.Current].has("steal") && (g.Phase == "roll" || g.canBridge(g.Phase, g.Cost)) {
 		offer := g.nearestCash()
-		if offer.Who >= 0 {
+		if offer.Amount > 0 {
 			g.Theft = &offer
 		}
 	}

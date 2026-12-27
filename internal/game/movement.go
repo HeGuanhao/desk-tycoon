@@ -5,14 +5,14 @@ import (
 	"strings"
 )
 
-func (g *Game) dice(count, direction int) {
+func (g *Game) dice(count int) {
 	dice := make([]int, count)
 	total := 0
 	for j := range dice {
 		dice[j] = g.rng.Intn(6) + 1
 		total += dice[j]
 	}
-	g.move(direction*total, dice)
+	g.move(total, dice)
 }
 
 // Branch steps are compulsory. Reverse cards affect only the loop.
@@ -31,9 +31,7 @@ func next(pos, dir int) int {
 
 func (g *Game) move(steps int, dice []int) {
 	p := &g.Players[g.Current]
-	if p.Detour > 0 {
-		steps = -steps
-	}
+	steps *= p.direction()
 	dir, n := 1, steps
 	if n < 0 {
 		dir = -1
@@ -55,12 +53,11 @@ func (g *Game) move(steps int, dice []int) {
 		if old >= Loop {
 			p.ReturnLeft--
 		}
-		if p.Pos == 0 && dir > 0 {
-			p.Points += 2
-			g.collectIncome("salary", Salary, "经过财务中心，发放薪资及 2 道具点")
-			g.gift("财务中心", g.randomCard())
+		hit := g.stopAtBlock(p.Pos)
+		if p.Pos == 0 {
+			m.Salary = g.paySalary(dir, i+1 == n || hit != nil)
 		}
-		if hit := g.stopAtBlock(p.Pos); hit != nil {
+		if hit != nil {
 			m.Blocked, m.Trap = true, hit
 			r := g.notice(g.Current, 0, "遇到%s，停在%s，路障已撤除", g.trapLabel(hit), g.roadName(p.Pos))
 			r.include(hit.By)
@@ -84,7 +81,36 @@ func (g *Game) move(steps int, dice []int) {
 			g.Log[len(g.Log)-1].Plot = site.Anchor
 		}
 	}
-	g.land(dir, len(m.Path) == n)
+	g.land(len(m.Path) == n)
+}
+
+// Only entering the square pays. A block at the center turns a crossing
+// into a stop, so the two awards must never be booked separately.
+func crossingSalary(dir int) int {
+	if dir < 0 {
+		return ReverseSalary
+	}
+	return Salary
+}
+
+func (g *Game) paySalary(dir int, stopped bool) int {
+	amount, action := crossingSalary(dir), "正向经过"
+	if dir < 0 {
+		action = "反向经过"
+	}
+	if stopped {
+		amount, action = StopSalary, "停在"
+	}
+	note := action + "财务中心，领取薪资"
+	if dir > 0 {
+		g.Players[g.Current].Points += 2
+		note += "及 2 道具点"
+	}
+	g.collectIncome("salary", amount, note)
+	if dir > 0 {
+		g.gift("财务中心", g.randomCard())
+	}
+	return amount
 }
 
 // Keep the actual amount on the receipt. The client must not infer a
@@ -96,10 +122,10 @@ func (g *Game) collectIncome(source string, amount int, note string) *Record {
 	return receipt
 }
 
-func (g *Game) land(direction int, exact bool) {
+func (g *Game) land(exact bool) {
 	start := len(g.Log)
 	pos := g.Players[g.Current].Pos
-	waiting := g.resolveLanding(direction, exact)
+	waiting := g.resolveLanding(exact)
 	// Snapshot only this landing. Closing a period can generate unrelated
 	// payroll, market and draw entries before a browser ever sees the move.
 	if m := g.Last; m != nil && m.Who == g.Current && m.To == pos {
@@ -129,7 +155,7 @@ func (g *Game) land(direction int, exact bool) {
 }
 
 // A purchase or choice keeps the player's turn open.
-func (g *Game) resolveLanding(direction int, exact bool) (pending bool) {
+func (g *Game) resolveLanding(exact bool) (pending bool) {
 	p := &g.Players[g.Current]
 	if k, hit := g.takeHazard(p.Pos); k != "" {
 		switch k {
@@ -168,10 +194,6 @@ func (g *Game) resolveLanding(direction int, exact bool) (pending bool) {
 	s := g.site(p.Pos)
 	b := &g.Plots[s.Anchor]
 	switch s.Kind {
-	case "pay":
-		if direction > 0 {
-			g.collectIncome("attendance", 60_000, "准点打卡，全勤奖励")
-		}
 	case "event":
 		g.event()
 		return g.Phase == "target"
@@ -378,7 +400,7 @@ func (g *Game) useTool(card string, arg int) error {
 		return fmt.Errorf("你没有这件道具")
 	}
 	// Vehicles replace the walk roll. They consume one matching card,
-	// independently of the ordinary item allowance, then leave the roll phase.
+	// then leave the roll phase. Other cards do not consume movement.
 	if card == "bike" || card == "car" {
 		if arg != 0 {
 			return fmt.Errorf("使用车卡无需指定目标")
@@ -390,14 +412,14 @@ func (g *Game) useTool(card string, arg int) error {
 		p.remove(card)
 		g.notice(g.Current, 0, "使用%s卡，掷 %d 颗骰子", Tools[card].Name, dice).usedCard(card)
 		g.cardEffect(g.Current, card, "使用 1 张%s卡，掷 %d 颗骰子", Tools[card].Name, dice)
-		g.dice(dice, 1)
+		g.dice(dice)
 		return nil
-	}
-	if g.Used && card != "plan" {
-		return fmt.Errorf("本期已使用主动道具，还可步行、使用车卡或指定步数")
 	}
 	if card == "steal" {
 		return g.useSteal(arg)
+	}
+	if card == "clean" {
+		return g.useClean(arg)
 	}
 	if card == "pit" || card == "meet" {
 		return g.placeObstacle(card, arg)
@@ -431,8 +453,8 @@ func (g *Game) useTool(card string, arg int) error {
 	g.Used = true
 	switch card {
 	case "plan":
-		g.notice(g.Current, 0, "使用指定步数卡，前进 %d 格", arg).usedCard(card)
-		g.cardEffect(g.Current, card, "指定前进 %d 格", arg)
+		g.notice(g.Current, 0, "使用指定步数卡，选择 %d 步", arg).usedCard(card)
+		g.cardEffect(g.Current, card, "指定步数 · %d 步", arg)
 		g.move(arg, nil)
 	case "reverse":
 		target := g.Players[arg].Name

@@ -10,11 +10,15 @@ type roadSpot struct {
 	pos, offset int
 }
 
-func (p *Player) nearbyRoad() []roadSpot {
-	dir := 1
+func (p *Player) direction() int {
 	if p.Detour > 0 {
-		dir = -1
+		return -1
 	}
+	return 1
+}
+
+func (p *Player) nearbyRoad() []roadSpot {
+	dir := p.direction()
 	spots := make([]roadSpot, 0, placementRange*2)
 	front, back := p.Pos, p.Pos
 	for n := 1; n <= placementRange; n++ {

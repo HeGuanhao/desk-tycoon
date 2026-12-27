@@ -19,7 +19,7 @@ export function currentProperty(anchor) {
 }
 export function landingCardReady(id) {
   const anchor = S.cat.sites[me()?.pos]?.anchor
-  if (anchor == null || !currentProperty(anchor) || game().used || !S.room.hand?.includes(id)) return false
+  if (anchor == null || !currentProperty(anchor) || !S.room.hand?.includes(id)) return false
   return id === 'take' && game().phase === 'take' && me().cash >= game().cost
 }
 
@@ -68,15 +68,15 @@ export function nearbyRoad(player, plots, returnRoad = {}) {
   return result
 }
 export const directionLabel = (offset) => (offset > 0 ? '前方 ' : '后方 ') + Math.abs(offset) + ' 格'
-export const movementCard = (id) => id === 'plan' || id === 'bike' || id === 'car'
 export function toolReady(id) {
   if (!mine() || !S.room.hand?.includes(id)) return false
   const g = game()
   if (g.phase === 'debt' || g.phase === 'bail') return false
-  if (id === 'steal') return !g.used && g.theft?.amount > 0 && ['roll', 'buy', 'upgrade'].includes(g.phase)
-  if (id === 'build') return !g.upgradeUsed
+  if (id === 'steal') return g.theft?.amount > 0 && ['roll', 'buy', 'upgrade'].includes(g.phase)
+  if (id === 'clean') return rollable() && !!g.cleanTargets?.length
+  if (id === 'build') return true
   if (id === 'take') return landingCardReady(id)
-  return rollable() && (movementCard(id) || !g.used)
+  return rollable()
 }
 
 export function stopText(pos) {
@@ -117,9 +117,17 @@ export function directTool(id) {
 }
 export function aimChoices(id = S.aim) {
   if (id === 'eventLot') return mine() ? eventLots(game(), S.cat.sites) : []
-  if (!id || id === 'steal' || !toolReady(id)) return []
+  if (!id || id === 'steal' || id === 'clean' || !toolReady(id)) return []
   if (id === 'plan') return pathChoices(me(), game().plots, 6, game().returnRoad)
   return landChoices(id).filter(({ pos }) => id !== 'build' || game().plots[pos].upgradeCost <= me().cash)
+}
+// An upgrade can target a distant building the player has already framed.
+// Only explicit previous/next navigation should move the camera in this mode.
+export function aimFocus(id, list, origin, zoom, small) {
+  if (id === 'build' || !list.length) return null
+  if (id === 'plan' && (small || zoom > 112))
+    return { pos: origin, zoom: small, stops: list.map((item) => item.pos) }
+  return zoom > 112 ? { pos: list[0].offset ? origin : list[0].pos, zoom: false } : null
 }
 export function aimResult(pos, isLot = false) {
   if (S.aim === 'wreck' && !isLot) return null

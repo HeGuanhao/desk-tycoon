@@ -2,26 +2,32 @@ package game
 
 import "slices"
 
-// Keep a normal purchase within reach. Don't invest the cash we may need
-// to visit a hotel or buy property on the next six squares.
+// Leave cash for reachable properties before chaining upgrades or trading.
+// Use the same one-way exits and roadblocks as the actual movement.
 func (g *Game) botReserve() int {
 	p := &g.Players[g.Current]
 	if g.Round == g.Rounds {
 		return 0
 	}
-	reserve := 110_000
-	for _, spot := range p.nearbyRoad() {
-		if spot.offset < 0 {
-			continue
-		}
-		if spot.pos < Loop {
-			i := Sites[spot.pos].Anchor
+	reserve := 160_000
+	pos, dir := p.Pos, p.direction()
+	reach := 6
+	if g.Phase == "roll" {
+		reach = p.botReach()
+	}
+	for step := 1; step <= reach; step++ {
+		pos = next(pos, dir)
+		if pos < Loop {
+			i := Sites[pos].Anchor
 			b := g.Plots[i]
+			if g.Phase == "roll" && b.Owner < 0 && Sites[i].Land() {
+				reserve = max(reserve, g.ask(i))
+			}
 			if b.Owner >= 0 && b.Owner != g.Current && b.Building == "hotel" {
 				reserve = max(reserve, 2*b.Rent)
 			}
 		}
-		if g.roadAt(spot.pos).blocks() {
+		if g.roadAt(pos).blocks() {
 			break
 		}
 	}
@@ -177,7 +183,7 @@ func (g *Game) botShop(reserve int) Action {
 		return Action{Type: "skip"}
 	}
 	value := map[string]int{
-		"plan": 85, "pass": 65, "proof": 52, "bail": 50, "build": 24, "meet": 44, "pit": 44,
+		"plan": 85, "pass": 65, "proof": 52, "bail": 50, "clean": 18, "build": 24, "meet": 44, "pit": 44,
 		"bike": 49, "car": 53, "reverse": 34, "guard": 18, "take": 25, "lower": 29, "wreck": 22, "steal": 40,
 	}
 	if p.Cash < 900_000 {
@@ -215,6 +221,9 @@ func (g *Game) botShop(reserve int) Action {
 				value["take"] += 22
 			}
 		}
+	}
+	if g.botNeedsClean() {
+		value["clean"] += 70
 	}
 	if g.botTarget("meet") >= 0 {
 		value["meet"] += 28

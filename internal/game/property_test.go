@@ -100,7 +100,7 @@ func TestLegacyTakeoverPromptIsRepricedOnce(t *testing.T) {
 	}
 }
 
-func TestLandingCardsRespectActiveItemLimit(t *testing.T) {
+func TestLandingCardsAfterPlannedMove(t *testing.T) {
 	g := fresh()
 	owned(g, 2, 0, 1, "house")
 	g.Players[0].Hand = []string{"plan", "build"}
@@ -108,14 +108,19 @@ func TestLandingCardsRespectActiveItemLimit(t *testing.T) {
 	rejectProperty(t, g, Action{Type: "card", Card: "build", Arg: 2})
 	check(t, g, Action{Type: "accept"})
 	if g.Players[0].Cash != StartCash-g.site(2).Price*70/100 || !g.Players[0].has("build") {
-		t.Fatal("second card used")
+		t.Fatal("ordinary landing upgrade consumed a remote upgrade card")
 	}
 	g = fresh()
 	owned(g, 2, 1, 1, "house")
 	g.Players[0].Hand = []string{"plan", "take"}
 	check(t, g, Action{Type: "card", Card: "plan", Arg: 2})
-	if g.Current != 1 || g.Players[0].Cash >= StartCash || !g.Players[0].has("take") {
-		t.Fatal("second card preempted rent")
+	price := g.takeoverCost(2)
+	if g.Phase != "take" || g.Current != 0 || g.Players[0].Cash != StartCash {
+		t.Fatal("missing takeover after planned move")
+	}
+	check(t, g, Action{Type: "card", Card: "take", Arg: 2})
+	if g.Current != 1 || g.Players[0].Cash != StartCash-price || g.Plots[2].Owner != 0 || len(g.Players[0].Hand) != 0 {
+		t.Fatal("wrong takeover settlement")
 	}
 }
 

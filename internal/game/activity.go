@@ -216,8 +216,15 @@ func (g *Game) settleAction() {
 		r.Cash = [4]int{}
 		records := g.Log[m.LogStart:]
 		if i := m.UpgradeLog; i >= m.LogStart && i < start {
-			// A remote upgrade already has its own receipt.
-			records = append(slices.Clone(g.Log[m.LogStart:i]), g.Log[i+1:]...)
+			// Every remote upgrade has a separate receipt. Old saves only
+			// identified the first one by index, before records had Card.
+			records = slices.Clone(g.Log[m.LogStart:i])
+			for _, entry := range g.Log[i+1 : start] {
+				if entry.Card != "build" {
+					records = append(records, entry)
+				}
+			}
+			records = append(records, g.Log[start:]...)
 		}
 		r.collect(records)
 	}
@@ -298,6 +305,9 @@ func (g *Game) finishAction() {
 		} else if t.card == "reverse" {
 			r.Other = t.arg
 			r.Pos = g.Players[t.arg].Pos
+		} else if t.card == "clean" {
+			r.Pos = g.Players[r.Who].Pos
+			r.Text = r.Notes[0].Text
 		} else if t.card == "pit" || t.card == "meet" {
 			r.Pos = t.arg
 			r.Text = r.Notes[len(r.Notes)-1].Text

@@ -1,6 +1,20 @@
 // The same miniature appears on the card, in the shop and on its detail page.
 // Plain fills keep the drawings self-contained when several copies share a page.
 const art = {
+  clean: `<g transform="rotate(6 42 35)">
+    <rect x="6" y="8" width="72" height="55" rx="10" fill="#ac5b25"/>
+    <rect x="6" y="5" width="72" height="55" rx="10" fill="#ffc954"/>
+    <rect x="10" y="9" width="64" height="47" rx="7" fill="#0b947d" stroke="#fff2ba" stroke-width="1.5"/>
+    <path d="m40 33 18-17" stroke="#a8581b" stroke-width="7"/>
+    <path d="m40 31 18-17" stroke="#ffda62" stroke-width="6"/>
+    <path d="m43 28 14-14" stroke="#fff5bc" stroke-width="1.6"/>
+    <path d="m36 29 8 8-7 14q-13 0-19-13z" fill="#ffd35b" stroke="#ac6020" stroke-width="2"/>
+    <path d="m24 42 9-5m-4 10 8-8m-3 10 6-8" fill="none" stroke="#dd8821" stroke-width="2.4"/>
+    <path d="m35 28 11 10" stroke="#9e541d" stroke-width="7"/>
+    <path d="m35 27 11 10" stroke="#ffbb30" stroke-width="5"/>
+    <path d="m35 26 10 9" stroke="#fff5bd" stroke-width="1.8"/>
+    <path d="m28 13 2.2 6.2L37 22l-6.8 2.3L28 31l-2.5-6.7L19 22l6.5-2.8zM60 32l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" fill="#ffe68a"/>
+  </g>`,
   bail: `<g transform="rotate(-7 42 36)">
     <rect x="5" y="10" width="74" height="52" rx="9" fill="#97501c"/>
     <rect x="5" y="7" width="74" height="52" rx="9" fill="#ffce62"/>

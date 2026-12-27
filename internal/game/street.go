@@ -119,9 +119,6 @@ func (g *Game) defend(pos int) error {
 	if !canonical(pos) || g.Plots[pos].Owner != g.Current || g.Plots[pos].Due <= 0 {
 		return errors.New("该地块没有待处理的拆楼卡")
 	}
-	if g.Used {
-		return errors.New("申诉需要本期的道具次数")
-	}
 	cost := g.site(pos).Price / 2
 	if g.Players[g.Current].Cash < cost {
 		return errors.New("申诉资金不足")

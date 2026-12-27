@@ -120,7 +120,7 @@ export function showResult(host, g, r, manual) {
   const credits = landingIncome(r, entries)
   const text = markerLabel(g, r, credits) || credits
   if (!manual && !text) return
-  const roadOnly = r.kind === 'card' && ['reverse', 'meet', 'pit', 'steal'].includes(r.card)
+  const roadOnly = r.kind === 'card' && ['reverse', 'meet', 'pit', 'steal', 'clean'].includes(r.card)
   const pos = r.pos
   if (pos == null || pos < 0 || pos > 129) return
   const changed = r.changes?.[0]?.pos

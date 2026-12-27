@@ -5,13 +5,15 @@ package game
 import "fmt"
 
 const (
-	StartCash   = 3_000_000
-	Salary      = 160_000
-	HandLimit   = 6
-	Lot         = 10
-	TicketPrice = 10_000
-	Numbers     = 99
-	Loop        = 120
+	StartCash     = 3_000_000
+	Salary        = 80_000
+	ReverseSalary = 50_000
+	StopSalary    = 150_000
+	HandLimit     = 6
+	Lot           = 10
+	TicketPrice   = 10_000
+	Numbers       = 99
+	Loop          = 120
 	// The two five-step branches use virtual positions outside the loop.
 	Hospital     = Loop
 	Jail         = Loop + 5
@@ -97,7 +99,7 @@ func makeBoard() (a [Loop]Site) {
 			a[i].Kind, a[i].Name, a[i].Note = kind, name, note
 		}
 	}
-	add("pay", "财务中心", "正向经过领薪 16 万、2 道具点和一件道具，停留再领 6 万", 0)
+	add("pay", "财务中心", "开局不发薪。停在此处领 15 万，正向经过领 8 万，反向经过领 5 万，三者不叠加。正向另领 2 道具点和一件随机道具。", 0)
 	add("shop", "道具商店", "到店领 3 道具点。点选即买，每次最多 3 件，同款限 1 件。第 2、3 件分别加 1、2 点。", 7, 31, 36, 59, 78, 105, 119)
 	add("event", "随机事件", "随机发生一条园区事件", 5, 26, 42, 52, 64, 71, 91, 98, 104, 106)
 	add("supply", "后勤补给", "三件道具中免费领取一件", 11, 27, 69, 72, 90)
@@ -180,12 +182,13 @@ type Tool struct {
 }
 
 var Tools = map[string]Tool{
-	"plan":    {"指定步数卡", "代替掷骰，选 1–6 格立即出发。用过其他道具也能指定步数，遇到路障会提前停下。", "steps"},
+	"plan":    {"指定步数卡", "代替掷骰，选 1–6 格立即出发。每回合只移动一次，遇到路障会提前停下。", "steps"},
 	"bike":    {"自行车", "消耗一张自行车卡，掷两颗骰子，走 2–12 格。", ""},
 	"car":     {"汽车", "消耗一张汽车卡，掷三颗骰子，走 3–18 格。", ""},
+	"clean":   {"清洁卡", "掷骰前，按当前行进方向清除前方 1–15 格内全部礼包、红包、路障和地雷。清理不会领取奖励，也不会触发陷阱。没有目标时保留卡片。", "sweep"},
 	"meet":    {"路障", "在前方或后方 1–6 格放置，不限产权。拦停第一个经过的人，包括自己，随后立即消失。被截停也会触发稽查岗和急诊入口。", "road"},
-	"build":   {"指定升级卡", "自己回合任选一宗自有地产，按正常费用升一级。无主地必须先落脚购买。每回合一次，不占掷骰或其他用卡次数。", "upgrade"},
-	"take":    {"强制收购卡", "停在对手任意等级的住宅、宾馆、加油站或研究中心，可支付基础地价的 130% 加已有楼层的升级费，保留楼级，免去本次费用与停留。公园和待拆建筑除外，占用主动道具次数。", "landing"},
+	"build":   {"指定升级卡", "自己回合任选一宗自有地产，按正常费用升一级。无主地必须先落脚购买。可连续用多张，每张升一级，不消耗移动机会。", "upgrade"},
+	"take":    {"强制收购卡", "停在对手任意等级的住宅、宾馆、加油站或研究中心，可支付基础地价的 130% 加已有楼层的升级费，保留楼级，免去本次费用与停留。公园和待拆建筑除外。", "landing"},
 	"pass":    {"免租卡", "自动抵扣一次住宅租金或一天房费，不能抵扣加油费。", "passive"},
 	"reverse": {"反向卡", "切换自己或一名对手的行进方向，持续到下次反向。用卡后仍可掷骰，回程支路始终单向。", "player"},
 	"bail":    {"保释卡", "住院、入狱或入住宾馆时，可选择付 5 万免去本次全部停留。仍会转移到医院或监狱，宾馆房费另付，每张免租卡抵一天。免处罚卡优先。", "passive"},
@@ -196,7 +199,7 @@ var Tools = map[string]Tool{
 	"steal":   {"偷窃卡", "自动选最近的在场对手，同距按座次。偷取 5 万加对方每宗房产 1 万，最多 20 万。现金不足只拿现有现金，不卖资产。掷骰前可用，买地或升级差钱时也可补足。", "nearest"},
 	"guard":   {"防拆盾", "自动抵挡一次拆除、降层或街区改造，每张保护一宗地。", "passive"},
 }
-var allCards = []string{"plan", "bike", "car", "meet", "build", "take", "pass", "reverse", "proof", "pit", "lower", "guard", "wreck", "steal", "bail"}
+var allCards = []string{"plan", "bike", "car", "meet", "build", "take", "pass", "reverse", "proof", "pit", "lower", "guard", "wreck", "steal", "bail", "clean"}
 
 func (g *Game) cards() []string {
 	var out []string
@@ -262,6 +265,7 @@ func Catalog() any {
 	return map[string]any{
 		"events": EventBook, "eventMS": EventMS,
 		"cityInterval": CityInterval, "cityBook": CityBook, "showTimes": BulletinMS, "monthLength": MonthLength, "encouragement": encouragement,
+		"cleanRange": CleanRange, "cleanNames": cleanNames,
 		"bailFee": BailFee, "shopLimit": ShopLimit, "rentCaps": rentCaps, "fuelStep": FuelStep, "pointPrices": PointPrices, "shopBonus": ShopBonus, "mayorInterval": MayorInterval, "mayorPoints": MayorPoints, "mayorCash": MayorCash, "startPoints": StartPoints, "cards": allCards, "sites": Sites, "streets": Streets, "districts": Districts, "tools": Tools, "history": History, "stocks": Stocks,
 		"buildings": Buildings, "rentRates": rentRates, "hazards": Hazards, "ticketPrice": TicketPrice, "numbers": Numbers, "rules": DefaultRules(),
 		"ticketLimit": TicketLimit, "jackpotBase": JackpotBase, "drawInterval": DrawInterval, "shareLimit": ShareLimit, "priceLimit": PriceLimit, "shockLimit": ShockLimit,

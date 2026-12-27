@@ -70,12 +70,13 @@ try {
     if (-not $url) { throw 'Server startup timed out.' }
     $config = $client.GetStringAsync("$url/api/config").GetAwaiter().GetResult() | ConvertFrom-Json
     if ($config.catalog.sites.Count -ne 120 -or $config.catalog.numbers -ne 99) { throw 'Invalid game data.' }
-    if ($config.catalog.events.Count -lt 110 -or $config.catalog.eventMS -ne 3000) { throw 'Incomplete event catalogue.' }
+    if ($config.catalog.events.Count -lt 112 -or $config.catalog.eventMS -ne 3000) { throw 'Incomplete event catalogue.' }
     if ($config.catalog.startCash -ne 3000000 -or $config.catalog.mayorCash -ne 300000 -or $config.catalog.mayorPoints -ne 3 -or
         $config.catalog.mayorInterval -ne 10 -or $config.catalog.takeoverPercent -ne 130 -or $config.catalog.inspectionBonus -ne 30000 -or
-        $config.catalog.cards.Count -ne 15 -or $config.catalog.cards -notcontains 'steal' -or
+        $config.catalog.cards.Count -ne 16 -or $config.catalog.cards -notcontains 'steal' -or
         $config.catalog.cards -notcontains 'bail' -or $config.catalog.pointPrices.bail -ne 3 -or $config.catalog.bailFee -ne 50000 -or
-        $config.catalog.events.id -notcontains 'bail') { throw 'Unexpected economy or tools.' }
+        $config.catalog.cards -notcontains 'clean' -or $config.catalog.pointPrices.clean -ne 3 -or $config.catalog.cleanRange -ne 15 -or
+        $config.catalog.events.id -notcontains 'clean' -or $config.catalog.events.id -notcontains 'bail') { throw 'Unexpected economy or tools.' }
     if ($config.catalog.cityBook.Count -ne 12 -or $config.catalog.cityInterval -ne 7 -or $config.catalog.showTimes.month -lt 1000) { throw 'Incomplete news and monthly summaries.' }
     if ($config.catalog.buildings.Count -ne 4 -or $config.catalog.buildings.id -notcontains 'lab' -or
         $config.catalog.shopLimit -ne 3 -or $config.catalog.monthLength -ne 30 -or $config.catalog.encouragement -ne 50000) {
@@ -88,7 +89,7 @@ try {
             throw "Missing event illustration: $($event.id)"
         }
     }
-    foreach ($path in @('/', '/app.js', '/vendor/three.module.min.js', '/table-renderer.js', '/construction.js', '/targeting.js', '/sound.js', '/lottery-crew.webp', '/updates.js', '/updates.css', '/events.js', '/events.css', '/backups.js', '/backups.css',
+    foreach ($path in @('/', '/app.js', '/vendor/three.module.min.js', '/table-renderer.js', '/construction.js', '/targeting.js', '/movement-notice.js', '/item-art.js', '/sound.js', '/lottery-crew.webp', '/updates.js', '/updates.css', '/events.js', '/events.css', '/backups.js', '/backups.css',
         '/character-preview.js', '/roles.js', '/special-voices.js', '/journal.js', '/preferences.js', '/problems.js',
         '/manual.html', '/manual.css', '/manual.js', '/manual.md', '/newspaper.js', '/newspaper.css',
         '/city.webp', '/rounds.css', '/bulletins.js', '/reactions.js', '/gardens.js', '/tariffs.js',

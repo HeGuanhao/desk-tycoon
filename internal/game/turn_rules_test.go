@@ -224,16 +224,15 @@ func TestPaidUpgradeReceiptsAndPendingDecisions(t *testing.T) {
 		}
 	}
 	g = continueGame(t, g)
+	check(t, g, Action{Type: "card", Card: "build", Arg: 109})
+	if g.Plots[108].Level != 3 || g.Phase != "buy" || len(g.Players[0].Hand) != 0 {
+		t.Fatal("second upgrade lost the pending purchase")
+	}
+	g = continueGame(t, g)
 	rejectProperty(t, g, Action{Type: "card", Card: "build", Arg: 108})
 	check(t, g, Action{Type: "accept"})
-	if len(g.Activity) != 2 || g.Activity[0].Cash[0] != -fee || g.Activity[1].Cash[0] != -price || g.Activity[1].Paid != price || g.Players[0].Worth != pre {
+	if len(g.Activity) != 3 || g.Activity[0].Cash[0] != -fee || g.Activity[1].Cash[0] != -fee || g.Activity[2].Cash[0] != -price || g.Activity[2].Paid != price || g.Players[0].Worth != pre {
 		t.Fatalf("charge counted twice: %+v", g.Activity)
-	}
-	g.Current = 0
-	g.begin()
-	check(t, g, Action{Type: "card", Card: "build", Arg: 109})
-	if g.Used || g.Plots[108].Level != 3 || g.Phase != "roll" {
-		t.Fatal("invalid upgrade")
 	}
 }
 func TestPaidUpgradeRefusalIsAtomicAndCanStillSkip(t *testing.T) {

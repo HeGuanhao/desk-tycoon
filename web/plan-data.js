@@ -214,7 +214,7 @@ export function example(c) {
     pot: c.jackpotBase + 13 * c.ticketPrice,
     ranking: [0, 1, 2, 3].sort((a, b) => players[b].worth - players[a].worth),
     log: [
-      { round: 6, who: 2, text: '经过财务中心，发放薪资', delta: 160000 },
+      { round: 6, who: 2, text: '正向经过财务中心，领取薪资及 2 道具点', delta: 80000 },
       { round: 6, who: 3, text: '购入滨河街 3 号，建成住宅', delta: -220000 },
       { round: 6, who: 1, text: '买入汇金商业 10 股', delta: -12000 },
       { round: 7, who: -1, text: '园区路况已更新', delta: 0 },
