@@ -80,7 +80,10 @@ func (g *Game) buyTickets(a Action) error {
 }
 
 func (g *Game) giftTicket() {
-	g.awardTicket(g.Current)
+	if g.awardTicket(g.Current) != "" {
+		r := &g.Log[len(g.Log)-1]
+		r.Text = "路边赠票 · " + r.Text
+	}
 }
 
 func (g *Game) awardTicket(who int) string {
@@ -121,15 +124,15 @@ func (g *Game) draw() {
 		g.Guarantee += JackpotBase
 		g.Pot = g.Guarantee + g.Stakes
 		if g.Round+DrawInterval <= g.Rounds {
-			g.notice(-1, 0, "彩票开出 %02d 号，无人中奖。所有号码保留，保底加 10 万，下期奖池 %d", num, g.Pot)
+			g.notice(-1, 0, "彩票开出 %02d 号，无人中奖。所有号码保留，保底加 10 万，下期奖池 %d", num, g.Pot).Topic = "draw"
 		} else {
-			g.notice(-1, 0, "彩票开出 %02d 号，本局最后一次开奖无人中奖", num)
+			g.notice(-1, 0, "彩票开出 %02d 号，本局最后一次开奖无人中奖", num).Topic = "draw"
 		}
 		return
 	}
 	result.Winners = 1
 	result.Hits[winner] = 1
-	g.change(winner, g.Pot, "彩票开出 %02d 号，独得全部奖金", num)
+	g.change(winner, g.Pot, "彩票开出 %02d 号，独得全部奖金", num).Topic = "draw"
 	for i := range g.Players {
 		g.Players[i].Tickets = nil
 	}

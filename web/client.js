@@ -77,7 +77,9 @@ function reset(reason = '') {
   S.code = ''
   S.mode = 'new'
   S.sub = 'events'
+  S.feedOpen = false
   S.feedPlayer = -1
+  S.feedType = 'all'
   S.filter = 'all'
   S.ownerFilter = null
   setRules(S.setup)

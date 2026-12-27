@@ -100,7 +100,7 @@ func (g *Game) decideProperty(a Action) error {
 		}
 		p.remove(a.Card)
 		g.Used = true
-		g.notice(g.Current, 0, "在%s使用%s", s.Name, Tools[a.Card].Name)
+		g.notice(g.Current, 0, "使用%s，收购 %s 的%s", Tools[a.Card].Name, g.Players[b.Owner].Name, s.Name).usedCard("take", b.Owner).Plot = s.Anchor
 		g.cardEffect(g.Current, "take", "从%s收购%s，保留 %d 级，支付 %d", g.Players[b.Owner].Name, s.Name, b.Level, cost)
 	default:
 		return errors.New("请先处理本次停留的地块")
@@ -161,7 +161,8 @@ func (g *Game) upgradeWithCard(pos int) error {
 	}
 	p.remove("build")
 	g.UpgradeUsed = true
-	g.paidFloor(i)
+	receipt := g.paidFloor(i)
+	receipt.usedCard("build").Text = "使用指定升级卡，" + receipt.Text
 	r := TurnResult{Kind: "upgrade", Card: "build", Who: who, Other: -1, Pos: i, Round: g.Round,
 		Serial: g.Serial, Before: before.Level, PriorRent: before.Rent, Paid: fee}
 	r.estate(g, i)
@@ -173,11 +174,11 @@ func (g *Game) upgradeWithCard(pos int) error {
 	return nil
 }
 
-func (g *Game) paidFloor(i int) {
+func (g *Game) paidFloor(i int) *Record {
 	cost := g.improvementCost(i)
 	g.Plots[i].Invested += cost
 	g.addFloor(i)
-	g.plotChange(g.Current, i, -cost, "%s 升至 %d 级", Sites[i].Name, g.Plots[i].Level)
+	return g.plotChange(g.Current, i, -cost, "%s 升至 %d 级", Sites[i].Name, g.Plots[i].Level)
 }
 
 // Event grants have the same book value as paid floors, but are not refundable.

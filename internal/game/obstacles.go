@@ -71,6 +71,18 @@ type TrapHit struct {
 	Protected bool   `json:"protected,omitempty"`
 }
 
+func (g *Game) trapLabel(hit *TrapHit) string {
+	name := Tools[hit.Card].Name
+	if hit.By < 0 || hit.By >= len(g.Players) {
+		return name
+	}
+	by := g.Players[hit.By].Name
+	if hit.By == g.Current {
+		by = "自己"
+	}
+	return by + "放置的" + name
+}
+
 // Consume the physical square before resolving the underlying property,
 // branch, immunity or any action that can end this turn.
 func (g *Game) stopAtBlock(pos int) *TrapHit {
@@ -151,7 +163,7 @@ func (g *Game) placeObstacle(card string, pos int) error {
 		way, offset = "后方", -offset
 	}
 	msg := fmt.Sprintf("在%s %d 格（%s）放置%s", way, offset, g.roadName(pos), Tools[card].Name)
-	g.notice(g.Current, 0, "%s", msg)
+	g.notice(g.Current, 0, "%s", msg).usedCard(card)
 	g.cardEffect(g.Current, card, "%s", msg)
 	return nil
 }

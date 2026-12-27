@@ -4,6 +4,7 @@ import { freshIssues, cityMarkup, monthMarkup, productionSummary } from './newsp
 import { drawMarkup, freshDraws, freshStays, stayMarkup } from './bulletins.js'
 import { itemArt } from './item-art.js'
 import { portrait } from './people.js'
+import { oldEventTitle } from './journal.js'
 
 export function reversalTargets(g, you, can) {
   return g.players
@@ -137,6 +138,20 @@ export function storyMarkup({ event, info, actor, ms }) {
     </div>
     <div class="story-clock" aria-hidden="true"></div>
   </article>`
+}
+
+// Read the original result from the permanent journal even when the
+// short animation queue has moved on. No new draw, payout, or voice.
+export function journalEvent(g, index) {
+  const row = g?.log?.[index]
+  const title = oldEventTitle(row)
+  const info = S.cat?.events?.find((item) => row?.event ? item.id === row.event : title && item.title === title)
+  const actor = g?.players?.[row?.who]?.name
+  if (!info || !actor) return ['随机事件', '<p>找不到这条事件记录。</p>']
+  const prefix = info.title + ' · '
+  const result = row.text.startsWith(prefix) ? row.text.slice(prefix.length) : row.text
+  const event = { round: row.round, who: row.who, result }
+  return ['事件回看', `<div class="journal-story">${storyMarkup({ event, info, actor, ms: 0 })}</div>`]
 }
 
 // Effects have their own IDs because several cards can share a move serial

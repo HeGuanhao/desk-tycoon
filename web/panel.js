@@ -129,6 +129,16 @@ export function panel() {
     return panelHeading() + '<div id="holding" class="demo-holding" data-focus="-1" hidden></div>' + lobby()
   const g = r.game,
     p = g.players[g.current]
+  if (S.feedOpen) {
+    const own = !r.paused && g.current === r.you && g.phase !== 'done' && !r.members[r.you].auto
+    const status = g.phase === 'done' ? '已结算' : r.paused ? '已暂停' : own ? '轮到你了' : esc(p.name) + ' 行动中'
+    return panelHeading() + `<div class="panel-body feed-open">
+      ${button('feedToggle', `${icon('left', 15)} 返回操作 <span>第 ${pad(g.round)} 期 · ${status}</span>`,
+        'feed-back' + (own ? ' my-turn' : ''), 'aria-expanded="true"')}
+      ${r.saveFailed ? '<p class="callout warn">[DT-D201] 本机存档写入失败，请检查存档目录。</p>' : ''}
+      ${feed(g)}
+    </div>`
+  }
   const target = g.phase === 'done' ? g.ranking[0] : g.current
   const order = g.players.map((_, i) => (i + (g.first || 0)) % g.players.length)
   return (
@@ -367,7 +377,7 @@ export function feed(g) {
   const seat = g?.players[S.feedPlayer] ? S.feedPlayer : -1
   const picker = comments
     ? ''
-    : `<select id="feed-player" aria-label="按玩家筛选近期动态" title="${seat < 0 ? '全部玩家' : '只看 ' + esc(g.players[seat].name)}">
+    : `<select id="feed-player" aria-label="按玩家筛选近期动态" title="${seat < 0 ? '全部玩家' : '与 ' + esc(g.players[seat].name) + ' 有关的动态和全员公告'}">
        <option value="-1"${seat < 0 ? ' selected' : ''}>全部玩家</option>
        ${g.players.map((p, i) => `<option value="${i}"${i === seat ? ' selected' : ''}>${esc(p.name)}${i === r.you ? '（我）' : ''}</option>`).join('')}
       </select>`
@@ -377,7 +387,8 @@ export function feed(g) {
   return `<section class="feed"><div class="feed-title">
       ${g ? button('events', '近期动态', comments ? '' : 'selected-feed') : ''}
       ${button('comments', '批注' + (all.length ? ' ' + all.length : ''), comments ? 'selected-feed' : '')}
-      ${picker}${g ? ib('tab:logs', 'list', '全部流水', 16) : ''}</div>
+      ${picker}${g && !S.feedOpen ? button('feedToggle', '展开' + icon('up', 13), 'feed-expand', 'title="展开动态与批注" aria-expanded="false"') : ''}
+      ${g ? ib('tab:logs', 'list', '全部流水', 16) : ''}</div>
     ${comments ? '<div class="feed-items">' + notes + '</div>' : journal(g, seat)}
     ${comments ? `<div class="comment-box"><input maxlength="60" id="comment" placeholder="添加房间批注…" value="${esc(S.comment)}">${ib('post', 'plane', '发送批注')}</div>` : ''}
   </section>`

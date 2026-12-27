@@ -171,13 +171,16 @@ var logDir string
 var trayEnabled = flag.Bool("tray", runtime.GOOS == "windows" && (len(os.Args) == 1 || desktop == "1"), "在 Windows 通知区域显示托盘图标")
 
 type trayOptions struct {
-	open       func()
-	manual     func()
-	saveExit   func() error
-	warn       func(string)
-	saving     bool
-	updates    func()
-	updateText func() string
+	profile     string
+	predecessor uintptr
+	initialOpen bool
+	open        func()
+	manual      func()
+	saveExit    func() error
+	warn        func(string)
+	saving      bool
+	updates     func()
+	updateText  func() string
 }
 
 func startupError(code, format string, args ...any) {
@@ -227,6 +230,18 @@ func main() {
 	}
 	logDir = *data
 	profile := profileID(*data)
+	var predecessor uintptr
+	if *trayEnabled {
+		release, previous, err := claimTray(profile, *open)
+		if err != nil {
+			startupError(diagnostic.Instance, "无法确认游戏托盘状态，请检查是否已有游戏正在运行。%v", err)
+		}
+		if release == nil {
+			return
+		}
+		defer release()
+		predecessor = previous
+	}
 	var listener net.Listener
 	for {
 		var err error
@@ -314,8 +329,10 @@ func main() {
 		return nil
 	}
 	launch := func() { go openBrowser(url) }
+	closeTray := func() {}
 	if *trayEnabled {
 		options := trayOptions{
+			profile: profile, predecessor: predecessor, initialOpen: *open && !resuming,
 			open: launch, manual: func() { go openBrowser(url + "/manual.html") }, saveExit: saveExit, warn: showProblem,
 			saving: *data != "" && *data != "off",
 		}
@@ -336,7 +353,8 @@ func main() {
 				return "检查更新 · " + version
 			}
 		}
-		closeTray, err := startTray(options)
+		var err error
+		closeTray, err = startTray(options)
 		if err != nil {
 			_ = listener.Close()
 			startupError(diagnostic.Tray, "无法在 Windows 通知区域显示工位大亨。请检查资源管理器是否正常运行，或用 -tray=false 在命令行启动。\n%v", err)
@@ -346,6 +364,7 @@ func main() {
 	if desktop == "1" && runtime.GOOS == "windows" && *data != "" && *data != "off" {
 		endSession, interrupted, err := diagnostic.Begin(*data, version)
 		if err != nil {
+			closeTray() // startupError exits without running deferred cleanup.
 			startupError(diagnostic.Data, "无法写入游戏数据，请检查 %s 目录权限和可用空间。%v", *data, err)
 		}
 		defer endSession()
@@ -402,6 +421,7 @@ func main() {
 		case err := <-service.served:
 			if err != nil && err != http.ErrServerClosed {
 				_ = app.SaveAndStop()
+				closeTray()
 				startupError(diagnostic.Server, "服务已停止，%v", err)
 			}
 			return

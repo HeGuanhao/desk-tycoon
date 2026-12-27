@@ -126,6 +126,7 @@ func (g *Game) resolveTarget(i int) error {
 	if !slices.Contains(g.targetOptions(), i) {
 		return errors.New("请选择有效的对手或大地")
 	}
+	start := len(g.Log)
 	other, protected := i, false
 	if g.Choice == "convert" {
 		old := g.Plots[i%Loop]
@@ -149,6 +150,13 @@ func (g *Game) resolveTarget(i int) error {
 		} else {
 			protected = true
 			g.bulletin("%s 使用免处罚卡，免去停留", g.Players[i].Name)
+		}
+	}
+	if n := len(g.Events); n > 0 && g.Events[n-1].Pending && g.Events[n-1].Serial == g.Serial {
+		r := g.eventRecord(g.Events[n-1].ID, start)
+		r.include(other)
+		if g.Choice == "convert" || g.Choice == "park" {
+			r.Plot = i % Loop
 		}
 	}
 	g.completeEvent(other, protected)

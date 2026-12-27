@@ -58,11 +58,13 @@ func (g *Game) move(steps int, dice []int) {
 		if p.Pos == 0 && dir > 0 {
 			p.Points += 2
 			g.collectIncome("salary", Salary, "经过财务中心，发放薪资及 2 道具点")
-			g.gift(g.randomCard())
+			g.gift("财务中心", g.randomCard())
 		}
 		if hit := g.stopAtBlock(p.Pos); hit != nil {
 			m.Blocked, m.Trap = true, hit
-			g.notice(g.Current, 0, "遇到路障，停在%s，路障已撤除", g.roadName(p.Pos))
+			r := g.notice(g.Current, 0, "遇到%s，停在%s，路障已撤除", g.trapLabel(hit), g.roadName(p.Pos))
+			r.include(hit.By)
+			r.Topic = "trap"
 			break
 		}
 	}
@@ -136,14 +138,21 @@ func (g *Game) resolveLanding(direction int, exact bool) (pending bool) {
 		case "cash":
 			g.collectIncome("packet", 80_000, "路边红包，收到项目奖金")
 		case "bag":
-			g.gift(g.randomCard())
+			g.gift("路边礼盒", g.randomCard())
 		case "ticket":
 			g.giftTicket()
 		case "pit":
 			if m := g.Last; m != nil && m.Serial == g.Serial && m.Who == g.Current && m.To == p.Pos {
 				m.Trap = hit
 			}
-			if g.detain("hospital", "踩中地雷，地雷已消耗") {
+			start := len(g.Log)
+			stopped := g.detain("hospital", "踩中"+g.trapLabel(hit)+"，地雷已消耗")
+			if len(g.Log) > start {
+				r := &g.Log[len(g.Log)-1]
+				r.include(hit.By)
+				r.Topic = "trap"
+			}
+			if stopped {
 				return false
 			}
 			hit.Protected = true
@@ -231,7 +240,7 @@ func (g *Game) detainAt(who int, status, reason string) bool {
 	p := &g.Players[who]
 	if p.remove("proof") {
 		g.cardEffect(who, "proof", "%s，免于本次停留", reason)
-		g.notice(who, 0, "%s，使用免处罚卡，免于停留", reason)
+		g.notice(who, 0, "%s，使用免处罚卡，免于停留", reason).usedCard("proof", g.Current)
 		return false
 	}
 	dest, label := Jail, "入狱"
@@ -315,8 +324,10 @@ func (g *Game) refreshHazards() {
 	}
 }
 
-func (g *Game) gift(card string) {
+func (g *Game) gift(source, card string) {
 	g.awardCard(g.Current, card)
+	r := &g.Log[len(g.Log)-1]
+	r.Text = source + " · " + r.Text
 }
 
 func (g *Game) awardCard(who int, card string) string {
@@ -377,7 +388,7 @@ func (g *Game) useTool(card string, arg int) error {
 			dice = 3
 		}
 		p.remove(card)
-		g.notice(g.Current, 0, "使用%s", Tools[card].Name)
+		g.notice(g.Current, 0, "使用%s卡，掷 %d 颗骰子", Tools[card].Name, dice).usedCard(card)
 		g.cardEffect(g.Current, card, "使用 1 张%s卡，掷 %d 颗骰子", Tools[card].Name, dice)
 		g.dice(dice, 1)
 		return nil
@@ -418,9 +429,9 @@ func (g *Game) useTool(card string, arg int) error {
 	}
 	p.remove(card)
 	g.Used = true
-	g.notice(g.Current, 0, "使用%s", Tools[card].Name)
 	switch card {
 	case "plan":
+		g.notice(g.Current, 0, "使用指定步数卡，前进 %d 格", arg).usedCard(card)
 		g.cardEffect(g.Current, card, "指定前进 %d 格", arg)
 		g.move(arg, nil)
 	case "reverse":
@@ -430,9 +441,11 @@ func (g *Game) useTool(card string, arg int) error {
 		}
 		direction := g.flipDirection(arg)
 		g.cardEffect(g.Current, card, "%s%s行进，保持至下次反向", target, direction)
-		g.bulletin("%s 使用反向卡，%s%s行进，保持至下次反向", p.Name, target, direction)
+		r := g.bulletin("%s 使用反向卡，%s%s行进，保持至下次反向", p.Name, target, direction)
+		r.usedCard(card, arg).Text = fmt.Sprintf("使用反向卡，%s%s行进，保持至下次反向", target, direction)
 	case "lower", "wreck":
 		name, site := g.Players[b.Owner].Name, Sites[arg].Name
+		g.notice(g.Current, 0, "对 %s 的%s使用%s", name, site, Tools[card].Name).usedCard(card, b.Owner).Plot = arg
 		if g.Players[b.Owner].has("guard") {
 			g.cardEffect(g.Current, card, "对%s的%s使用%s，触发防拆盾", name, site, Tools[card].Name)
 		} else if b.Level == 1 || card == "wreck" {

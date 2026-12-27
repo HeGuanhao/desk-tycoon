@@ -97,6 +97,21 @@
 .dialog:has(.paper-archive) {
   width: min(800px, calc(100vw - 28px));
 }
+.dialog:has(.paper-detail > .story-index-item) {
+  width: min(448px, calc(100vw - 28px));
+}
+.paper-detail > .story-sections {
+  justify-content: center;
+  margin-top: 12px;
+}
+.paper-detail .story-chip {
+  color: var(--green);
+  flex: 1;
+  min-height: 34px;
+}
+.paper-detail .story-index-item h4 { font-size: 17px }
+.paper-detail .story-index-item p,
+.paper-detail .story-index-item strong { font-size: 14px }
 .month-sheet {
   display: block;
   --story-edge: #26976c;

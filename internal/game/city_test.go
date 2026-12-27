@@ -18,7 +18,7 @@ func TestSevenPeriodNewsAndIndependentBags(t *testing.T) {
 			owned(g, 1, 1, 2, "house")
 			prev, bad, good := 0, -10, 0
 			for g.Phase != "done" {
-				before := len(g.City)
+				before, start := len(g.City), len(g.Log)
 				g.Current = 3
 				g.endTurn()
 				if len(g.City) == before {
@@ -28,6 +28,18 @@ func TestSevenPeriodNewsAndIndependentBags(t *testing.T) {
 				s := g.City[idx]
 				if s.Round-prev != 7 || s.Round != (idx+1)*CityInterval || s.Result == "" || idx > 0 && s.ID == g.City[idx-1].ID {
 					t.Fatal("wrong issue", g.City)
+				}
+				notices := 0
+				for _, r := range g.Log[start:] {
+					if r.Topic == "news" {
+						notices++
+						if r.Who != -1 || r.Round != s.Round || r.Text != "园区新闻 · "+cityInfo(s.ID).Title+" · "+s.Result {
+							t.Fatal("news differs from its public receipt", s, r)
+						}
+					}
+				}
+				if notices != 1 {
+					t.Fatal("expected one public notice", s, notices)
 				}
 				prev = s.Round
 				seen[s.ID]++

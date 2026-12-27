@@ -155,7 +155,7 @@ export function issueLink(g) {
   )
 }
 
-export function issueArchive(view) {
+export function issueArchive(view, round = 0) {
   const g = game()
   const cat = S.cat
   const months = g?.months || []
@@ -172,6 +172,19 @@ export function issueArchive(view) {
     <div><h4>${esc(info.title)}${old || crossing ? ' · 旧版记录' : ''} <small>${info.good ? '利好' : '波折'}</small></h4>
     <span>${entry ? '第 ' + entry.round + ' 期' : '园区新闻'}</span><p>${old ? '旧版临时加租效果已失效。' : crossing ? '旧版临时限行已取消。' : esc(info.lead)}</p>
     <strong>${crossing ? '有车卡即可使用，不补扣道具点。' : esc(entry?.result || info.rule)}</strong>${entry && !crossing ? ruleHint(info) : ''}</div></article>`
+  }
+  if (round > 0 && (page === 'news' || page === 'months')) {
+    const month = page === 'months' && months.find((m) => m.round === round)
+    const entry = page === 'news' && city.find((c) => c.round === round)
+    const info = entry && deck.find((item) => item.id === entry.id)
+    if (month || info) {
+      const title = month ? '月报' : '新闻'
+      const body = month
+        ? monthMarkup({ month, players: g.players, points: cat.mayorPoints })
+        : story(info, entry)
+      return [`第 ${round} 期 · 园区${title}`,
+        `<section class="story-index paper-archive paper-detail">${body}<div class="story-sections">${button('issues:' + page, '查看全部' + title, 'story-chip')}</div></section>`]
+    }
   }
   let content
   if (page === 'months') {

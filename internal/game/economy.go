@@ -74,9 +74,9 @@ func (g *Game) houseAtLevel(pos, bonus, level int) int {
 	return min(rentCaps[level], (s.Base*rentRates[level]*mod+5000)/10000)
 }
 
-func (g *Game) change(who, delta int, format string, args ...any) {
+func (g *Game) change(who, delta int, format string, args ...any) *Record {
 	g.Players[who].Cash += delta
-	g.notice(who, delta, format, args...)
+	return g.notice(who, delta, format, args...)
 }
 
 func (g *Game) sell(pos int) error {
@@ -147,7 +147,7 @@ func (g *Game) settleGrants() {
 	for i := range g.Players {
 		if !g.Players[i].Out {
 			g.Players[i].Points += MayorPoints
-			g.change(i, MayorCash, "十期经营补贴，另获 %d 道具点", MayorPoints)
+			g.change(i, MayorCash, "十期经营补贴，另获 %d 道具点", MayorPoints).Topic = "grant"
 		}
 	}
 	g.cardEffect(-1, "mayor", "第 %d 期结束，每位在场玩家获得 %s 和 %d 道具点", g.Round, eventMoney(MayorCash), MayorPoints)
@@ -198,7 +198,7 @@ func (g *Game) collectRent(pos int) {
 	} else if p.remove("pass") {
 		kind = "waived"
 		g.cardEffect(g.Current, "pass", "免去%s租金 %d", s.Name, fee)
-		g.notice(g.Current, 0, "使用免租卡，免去%s租金 %d", s.Name, fee)
+		g.notice(g.Current, 0, "使用免租卡，免去%s租金 %d", s.Name, fee).usedCard("pass", b.Owner).Plot = s.Anchor
 	} else {
 		// Freeze the bill before a forced sale can change adjacent parks.
 		plan := g.parkDividends(pos, fee)

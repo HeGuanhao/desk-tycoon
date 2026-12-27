@@ -4,7 +4,7 @@ import { diceLine } from './movement-notice.js'
 import { updatesPage } from './updates.js'
 import { backupPage } from './backups.js'
 import { issueArchive, districtBrief } from './newspaper.js'
-import { eventGallery, reversalTargets } from './events.js'
+import { eventGallery, reversalTargets, journalEvent } from './events.js'
 import { holdings, salePrice, properties, numbers, moneyItems, allocation } from './holdings.js'
 import {
   S,
@@ -699,7 +699,9 @@ function content(a) {
     case 'eventPick':
       return eventWindow(arg == null ? null : i)
     case 'issues':
-      return issueArchive(arg)
+      return issueArchive(arg, Number(arg2))
+    case 'journalEvent':
+      return journalEvent(g, i)
     case 'eventBook':
       return eventGallery(arg)
     case 'trade':

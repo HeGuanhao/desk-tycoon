@@ -25,11 +25,11 @@ func (g *Game) ask(i int) int {
 	}
 	return s.Price
 }
-func (g *Game) bulletin(format string, args ...any) {
+func (g *Game) bulletin(format string, args ...any) *Record {
 	g.Advisory = fmt.Sprintf(format, args...)
 	g.EventRound = g.Round
 	// Attribute the bulletin to the acting seat for the player filter.
-	g.notice(g.Current, 0, "%s", g.Advisory)
+	return g.notice(g.Current, 0, "%s", g.Advisory)
 }
 
 // A shield is consumed once per attack, before any title or cash changes.
@@ -59,7 +59,7 @@ func (g *Game) shield(pos int, reason string) bool {
 	if !g.Players[who].remove("guard") {
 		return false
 	}
-	g.plotChange(who, pos, 0, "%s使用防拆盾，抵消%s", Sites[pos].Name, reason)
+	g.plotChange(who, pos, 0, "%s使用防拆盾，抵消%s", Sites[pos].Name, reason).usedCard("guard", g.Current)
 	g.cardEffect(who, "guard", "保护了%s，抵消%s", Sites[pos].Name, reason)
 	return true
 }
@@ -128,6 +128,6 @@ func (g *Game) defend(pos int) error {
 	}
 	g.Used = true
 	g.Plots[pos].Due = 0
-	g.change(g.Current, -cost, "申诉成功，撤销%s的拆楼卡", Sites[pos].Name)
+	g.plotChange(g.Current, pos, -cost, "申诉成功，撤销%s的拆楼卡", Sites[pos].Name)
 	return nil
 }

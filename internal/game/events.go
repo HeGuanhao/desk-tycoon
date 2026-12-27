@@ -80,12 +80,24 @@ type EventReport struct {
 func (g *Game) resolveEvent(id string, t *eventTargets) {
 	g.LastEvent = id
 	report := EventReport{ID: id, Serial: g.Serial, Round: g.Round, Who: g.Current}
-	result := g.applyEvent(id, t, &report)
+	start := len(g.Log)
+	// Capture participants that need no separate payment or status receipt.
+	links := Record{Who: g.Current}
+	result := g.applyEvent(id, t, &report, &links)
 	if result == "" {
 		// Park conversions and street effects already publish their outcome.
 		result = g.Advisory
 	} else {
 		g.bulletin("%s · %s", eventByID[id].Title, result)
+	}
+	entry := g.eventRecord(id, start)
+	entry.Related |= links.Related
+	if links.Plot != 0 {
+		entry.Plot = links.Plot
+	}
+	if report.Stock != nil || id == "price" {
+		// Market prices affect every player, including potential buyers.
+		entry.include(t.people...)
 	}
 	if len(g.Events) >= eventHistory {
 		g.Events = g.Events[len(g.Events)-eventHistory+1:]
@@ -94,7 +106,26 @@ func (g *Game) resolveEvent(id string, t *eventTargets) {
 		report.Detained, report.Detention = g.tracking.detained, g.tracking.detention
 	}
 	report.Result, report.Pending = result, g.Phase == "target"
+	if report.Pending {
+		// Keep the prompt in the immutable ledger, distinct from the
+		// actual outcome that will follow once the target is known.
+		entry.Topic = "choice"
+	}
 	g.Events = append(g.Events, report)
+}
+
+// Keep the event title on every outcome, even when a helper supplied
+// its own bulletin. Use seat IDs rather than looking for names in text.
+func (g *Game) eventRecord(id string, start int) *Record {
+	r := &g.Log[len(g.Log)-1]
+	r.Event = id
+	if title := eventByID[id].Title; !strings.HasPrefix(r.Text, title) {
+		r.Text = title + " · " + r.Text
+	}
+	for _, note := range g.Log[start : len(g.Log)-1] {
+		r.include(note.Who)
+	}
+	return r
 }
 
 func (g *Game) completeEvent(other int, protected bool) {
@@ -125,7 +156,7 @@ func eventMoney(n int) string {
 	return fmt.Sprintf("%d 元", n)
 }
 
-func (g *Game) applyEvent(id string, t *eventTargets, report *EventReport) string {
+func (g *Game) applyEvent(id string, t *eventTargets, report *EventReport, links *Record) string {
 	who := g.Current
 	p := &g.Players[who]
 	pick := g.pickEventTarget
@@ -137,12 +168,13 @@ func (g *Game) applyEvent(id string, t *eventTargets, report *EventReport) strin
 			return "最近的对手没有现金"
 		}
 		report.opponent(offer.Who, false)
-		return g.transferCash(offer, title)
+		return g.transferCash(offer, id)
 	case "swap":
 		a := g.rng.Intn(len(t.owners))
 		b := (a + 1 + g.rng.Intn(len(t.owners)-1)) % len(t.owners)
 		x, y := pick(t.titles[t.owners[a]]), pick(t.titles[t.owners[b]])
 		first, second := &g.Plots[x], &g.Plots[y]
+		links.include(first.Owner, second.Owner)
 		first.Owner, second.Owner = second.Owner, first.Owner
 		g.checkoutGuests(x)
 		g.checkoutGuests(y)
@@ -159,6 +191,7 @@ func (g *Game) applyEvent(id string, t *eventTargets, report *EventReport) strin
 		}
 		i := pick(plots)
 		before := g.Plots[i]
+		links.Plot = i
 		g.damage(i, id == "fire", title)
 		name := g.Players[before.Owner].Name + " 的" + Sites[i].Name
 		switch level := g.Plots[i].Level; level {
@@ -177,7 +210,10 @@ func (g *Game) applyEvent(id string, t *eventTargets, report *EventReport) strin
 		g.Until = min(g.Rounds, g.Round+2)
 		return fmt.Sprintf("%s未售小地涨价 30%%，持续至第 %d 期末", g.Expensive, g.Until)
 	case "green":
-		g.convertPark(pick(g.parkOptions(false)))
+		i := pick(g.parkOptions(false))
+		links.include(g.Plots[i].Owner)
+		links.Plot = i
+		g.convertPark(i)
 		return ""
 	case "raiseHome", "panda", "raiseLarge":
 		plots := t.homes
@@ -197,6 +233,7 @@ func (g *Game) applyEvent(id string, t *eventTargets, report *EventReport) strin
 			plots = t.large
 		}
 		i := pick(plots)
+		links.Plot = i
 		g.addFloor(i)
 		b := g.Plots[i]
 		label := buildingLabel(b.Building)
@@ -283,6 +320,7 @@ func (g *Game) applyEvent(id string, t *eventTargets, report *EventReport) strin
 		return p.Name + " " + g.flipDirection(who) + "行进，获得 1 道具点"
 	case "repeal":
 		i := pick(t.due)
+		links.Plot = i
 		g.Plots[i].Due = 0
 		return p.Name + " 的" + Sites[i].Name + " 撤销拆楼令，免费保住建筑"
 	case "defuse":
@@ -300,7 +338,9 @@ func (g *Game) applyEvent(id string, t *eventTargets, report *EventReport) strin
 		if id == "lawyer" {
 			ids, place, fee = t.inmates, "服刑", 80_000
 		}
-		q := &g.Players[pick(ids)]
+		target := pick(ids)
+		links.include(target)
+		q := &g.Players[target]
 		q.Wait--
 		if q.Wait == 0 {
 			q.Status, q.WaitSource, q.BailPending = "", nil, false

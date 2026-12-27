@@ -94,7 +94,7 @@ func (g *Game) decideBail(a Action) error {
 		if b.Kind == "hotel" {
 			r.Text += "，房费已结清"
 		}
-		g.change(id, -b.Fee, "%s", r.Text)
+		g.change(id, -b.Fee, "%s", r.Text).usedCard("bail", r.Other)
 		g.cardEffect(id, "bail", "%s", r.Text)
 	} else {
 		r.Text = fmt.Sprintf("保留保释卡，照常停留 %d 天", b.Days)

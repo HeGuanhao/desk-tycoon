@@ -45,11 +45,19 @@ func (g *Game) canBridge(phase string, cost int) bool {
 }
 
 // A cash transfer never sells assets, triggers bankruptcy or counts as rent.
-func (g *Game) transferCash(offer TheftOffer, source string) string {
+func (g *Game) transferCash(offer TheftOffer, id string) string {
 	who, other := g.Current, offer.Who
 	me, target := g.Players[who].Name, g.Players[other].Name
-	g.change(other, -offer.Amount, "%s · 被%s偷走现金", source, me)
-	g.change(who, offer.Amount, "%s · 从%s处偷得现金", source, target)
+	if id == "steal" {
+		// Exactly two ledger entries. Each side can see both names and
+		// the actual transfer, including when the victim ran out of cash.
+		g.change(other, -offer.Amount, "被 %s 用偷窃卡偷走现金", me).usedCard("steal")
+		g.change(who, offer.Amount, "使用偷窃卡，从 %s 处偷得现金", target).usedCard("steal")
+	} else {
+		source := eventByID[id].Title
+		g.change(other, -offer.Amount, "%s · 被%s偷走现金", source, me)
+		g.change(who, offer.Amount, "%s · 从%s处偷得现金", source, target)
+	}
 	return fmt.Sprintf("%s 从最近的 %s 处偷得 %s", me, target, eventMoney(offer.Amount))
 }
 
@@ -67,7 +75,7 @@ func (g *Game) useSteal(arg int) error {
 	if g.tracking != nil {
 		g.tracking.arg = offer.Who
 	}
-	result := g.transferCash(offer, Tools["steal"].Name)
+	result := g.transferCash(offer, "steal")
 	g.cardEffect(g.Current, "steal", "%s", result)
 	return nil
 }

@@ -19,7 +19,7 @@ func (g *Game) personalReward(id string, t *eventTargets) string {
 			parts = append(parts, fmt.Sprintf("%d 道具点", points))
 		}
 		if cash != 0 || points != 0 {
-			g.change(g.Current, cash, "%s · %s", eventByID[id].Title, strings.Join(parts, "、"))
+			g.change(g.Current, cash, "%s · %s", eventByID[id].Title, strings.Join(parts, "、")).Topic = "reward"
 		}
 		if len(cards) == 2 && len(p.Hand) == HandLimit {
 			p.Points += 4

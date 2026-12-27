@@ -89,13 +89,14 @@ func (g *Game) closeMonth() {
 		for j := first; j < n; j++ {
 			row := &report.Rows[j]
 			row.Bonus = encouragement / (n - first)
-			g.change(row.Who, row.Bonus, "园区月报 · 第 %d 期末位鼓励金", g.Round)
+			g.change(row.Who, row.Bonus, "园区月报 · 第 %d 期末位鼓励金", g.Round).Topic = "bonus"
 		}
 		// The award is neither this month's operating income nor next
 		// month's profit. The opening ledger includes the credited cash.
 		g.revalue()
 	}
 	g.Months = append(g.Months, report)
+	g.notice(-1, 0, "园区月报 · 第 %d–%d 期资产与收支已汇总", report.From, report.Round).Topic = "month"
 	g.openMonth(g.Round + 1)
 }
 

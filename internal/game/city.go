@@ -201,7 +201,7 @@ func (g *Game) publishCity() {
 	// playable even if every optional rule is off or a target is close.
 	e := g.applyCity(choices[g.rng.Intn(len(choices))], ids)
 	g.City = append(g.City, e)
-	g.notice(-1, 0, "园区新闻 · %s · %s", cityInfo(e.ID).Title, e.Result)
+	g.notice(-1, 0, "园区新闻 · %s · %s", cityInfo(e.ID).Title, e.Result).Topic = "news"
 }
 
 func (g *Game) applyCity(id string, ids []int) CityStory {

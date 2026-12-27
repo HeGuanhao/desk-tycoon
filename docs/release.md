@@ -1,21 +1,21 @@
-## 工位大亨 v1.6.1
+## 工位大亨 v1.6.2
 
-**[下载 Windows x64 安装包](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.6.1/desk-tycoon-setup-windows-x64.exe)**　·　[便携 EXE](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.6.1/desk-tycoon.exe)　·　[便携 ZIP](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.6.1/desk-tycoon-windows-x64.zip)　·　[有声实机演示](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.6.1/desk-tycoon-3d.mp4)
+**[下载 Windows x64 安装包](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.6.2/desk-tycoon-setup-windows-x64.exe)**　·　[便携 EXE](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.6.2/desk-tycoon.exe)　·　[便携 ZIP](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.6.2/desk-tycoon-windows-x64.zip)
 
-### 这次有什么新玩法
+### 近期动态能查到谁动了你的钱
 
-- **每 7 期全员新闻**　从第 7 期起，每隔 7 期全房收到同一条随机新闻。固定日期，内容随机。遇到经营补贴或开奖照常播出，玩满 150 期有 21 条。「园区动态」能看下期时间，「新闻与月报」能回看。
-- **保释卡**　道具商店原价 3 点，也可以从随机补给和问号事件「信鸽送来金钥匙」获得。住院、入狱或入住宾馆时可以付 5 万免去这次全部停留，也可以保留卡片。关闭提示后可以从行动区重新打开。
-- **保释后从哪里走**　仍会前往医院或监狱，下次行动从回程支路出发。持有免处罚卡会优先自动抵挡这两种处罚。住宾馆需结清房费，每张免租卡抵一天。确认前会列出费用和付款后余额。
-- **路障也会触发入口**　在急诊入口或稽查岗被路障提前拦停会触发相应事件，包括自己放的路障。路过仍然安全。
-- **四位角色各有保释台词**　音乐、音效、语音默认开启，首次与页面互动后播放。已保存的静音、音量选择仍然有效。
+- 点「协作面板 → 近期动态 → 展开」，可同时按玩家、类型和期次筛选。筛选自己也会保留全员公告。看历史时，顶部仍会提示谁在行动。
+- 选自己的名字和「道具使用」。有人对你用偷窃卡，会标明「失窃」、用卡人和实际损失。全员动态只展示一次，切换「现金收支」可逐笔核对双方金额。
+- 补全主动与被动用卡、路障和地雷触发、随机事件的结果与相关玩家。点带箭头的事件、新闻、月报或开奖标签回看当期结果。点带下划线的房名，棋盘连续高亮三次。
+- 旧存档保留原流水。已有新闻、月报和开奖记录可以恢复回看入口。缺少参与者信息的旧记录按原文展示。回看不会再次发奖或扣钱。
 
-### 启动与更新修复
+### 重复启动只保留一个托盘图标
 
-- 如果旧 EXE 仍在运行，启动新版会提示 `DT-S306`。请先在旧程序的托盘菜单点「保存并退出」，再点「重试」。从这版打开后不会再误进旧版的载具冷却页面。汽车和自行车各消耗一张对应车卡。先用路障、反向卡或偷窃卡照样可以用车。每回合只移动一次，下次有卡就能继续用。旧存档中的冷却和限行均已失效。
-- 「小鸭列队过马路」改为凑道具点搭桥，每人每满 5 点出 1 点，最多 2 点。旧新闻不补扣点数。
-- 已保存且无人在线的旧局不会阻止空闲更新。无法读取的旧档按原文件保留。有人在线、有准备中的房间、存档尚未写好或上次意外退出时只提示更新。
-- [3,600 局 150 期人机模拟](https://github.com/HeGuanhao/desk-tycoon/blob/v1.6.1/docs/rules.md#150-期还能买到房吗)中，最后 30 期共有 18,818 次购地机会，因现金不足错过 1,055 次，占 5.61%。
+同一 Windows 会话里，再次双击相同版本、程序和存档目录的游戏，会打开已有游戏的页面。短时间连点会合并打开请求。异常退出后从原路径重启，会清理该图标的残留。其他玩家仍可用浏览器联机。
+
+如遇 `DT-S306`，继续当前游戏请点击托盘小人。要换版本或目录，请先在原托盘点「保存并退出」，再点「重试」。命令行 `-tray=false` 仍可运行独立的无托盘服务。
+
+[实机视频](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.6.2/desk-tycoon-3d.mp4) 从 **01:02** 开始演示怎样查失窃记录、新闻和随机事件。
 
 ### 从旧版继续玩
 
@@ -26,10 +26,10 @@
 
 ### 更新和问题排查
 
-默认启动时检查更新。可在「版本与更新」另行开启「空闲时自动安装」。如旧版没有自动安装，请在「版本与更新」中手动更新一次，无需删除存档。更新程序验证 [Ed25519 发布清单](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.6.1/desk-tycoon-update.json)，原程序保留一份 `.bak` 备份。
+默认启动时检查更新。可在「版本与更新」另行开启「空闲时自动安装」。如旧版没有自动安装，请在「版本与更新」中手动更新一次，无需删除存档。更新程序验证 [Ed25519 发布清单](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.6.2/desk-tycoon-update.json)，原程序保留一份 `.bak` 备份。
 
-出现异常可复制 DT 错误码，查阅[错误码说明](https://github.com/HeGuanhao/desk-tycoon/blob/v1.6.1/web/manual.md#安装更新与错误码)。断电、闪退或强制结束后，下一次启动会提示查看保存进度。
+出现异常可复制 DT 错误码，查阅[错误码说明](https://github.com/HeGuanhao/desk-tycoon/blob/v1.6.2/web/manual.md#安装更新与错误码)。断电、闪退或强制结束后，下一次启动会提示查看保存进度。
 
-[安装包 SHA-256](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.6.1/desk-tycoon-setup-windows-x64.exe.sha256)　·　[便携文件 SHA-256](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.6.1/SHA256SUMS.txt)　·　[说明书](https://github.com/HeGuanhao/desk-tycoon/blob/v1.6.1/web/manual.md)　·　[全部事件](https://github.com/HeGuanhao/desk-tycoon/blob/v1.6.1/docs/events.md)
+[安装包 SHA-256](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.6.2/desk-tycoon-setup-windows-x64.exe.sha256)　·　[便携文件 SHA-256](https://github.com/HeGuanhao/desk-tycoon/releases/download/v1.6.2/SHA256SUMS.txt)　·　[说明书](https://github.com/HeGuanhao/desk-tycoon/blob/v1.6.2/web/manual.md)　·　[全部事件](https://github.com/HeGuanhao/desk-tycoon/blob/v1.6.2/docs/events.md)
 
 清单签名用于游戏内的 EXE 更新验证。安装包和 EXE 暂无 Windows Authenticode 签名，系统可能提示「未知发布者」。

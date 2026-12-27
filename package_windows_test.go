@@ -95,7 +95,7 @@ func TestPackagedTrayRestart(t *testing.T) {
 		}
 		var wnd uintptr
 		for {
-			wnd, _, _ = user32.NewProc("FindWindowExW").Call(0, wnd, uintptr(unsafe.Pointer(wide("DeskTycoon.NotificationArea"))), 0)
+			wnd, _, _ = user32.NewProc("FindWindowExW").Call(0, wnd, uintptr(unsafe.Pointer(wide(trayClass))), 0)
 			if wnd == 0 {
 				t.Fatal("notification window not found")
 			}
@@ -117,5 +117,142 @@ func TestPackagedTrayRestart(t *testing.T) {
 		if _, err = os.Stat(filepath.Join(filepath.Dir(executable), "desk-tycoon-data", code+".gwroom")); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// Shell_NotifyIconGetRect also works when the icon is in the overflow area.
+// Windows identifies a GUID icon by its GUID (the path is only used to derive it).
+func registeredTrayIcon(exe string) bool {
+	type identifier struct {
+		size   uint32
+		window uintptr
+		id     uint32
+		guid   [16]byte
+	}
+	var bounds [4]int32
+	key := identifier{guid: trayGUID(exe)}
+	key.size = uint32(unsafe.Sizeof(key))
+	status, _, _ := shell32.NewProc("Shell_NotifyIconGetRect").Call(uintptr(unsafe.Pointer(&key)), uintptr(unsafe.Pointer(&bounds)))
+	return int32(status) >= 0
+}
+
+func TestPackagedTrayHandoff(t *testing.T) {
+	src := os.Getenv("DESK_TYCOON_TRAY_EXE")
+	if src == "" {
+		t.Skip("requires a packaged host and Windows desktop")
+	}
+	if trayWindow("") != 0 {
+		t.Skip("leave the running desktop game alone")
+	}
+	for _, legacy := range []bool{true, false} {
+		name := "new"
+		if legacy {
+			name = "legacy"
+		}
+		t.Run(name, func(t *testing.T) {
+			exe := filepath.Join(t.TempDir(), "接管测试.exe")
+			data, err := os.ReadFile(src)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = os.WriteFile(exe, data, 0700); err != nil {
+				t.Fatal(err)
+			}
+			parent, err := os.Executable()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var release func()
+			if !legacy {
+				release, _, err = claimTray("parent", false)
+				if err != nil || release == nil {
+					t.Fatal("cannot hold test lease", err)
+				}
+				defer func() {
+					if release != nil {
+						release()
+					}
+				}()
+				// The parent lease is closed explicitly below, after the
+				// child has signaled readiness just as in the real updater.
+			}
+			host, err := newTray(trayOptions{profile: "parent"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer host.close()
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, exe, "-addr", "127.0.0.1:0", "-data", "off", "-open=false")
+			cmd.Env = append(os.Environ(), resumeKey+"=0")
+			cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+			out, err := cmd.StdoutPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd.Stderr = os.Stderr
+			if err = cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if cmd.ProcessState == nil {
+					_ = cmd.Process.Kill()
+					_ = cmd.Wait()
+				}
+			}()
+			scan := bufio.NewScanner(out)
+			ready := false
+			for scan.Scan() {
+				if bytes.HasPrefix(scan.Bytes(), []byte("DeskTycoonReady ")) {
+					ready = true
+					break
+				}
+			}
+			if !ready {
+				t.Fatal("replacement did not recover")
+			}
+			time.Sleep(240 * time.Millisecond)
+			if !registeredTrayIcon(parent) || registeredTrayIcon(exe) {
+				t.Fatal("icon changed before the parent released it")
+			}
+			host.close()
+			if release != nil {
+				release()
+				release = nil
+			}
+			until := time.Now().Add(4 * time.Second)
+			for !registeredTrayIcon(exe) && time.Now().Before(until) {
+				time.Sleep(35 * time.Millisecond)
+			}
+			wnd := trayWindow("")
+			if int(trayOwner(wnd)) != cmd.Process.Pid || !registeredTrayIcon(exe) || registeredTrayIcon(parent) {
+				t.Fatal("icon did not transfer cleanly")
+			}
+			// A custom address and different data path cannot create another
+			// host. In particular, it must not open or create the new profile.
+			dir := filepath.Join(t.TempDir(), "未启用的存档")
+			other := exec.CommandContext(ctx, exe, "-addr", "127.0.0.1:0", "-data", dir, "-open=false")
+			output, err := other.CombinedOutput()
+			if _, statErr := os.Stat(dir); err != nil || !os.IsNotExist(statErr) || !bytes.Contains(output, []byte("DT-S306")) {
+				t.Fatalf("second host launched: %s %v", output, err)
+			}
+			if ok, _, err := postMessage.Call(wnd, wmCommand, menuQuit, 0); ok == 0 {
+				t.Fatal(err)
+			}
+			if err := cmd.Wait(); err != nil {
+				t.Fatal(err)
+			}
+			if registeredTrayIcon(exe) {
+				t.Fatal("icon remained after a clean exit")
+			}
+			last, busy, err := trayLease(trayClass)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = syscall.CloseHandle(last)
+			if busy {
+				t.Fatal("lease survived shutdown")
+			}
+		})
 	}
 }

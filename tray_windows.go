@@ -4,10 +4,13 @@ package main
 // when Explorer restarts. All window and shell calls run on the same OS thread.
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"time"
 	"unsafe"
@@ -25,18 +28,21 @@ const (
 	ninKeySelect   = 0x0401
 	trayNotify     = 0x8001
 	trayShutdown   = 0x8002
+	trayReopen     = 0x8003
 	trayID         = 1
 	menuOpen       = 1001
 	menuQuit       = 1002
 	menuUpdate     = 1003
 	menuManual     = 1004
 	nimAdd         = 0
+	nimModify      = 1
 	nimDelete      = 2
 	nimSetVersion  = 4
 	notifyVersion4 = 4
 	nifMessage     = 1
 	nifIcon        = 2
 	nifTip         = 4
+	nifGUID        = 32
 	nifShowTip     = 128
 	imageIcon      = 1
 	lrShared       = 0x8000
@@ -118,11 +124,11 @@ type notifyData struct {
 
 type nativeTray struct {
 	trayOptions
-	done            chan struct{}
-	data            notifyData
-	restart         uintptr
-	modern, exiting bool
-	lastOpen        time.Time
+	done                     chan struct{}
+	data                     notifyData
+	restart                  uintptr
+	modern, exiting, visible bool
+	lastOpen                 time.Time
 }
 
 func wide(text string) *uint16 {
@@ -179,7 +185,7 @@ func (t *nativeTray) loop(started chan<- error) {
 	defer runtime.UnlockOSThread()
 	defer close(t.done)
 	mod, _, _ := moduleHandle.Call(0)
-	name := wide("DeskTycoon.NotificationArea")
+	name := wide(trayClass)
 	wc := windowClass{proc: syscall.NewCallback(t.windowProc), instance: mod, name: name}
 	cls, _, err := registerClass.Call(uintptr(unsafe.Pointer(&wc)))
 	if cls == 0 {
@@ -189,7 +195,7 @@ func (t *nativeTray) loop(started chan<- error) {
 	defer unregisterClass.Call(cls, mod)
 	t.restart, _, _ = registerMessage.Call(uintptr(unsafe.Pointer(wide("TaskbarCreated"))))
 	// WS_EX_TOOLWINDOW, WS_POPUP without WS_VISIBLE. No taskbar entry.
-	wnd, _, err := createWindow.Call(0x80, cls, uintptr(unsafe.Pointer(wide("工位大亨"))), 0x80000000, 0, 0, 0, 0, 0, 0, mod, 0)
+	wnd, _, err := createWindow.Call(0x80, cls, uintptr(unsafe.Pointer(wide(trayTitle(t.profile)))), 0x80000000, 0, 0, 0, 0, 0, 0, mod, 0)
 	if wnd == 0 {
 		started <- fmt.Errorf("CreateWindowExW: %w", err)
 		return
@@ -201,16 +207,27 @@ func (t *nativeTray) loop(started chan<- error) {
 		icon, _, _ = loadImage.Call(0, idApplication, imageIcon, size, size, lrShared)
 	}
 	t.data = notifyData{size: uint32(unsafe.Sizeof(t.data)), window: wnd, id: trayID, flags: nifMessage | nifIcon | nifTip | nifShowTip, callback: trayNotify, icon: icon, version: notifyVersion4}
+	if exe, e := os.Executable(); e == nil {
+		t.data.guid = trayGUID(exe)
+		t.data.flags |= nifGUID
+	}
 	tip := "工位大亨 · 单击打开，右键保存并退出"
 	if !t.saving {
 		tip = "工位大亨 · 临时模式，右键退出（不保存）"
 	}
 	copy(t.data.tip[:], syscall.StringToUTF16(tip))
-	if icon == 0 || !t.add() {
+	if t.initialOpen {
+		t.lastOpen = time.Now()
+	}
+	if icon == 0 || !t.startIcon() {
 		started <- errors.New("Windows 未能添加通知图标")
 		return
 	}
-	defer notifyIcon.Call(nimDelete, uintptr(unsafe.Pointer(&t.data)))
+	defer func() {
+		if t.visible {
+			notifyIcon.Call(nimDelete, uintptr(unsafe.Pointer(&t.data)))
+		}
+	}()
 	started <- nil
 	var m windowMessage
 	for {
@@ -223,13 +240,50 @@ func (t *nativeTray) loop(started chan<- error) {
 	}
 }
 
-func (t *nativeTray) add() bool {
+// Windows associates a notification GUID with the executable path. Keep
+// the same identity across restarts and upgrades without tying portable
+// copies in different folders to the old installation.
+func trayGUID(exe string) (id [16]byte) {
+	sum := sha256.Sum256([]byte("DeskTycoon.Tray\x00" + strings.ToLower(filepath.Clean(exe))))
+	copy(id[:], sum[:])
+	id[7] = id[7]&15 | 0x80 // GUID fields on Windows are little-endian.
+	id[8] = id[8]&63 | 0x80
+	return id
+}
+
+func (t *nativeTray) startIcon() bool {
+	if t.predecessor != 0 && trayOwner(t.predecessor) != 0 {
+		// The updater keeps its own icon until this process signals
+		// readiness. Wait asynchronously so a failed update can roll back.
+		ok, _, _ := setTimer.Call(t.data.window, trayID, 100, 0)
+		return ok != 0
+	}
+	return t.restoreIcon()
+}
+
+func (t *nativeTray) restoreIcon() bool {
+	if t.predecessor != 0 {
+		if trayOwner(t.predecessor) != 0 {
+			return false
+		}
+		t.predecessor = 0
+	}
+	if t.visible {
+		if ok, _, _ := notifyIcon.Call(nimModify, uintptr(unsafe.Pointer(&t.data))); ok != 0 {
+			return true
+		}
+	} else if t.data.flags&nifGUID != 0 {
+		// A force-terminated host may have left a stale shell entry.
+		notifyIcon.Call(nimDelete, uintptr(unsafe.Pointer(&t.data)))
+	}
+
 	ok, _, _ := notifyIcon.Call(nimAdd, uintptr(unsafe.Pointer(&t.data)))
 	if ok == 0 {
 		return false
 	}
 	ok, _, _ = notifyIcon.Call(nimSetVersion, uintptr(unsafe.Pointer(&t.data)))
 	t.modern = ok != 0
+	t.visible = true
 	return true
 }
 
@@ -242,6 +296,11 @@ func (t *nativeTray) windowProc(hwnd, msg, w, l uintptr) uintptr {
 			t.choose(menuOpen)
 		case t.modern && event == wmContextMenu, !t.modern && event == wmRightUp:
 			t.menu(hwnd)
+		}
+	case trayReopen:
+		// Coalesce rapid launches, including the original double click.
+		if time.Since(t.lastOpen) > 1500*time.Millisecond {
+			t.choose(menuOpen)
 		}
 	case wmCommand:
 		t.choose(w & 0xffff)
@@ -257,9 +316,9 @@ func (t *nativeTray) windowProc(hwnd, msg, w, l uintptr) uintptr {
 		if msg == 0 || t.data.window == 0 {
 			return 0
 		}
-		if t.add() {
+		if t.restoreIcon() {
 			killTimer.Call(hwnd, trayID)
-		} else if msg == t.restart {
+		} else if t.predecessor == 0 {
 			// Explorer may send the broadcast before its notification
 			// area accepts icons again.
 			setTimer.Call(hwnd, trayID, 2000, 0)

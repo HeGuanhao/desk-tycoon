@@ -65,12 +65,18 @@ type Plot struct {
 }
 
 type Record struct {
-	Source string `json:"source,omitempty"` // optional label for distinct cash pickups on one trip
-	Plot   int    `json:"plot,omitempty"`   // canonical title, zero is the finance center
-	Round  int    `json:"round"`
-	Who    int    `json:"who"`
-	Text   string `json:"text"`
-	Delta  int    `json:"delta"`
+	// Optional display metadata travels with the full log, independently of
+	// the short animation and event queues. Related is a bit per extra seat.
+	Card    string `json:"card,omitempty"`
+	Event   string `json:"event,omitempty"`
+	Topic   string `json:"topic,omitempty"`
+	Related uint8  `json:"related,omitempty"`
+	Source  string `json:"source,omitempty"` // optional label for distinct cash pickups on one trip
+	Plot    int    `json:"plot,omitempty"`   // canonical title, zero is the finance center
+	Round   int    `json:"round"`
+	Who     int    `json:"who"`
+	Text    string `json:"text"`
+	Delta   int    `json:"delta"`
 }
 
 // MovePace is the presentation time at 1×, independent of any client clock.
@@ -193,14 +199,31 @@ func NewWithRules(names []string, rounds int, seed int64, rules Rules) *Game {
 	return g
 }
 
-func (g *Game) notice(who, delta int, format string, args ...any) {
+// Annotate the receipt before the next append to Log.
+func (g *Game) notice(who, delta int, format string, args ...any) *Record {
 	g.Log = append(g.Log, Record{Round: g.Round, Who: who, Text: fmt.Sprintf(format, args...), Delta: delta})
+	return &g.Log[len(g.Log)-1]
+}
+
+func (r *Record) include(seats ...int) {
+	for _, id := range seats {
+		if id >= 0 && id < 4 && id != r.Who {
+			r.Related |= 1 << id
+		}
+	}
+}
+
+func (r *Record) usedCard(id string, others ...int) *Record {
+	r.Card = id
+	r.include(others...)
+	return r
 }
 
 // A log entry keeps its original title even after a sale or demolition.
-func (g *Game) plotChange(who, pos, delta int, format string, args ...any) {
-	g.change(who, delta, format, args...)
-	g.Log[len(g.Log)-1].Plot = Sites[pos].Anchor
+func (g *Game) plotChange(who, pos, delta int, format string, args ...any) *Record {
+	r := g.change(who, delta, format, args...)
+	r.Plot = Sites[pos].Anchor
+	return r
 }
 
 func (g *Game) begin() {

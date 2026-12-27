@@ -126,7 +126,7 @@ function renderSide() {
     const anchor = items.querySelector('[data-record="' + previous.dataset.record + '"]')
     items.scrollTop = anchor ? anchor.offsetTop - offset : feed.scrollTop
   }
-  if (['feed-player', 'feed-round'].includes(focused?.id) && S.dialog == null) {
+  if (['feed-player', 'feed-round', 'feed-type'].includes(focused?.id) && S.dialog == null) {
     document.getElementById(focused.id)?.focus({ preventScroll: true })
   }
   if (input && S.dialog == null) {
@@ -361,7 +361,9 @@ function render(what, old) {
     stories.clear()
     S.spinReceipt = null
     S.sub = 'events'
+    S.feedOpen = false
     S.feedPlayer = -1
+    S.feedType = 'all'
     S.feedRound = 0
     S.feedLimit = 60
     S.filter = 'all'
@@ -828,6 +830,11 @@ async function action(a, node) {
       }
       break
     }
+    case 'feedToggle':
+      S.feedOpen = !S.feedOpen
+      renderSide()
+      $('.panel-body').scrollTop = 0
+      break
     case 'feedMore':
       S.feedLimit += 60
       renderSide()
@@ -1040,6 +1047,10 @@ async function action(a, node) {
     }
     case 'showLanding':
       dismiss()
+      if (S.feedOpen) {
+        S.feedOpen = false
+        renderSide()
+      }
       toggleSide(true)
       break
     case 'discard':
@@ -1093,6 +1104,12 @@ document.addEventListener('change', (e) => {
   if (e.target.id === 'victory-rule') $('#goal-field').hidden = e.target.value !== 'goal'
   if (e.target.id === 'feed-round') {
     void action('feedRound:' + Number(e.target.value))
+    return
+  }
+  if (e.target.id === 'feed-type') {
+    S.feedLimit = 60
+    S.feedType = e.target.value
+    renderSide()
     return
   }
   if (e.target.id !== 'feed-player') return
@@ -1202,6 +1219,9 @@ document.addEventListener('keydown', (e) => {
       e.preventDefault()
       void action(k)
     }
+  } else if (S.feedOpen && $('.feed-open')?.getClientRects().length && (e.key === ' ' || e.key.startsWith('Arrow'))) {
+    // Let the reader scroll or activate a focused receipt without rolling.
+    return
   } else if (e.key === ' ' && !S.report) {
     e.preventDefault()
     if (!e.repeat) void roll()

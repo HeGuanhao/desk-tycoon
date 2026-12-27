@@ -81,6 +81,7 @@ import {
   newReports,
   reversalTargets,
   storyMarkup,
+  journalEvent,
   eventGallery,
 } from './web/events.js'
 import { mergeSeats, validSeat, backupPage } from './web/backups.js'
@@ -2648,4 +2649,116 @@ test('开奖语音覆盖 01 到 99、中奖、滚存与末期，免租和停留�
   assert.deepEqual(resultVoices({ kind:'hotel',waived:true,who:0,other:1 }),[[0,'waived'],[1,'bad']])
   assert.deepEqual(resultVoices({ kind:'move',who:2,detained:[2],detention:'jail' }),[[2,'jail']])
   assert.deepEqual(eventVoices({id:'ill',detained:[3],detention:'hospital'},false),[[3,'hospital']])
+})
+
+test('动态把偷窃卡记成一次使用，双方都能看到自己的实收实付，兼容旧存档', () => {
+  const before = { ...S }
+  try {
+    const players = [{ name: '甲<一>' }, { name: '乙' }, { name: '丙' }]
+    Object.assign(S, { feedRound: 0, feedPlayer: 0, feedOpen: false, sub: 'events', room: { you: 0, comments: [] } })
+    for (const log of [[
+      { who: 0, round: 2, card: 'steal', text: '被 乙 用偷窃卡偷走现金', delta: -12345 },
+      { who: 1, round: 2, card: 'steal', text: '使用偷窃卡，从 甲<一> 处偷得现金', delta: 12345 },
+    ], [
+      { who: 0, round: 2, text: '偷窃卡 · 被 乙 偷走现金', delta: -12345 },
+      { who: 1, round: 2, text: '偷窃卡 · 从 甲<一> 处偷得现金', delta: 12345 },
+    ]]) {
+      const g = { players, round: 3, log }
+      const original = JSON.stringify(g)
+      S.feedType = 'card'
+      const publicFeed = journal(g, -1)
+      assert.equal(publicFeed.match(/class="entry"/g).length, 1)
+      assert.match(publicFeed, /乙<\/b>.*使用偷窃卡.*甲&lt;一&gt;.*\+12,345/s)
+      assert.doesNotMatch(publicFeed, /-12,345|<一>/)
+      assert.match(feed(g), /feedToggle/)
+      assert.match(feed(g), /失窃.*乙.*-12,345/s)
+      assert.doesNotMatch(journal(g, 0), /\+12,345/)
+      assert.match(journal(g, 1), /\+12,345/)
+      assert.doesNotMatch(journal(g, 2), /12,345/)
+      S.feedType = 'cash'
+      assert.match(journal(g, -1), /\+12,345.*-12,345/s)
+      assert.doesNotMatch(journal(g, 1), /-12,345/)
+      S.feedType = 'event'
+      assert.doesNotMatch(journal(g, -1), /12,345/)
+      assert.equal(JSON.stringify(g), original)
+    }
+  } finally { Object.assign(S, before) }
+})
+
+test('按玩家查看非现金影响，历史事件只展示一次结果，回看不触发结算', () => {
+  const before = { ...S }
+  try {
+    const event = { id: 'chooseJail', title: '指定入狱', story: '故事<甲>' }
+    const players = [{ name: '甲' }, { name: '乙<人>' }, { name: '丙' }]
+    const pending = { id: event.id, round: 5, who: 1, pending: true }
+    const g = { round: 5, players, events: [pending], log: [
+      { who: 0, round: 1, text: '指定入狱', delta: 0 },
+      { who: 0, round: 2, text: '指定入狱 · 旧版结果' },
+      { who: 1, round: 4, card: 'reverse', related: 1, text: '使用反向卡' },
+      { who: 1, round: 5, event: event.id, topic: 'choice', text: '指定入狱 · 等待选人' },
+    ] }
+    Object.assign(S, { cat: { events: [event] }, feedRound: 0, feedType: 'card' })
+    assert.match(journal(g, 0), /使用反向卡/)
+    assert.doesNotMatch(journal(g, 2), /使用反向卡/)
+    S.feedType = 'event'
+    assert.match(journal(g, -1), /等待选人/)
+    g.log.push({ who: 1, related: 1, round: 5, event: event.id, text: '指定入狱 · 甲免罚 <img>' })
+    g.events = []
+    g.log.push({ who: 0, round: 5, text: '指定入狱 · 4 道具点' })
+    const original = JSON.stringify(g)
+    const view = journal(g, 0)
+    assert.deepEqual(view.match(/journalEvent:\d+/g), ['journalEvent:4', 'journalEvent:1'])
+    assert.doesNotMatch(view, /等待选人|使用反向卡|<img>/)
+    assert.doesNotMatch(journal(g, 2), /甲免罚/)
+    assert.match(journalEvent(g, 1)[1], /旧版结果/)
+    assert.match(journalEvent(g, 4)[1], /乙&lt;人&gt;.*第 5 期.*甲免罚 &lt;img&gt;/s)
+    assert.match(journalEvent(g, 99)[1], /找不到/)
+    assert.equal(JSON.stringify(g), original)
+  } finally { Object.assign(S, before) }
+})
+
+test('新闻、月报和开奖按原期次回看，旧月报只补索引，现金筛选不混入公告', () => {
+  const before = { ...S }
+  try {
+    const game = { round: 60, players: [{ name: '甲' }, { name: '乙' }],
+      city: [{ id: 'market', round: 7, result: '第一期结果' }, { id: 'market', round: 14, result: '第二期结果' }],
+      months: [{ round: 30, from: 1 }, { round: 60, from: 31 }], draws: [{ round: 15 }],
+      log: [
+        { round: 7, who: -1, text: '园区新闻 · 市集 · 第一期结果' },
+        { round: 14, who: -1, topic: 'news', text: '园区新闻 · 市集 · 第二期结果' },
+        { round: 15, who: -1, topic: 'draw', text: '彩票开出 20 号' },
+        { round: 30, who: 0, text: '园区月报 · 第 30 期末位鼓励金', delta: 50000 },
+        { round: 60, who: -1, topic: 'month', text: '园区月报 · 第 31–60 期资产与收支已汇总' },
+        { round: 60, who: 1, topic: 'grant', text: '十期经营补贴', delta: 300000 },
+      ] }
+    Object.assign(S, { room: { game }, feedRound: 0, feedType: 'news',
+      cat: { cityBook: [{ id: 'market', title: '市集', art: 1, rule: '规则', lead: '开市' }] } })
+    const snapshot = JSON.stringify(game)
+    assert.deepEqual(journal(game, 0).match(/issues:news:\d+/g), ['issues:news:14', 'issues:news:7'])
+    assert.match(issueArchive('news', 7)[1], /第一期结果/)
+    assert.doesNotMatch(issueArchive('news', 7)[1], /第二期结果/)
+    S.feedRound = 14
+    assert.doesNotMatch(journal(game, 0), /第一期结果/)
+    S.feedType = 'period'
+    S.feedRound = 0
+    const ending = journal(game, 1)
+    assert.deepEqual(ending.match(/issues:months:\d+/g), ['issues:months:60', 'issues:months:30'])
+    assert.match(ending, /replayDraw:15/)
+    assert.match(ending, /\+300,000/)
+    assert.doesNotMatch(ending, /末位鼓励金/)
+    S.feedType = 'cash'
+    const cash = journal(game, 0)
+    assert.match(cash, /\+50,000/)
+    assert.doesNotMatch(cash, /issues:|replayDraw:|300,000/)
+    assert.equal(JSON.stringify(game), snapshot)
+    // Some imported rooms only have the archived issue. It is safe to
+    // reconstruct its link, never the winner's missing account entry.
+    const imported = { ...game, draws: [{ round: 15, number: 7 }], log: [] }
+    S.feedType = 'all'
+    const recovered = journal(imported, 1)
+    assert.deepEqual(recovered.match(/issues:news:\d+/g), ['issues:news:14', 'issues:news:7'])
+    assert.match(recovered, /replayDraw:15.*彩票开出 07 号/s)
+    assert.doesNotMatch(recovered, /class="delta/)
+    assert.deepEqual(imported.log, [])
+  } finally { Object.assign(S, before) }
 })

@@ -123,7 +123,7 @@ func (g *Game) resolveVisit() error {
 func (g *Game) billNight(id, owner int, s HotelStay) bool {
 	label := fmt.Sprintf("%s宾馆房费 · 第 %d/%d 天", Sites[s.Anchor].Name, s.Days-s.Left+1, s.Days)
 	if g.Players[id].remove("pass") {
-		g.notice(id, 0, "使用免租卡，免去%s", label)
+		g.notice(id, 0, "使用免租卡，免去%s", label).usedCard("pass", owner).Plot = s.Anchor
 		g.cardEffect(id, "pass", "免去%s，节省 %d", label, s.Rate)
 		return true
 	}
