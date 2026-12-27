@@ -71,7 +71,7 @@ func guide() []byte {
 		fmt.Fprintf(&b, "| <img src=\"../web/events/%s.webp\" alt=\"%s\" width=\"124\"> | **%03d · %s**<br>%s | **%s** · %s | %s |\n", e.ID, safe(e.Title), i+1, safe(e.Title), safe(e.Story), kind, safe(e.Effect), safe(e.Condition))
 	}
 	b.WriteString("\n[回到目录](#按主题查找)　·　[返回首页](../README.md)\n")
-	b.WriteString("\n## 园区新闻\n\n不需要踩问号。每隔 12–18 期，房间在期末播出一条新闻。避开发点、开奖及其前后一期，最后 5 期不再播出。图鉴展示可选题材，实际抽取按照每五条中四条利好、一条波折。\n\n![园区新闻插图，按行从左到右排列](../web/city.webp)\n\n| 图号 | 标题和故事 | 分类和效果 |\n| --- | --- | --- |\n")
+	b.WriteString("\n## 园区新闻\n\n不需要踩问号。固定每 7 期末向全员播出一条随机新闻，从第 7 期开始，遇到其他结算依次展示。图鉴展示可选题材，实际抽取按照每五条中四条利好、一条波折。\n\n![园区新闻插图，按行从左到右排列](../web/city.webp)\n\n| 图号 | 标题和故事 | 分类和效果 |\n| --- | --- | --- |\n")
 	for _, e := range game.CityBook {
 		kind := "波折"
 		if e.Good {

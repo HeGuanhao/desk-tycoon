@@ -5,10 +5,11 @@ import (
 	"math/rand"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 )
 
-func TestSharedCalendarGapsAndIndependentBags(t *testing.T) {
+func TestSevenPeriodNewsAndIndependentBags(t *testing.T) {
 	seen := map[string]int{}
 	for _, on := range []bool{true, false} {
 		for seed := int64(1); seed <= 40; seed++ {
@@ -25,7 +26,7 @@ func TestSharedCalendarGapsAndIndependentBags(t *testing.T) {
 				}
 				idx := len(g.City) - 1
 				s := g.City[idx]
-				if s.Round-prev < CityMinGap || s.Round-prev > CityMaxGap || !citySlot(s.Round) || s.Round > 145 || s.Result == "" || idx > 0 && s.ID == g.City[idx-1].ID {
+				if s.Round-prev != 7 || s.Round != (idx+1)*CityInterval || s.Result == "" || idx > 0 && s.ID == g.City[idx-1].ID {
 					t.Fatal("wrong issue", g.City)
 				}
 				prev = s.Round
@@ -45,7 +46,7 @@ func TestSharedCalendarGapsAndIndependentBags(t *testing.T) {
 					t.Fatal("not four good in five", good, idx)
 				}
 			}
-			if len(g.City) < 7 || len(g.Months) != 5 || len(g.Draws) != 10 {
+			if len(g.City) != 21 || len(g.Months) != 5 || len(g.Draws) != 10 {
 				t.Fatal(seed, g.City, len(g.Months), len(g.Draws))
 			}
 		}
@@ -115,20 +116,11 @@ func TestCityCardSetAndCaps(t *testing.T) {
 					t.Fatal("full bag")
 				}
 			case "walk":
-				g.City = append(g.City, e)
-				if g.walkOnly() {
-					t.Fatal("closed one period early")
+				for i, p := range g.Players {
+					if p.Points != old[i].Points-min(2, old[i].Points/5) || !reflect.DeepEqual(p.Hand, old[i].Hand) {
+						t.Fatal("bridge changed vehicles or charged the wrong amount", p)
+					}
 				}
-				g.Round++
-				g.Players[0].Hand = []string{"bike", "car"}
-				for _, card := range g.Players[0].Hand {
-					rejectProperty(t, g, Action{Type: "card", Card: card})
-				}
-				g.Round++
-				if g.walkOnly() {
-					t.Fatal("closure lasted more than one period")
-				}
-				check(t, g, Action{Type: "card", Card: "car"})
 			case "typo", "liftoff":
 				count := 0
 				for i, h := range g.History {
@@ -231,13 +223,60 @@ func TestMonthlyReportFreezesBeforeSharedAward(t *testing.T) {
 	}
 }
 
+func TestLegacyNewsResumesAtNextMultipleOfSeven(t *testing.T) {
+	// A legacy archive may end one period before the next fixed issue.
+	g := fresh()
+	g.Rounds, g.Round, g.Current = 150, 14, 2
+	g.City = []CityStory{{ID: "coffeeTruck", Round: 13, Result: "旧版新闻"}}
+	raw, err := json.Marshal(g.Checkpoint())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c Checkpoint
+	if err = json.Unmarshal([]byte(strings.Replace(string(raw), `"calendar":{`, `"calendar":{"due":28,`, 1)), &c); err != nil {
+		t.Fatal(err)
+	}
+	g, err = c.Restore(17)
+	if err != nil || len(g.City) != 1 {
+		t.Fatal("legacy calendar", err)
+	}
+	g.endTurn()
+	if g.Round != 15 || len(g.City) != 2 || g.City[1].Round != 14 || g.City[0].Result != "旧版新闻" {
+		t.Fatal("missing fixed bulletin or duplicated archive", g.City)
+	}
+	g = restoreEvent(t, g)
+	if len(g.City) != 2 {
+		t.Fatal("lost calendar after migrating")
+	}
+}
+
+func TestNewsSharesPeriodWithFixedAnnouncements(t *testing.T) {
+	for _, end := range []int{20, 30, 40, 45, 60, 80, 120, 150} {
+		g := New([]string{"甲", "乙"}, end, 1234)
+		for g.Phase != "done" {
+			g.Current = 1
+			round := g.Round
+			g.endTurn()
+			if len(g.City) != round/7 {
+				t.Fatal(end, round, g.City)
+			}
+			if round == 70 && g.BulletinDelay(round) != BulletinMS["city"]+BulletinMS["mayor"] {
+				t.Fatal("news collided with a grant")
+			}
+			if round == 105 && g.BulletinDelay(round) != BulletinMS["city"]+BulletinMS["draw"] {
+				t.Fatal("news collided with a draw")
+			}
+		}
+	}
+}
+
 func TestNewsAndMonthlyReportSurviveRestart(t *testing.T) {
 	g := New([]string{"甲", "乙"}, 150, 1138)
 	for g.Round < 111 {
 		g.Current = 1
 		g.endTurn()
 	}
-	if len(g.City) == 0 || len(g.Months) != 3 || g.clock.Due == 0 {
+	if len(g.City) != 15 || len(g.Months) != 3 {
 		t.Fatal("fixture", g.clock)
 	}
 	g.clock.Tile = 3

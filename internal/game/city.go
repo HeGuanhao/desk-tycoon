@@ -6,11 +6,7 @@ import (
 	"strings"
 )
 
-const (
-	CityMinGap = 12
-	CityMaxGap = 18
-	CityQuiet  = 5
-)
+const CityInterval = 7
 
 type CityHeadline struct {
 	ID    string `json:"id"`
@@ -32,7 +28,7 @@ var CityBook = []CityHeadline{
 	{"cycling", "自行车叮铃日", "车棚管理员给轮胎打足了气，车铃一响，整排单车排队出发。", "每人领一张自行车卡。背包满改领 2 点。", 7, true},
 	{"equalizer", "限富令试行一天", "园区请资产榜首赞助最后一名的创业午餐，账单上写着封顶价。", "总资产差至少 10 万时转给末位差额的 5%，上限 5 万，且不超过榜首现金的 10%，向下取整至千元。", 8, false},
 	{"typo", "财报少打一个零", "财报打印机吞了一个零，澄清公告还在排队。", "一只股票收跌 4%–5%，仅影响本期收盘。", 9, false},
-	{"walk", "小鸭列队过马路", "园区把路暂时借给了春游的小鸭子。车轮休息，脚步照常。", "下一期全员仅限步行或使用非载具道具，车卡保留在背包里。", 10, false},
+	{"walk", "小鸭列队过马路", "小鸭要去池塘春游，大家凑道具点，搭起一座过街小桥。", "每满 5 道具点出 1 点，最多出 2 点。车卡照常使用。", 10, false},
 	{"printer", "复印机吞了报销单", "复印机又开始吃纸了。大家拿出一点道具点凑钱修机器。", "每人最多扣 1 道具点，余额为零不扣，现金不受影响。", 11, false},
 }
 
@@ -47,13 +43,6 @@ type CityStory struct {
 	Until  int        `json:"until,omitempty"`
 }
 
-// The one-period city road closure is independent of each player's cards.
-// Reading its dated bulletin also ignores any old per-player cooldown in saves.
-func (g *Game) walkOnly() bool {
-	n := len(g.City)
-	return n > 0 && g.City[n-1].ID == "walk" && g.City[n-1].Round+1 == g.Round
-}
-
 func cityInfo(id string) *CityHeadline {
 	for i := range CityBook {
 		if CityBook[i].ID == id {
@@ -63,37 +52,30 @@ func cityInfo(id string) *CityHeadline {
 	return nil
 }
 
-// Leave a full quiet period on each side of the fixed announcements.
-// A run of seven candidate dates always contains a valid slot.
-func citySlot(n int) bool {
+// Old rooms have random dates. Keep records from that schedule readable,
+// even if the very next period is a fixed seven-period boundary.
+func (g *Game) validCityDate(previous, round int) bool {
+	if round <= previous || round >= g.Round {
+		return false
+	}
+	if round%CityInterval == 0 {
+		return true
+	}
+	if round < previous+12 || round > g.Rounds-5 {
+		return false
+	}
 	for _, period := range []int{MayorInterval, DrawInterval} {
-		if x := n % period; x <= 1 || x == period-1 {
+		if x := round % period; x <= 1 || x == period-1 {
 			return false
 		}
 	}
 	return true
 }
 
-func (g *Game) scheduleCity(after int) {
-	g.clock.Due = 0
-	if !g.Rules.CityNews {
-		return
-	}
-	var dates []int
-	for n := after + CityMinGap; n <= after+CityMaxGap && n <= g.Rounds-CityQuiet; n++ {
-		if citySlot(n) {
-			dates = append(dates, n)
-		}
-	}
-	if len(dates) > 0 {
-		g.clock.Due = dates[g.rng.Intn(len(dates))]
-	}
-}
-
 func (g *Game) validCityHistory() bool {
 	previous := 0
 	for _, s := range g.City {
-		if !g.Rules.CityNews || s.Round < previous+CityMinGap || s.Round >= g.Round || s.Round > g.Rounds-CityQuiet || !citySlot(s.Round) || s.Serial > g.Serial || cityInfo(s.ID) == nil || s.Result == "" {
+		if !g.Rules.CityNews || !g.validCityDate(previous, s.Round) || s.Serial > g.Serial || cityInfo(s.ID) == nil || s.Result == "" {
 			return false
 		}
 		previous = s.Round
@@ -188,8 +170,7 @@ func (g *Game) cityAvailable(id string, ids []int) bool {
 }
 
 func (g *Game) publishCity() {
-	g.clock.Due = 0
-	if !g.Rules.CityNews || g.Round > g.Rounds-CityQuiet || g.activeCount() < 2 {
+	if !g.Rules.CityNews || g.activeCount() < 2 || len(g.City) > 0 && g.City[len(g.City)-1].Round >= g.Round {
 		return
 	}
 	g.revalue()
@@ -221,7 +202,6 @@ func (g *Game) publishCity() {
 	e := g.applyCity(choices[g.rng.Intn(len(choices))], ids)
 	g.City = append(g.City, e)
 	g.notice(-1, 0, "园区新闻 · %s · %s", cityInfo(e.ID).Title, e.Result)
-	g.scheduleCity(g.Round)
 }
 
 func (g *Game) applyCity(id string, ids []int) CityStory {
@@ -290,11 +270,14 @@ func (g *Game) applyCity(id string, ids []int) CityStory {
 					p.Hand = append(p.Hand, "bike")
 					outcome = "+自行车卡"
 				}
-			case "printer":
+			case "printer", "walk":
 				cost := min(1, p.Points)
+				if id == "walk" {
+					cost = min(2, p.Points/5)
+				}
 				p.Points -= cost
 				if cost > 0 {
-					outcome = "−1 点"
+					outcome = fmt.Sprintf("−%d 点", cost)
 				} else {
 					outcome = "免扣"
 				}
@@ -305,8 +288,6 @@ func (g *Game) applyCity(id string, ids []int) CityStory {
 		}
 		e.Result = strings.Join(lines, " · ")
 		switch id {
-		case "walk":
-			e.Result = fmt.Sprintf("第 %d 期全员停用自行车和汽车，可步行、出卡", g.Round+1)
 		case "relay":
 			e.Result = "全员道具点 +2"
 		case "coffeeTruck":

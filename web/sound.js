@@ -3,14 +3,14 @@ import { S, $, button, esc, get, icon, put, toast } from './ui.js'
 import { portrait, team } from './people.js'
 import { effects, lines, drawCues } from './sound-cues.js'
 import { extras, stockLines } from './reactions.js'
-import { special } from './special-voices.js'
+import { special, bailCues } from './special-voices.js'
 
 const defaults = { music: 26, effect: 55, voice: 72 }
 export const channels = Object.keys(defaults)
 export function readMix(read = get) {
-  const mix = { enabled: read('sound') === '1' }
+  const mix = { enabled: read('sound', '1') !== '0' }
   for (const id of channels) {
-    const value = Number(read('volume.' + id, defaults[id]))
+    const value = Number(read('volume.' + id, defaults[id]) ?? defaults[id])
     mix[id] = Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : defaults[id]
   }
   return mix
@@ -179,6 +179,8 @@ export function unlock() {
 }
 export function bindSound() {
   document.addEventListener('pointerdown', unlock, true)
+  // Touch gestures may only grant audio activation on release.
+  document.addEventListener('pointerup', unlock, true)
   document.addEventListener(
     'keydown',
     (e) => {
@@ -283,6 +285,7 @@ const scenes = {
   ],
 }
 export function reactionChoices(who, kind) {
+  if (kind === 'bail' && bailCues[who]) return [{ file: 'voice-bail', range: bailCues[who] }]
   if (special[who] && Object.hasOwn(special[who], kind))
     return special[who][kind].map((range) => ({ file: 'voice-special-' + who, range }))
   if (stockLines[who] && Object.hasOwn(stockLines[who], kind))
@@ -440,6 +443,7 @@ export const actionEffect = (r) =>
     supply: 'card',
     defend: 'pass',
     waived: 'pass',
+    bail: 'pass',
     discard: 'card',
     card:
       { lower: 'damage', reverse: 'reverse', wreck: 'stamp', meet: 'block', pit: 'block', steal: 'cash' }[r.card] || 'card',
@@ -450,6 +454,8 @@ export function resultVoices(r) {
   switch (kind) {
     case 'rent':
       return r.paid ? pair(who, 'pay', other, 'collect') : []
+    case 'bail':
+      return [[who, 'bail']]
     case 'waived':
       return pair(who, 'waived', other, 'bad')
     case 'hotel':
@@ -486,7 +492,7 @@ export function soundResult(g, r, salary = false) {
   else if (g.players[r.who].wait) effect('bad')
   if (r.blocked || r.trap) effect('block')
   const spin = r.kind === 'hotel' || r.kind === 'gas'
-  const important = !!r.detained?.length || r.kind === 'waived' || !!r.waived
+  const important = !!r.detained?.length || r.kind === 'bail' || r.kind === 'waived' || !!r.waived
   say(resultVoices(r), spin ? { priority: true, important, delay: 0.65 } : { important })
 }
 
@@ -512,7 +518,7 @@ export function toggleSound() {
 const demo = lines.map(() => 0)
 const samples = ['waived', 'salary', 'hospital', 'jail', 'stay', 'leave', 'collect', 'card', 'upgrade', 'good', 'bad', 'gas', 'ticket', 'win', 'stockUp', 'stockDown', 'missedRise', 'avoidedLoss']
 const previewScenes = [
-  ['', '轮流播放'], ['waived', '免租卡'], ['salary', '财务中心'], ['hospital', '住院'],
+  ['', '轮流播放'], ['waived', '免租卡'], ['bail', '保释成功'], ['salary', '财务中心'], ['hospital', '住院'],
   ['jail', '入狱'], ['collect', '收租'], ['upgrade', '升级'], ['win', '中奖'],
 ]
 export const voiceLabel = () => !mix.voice ? '语音音量为零' : mix.enabled ? '试听语音' : '开启声音并试听'

@@ -2,6 +2,7 @@ import { refreshPreview } from './character-preview.js'
 import { profile } from './preferences.js'
 import { stopDice, showDice, warmDice, afterDice } from './toss.js'
 import { stories, receiveStories, replayDraw } from './events.js'
+import { freshIssues } from './newspaper.js'
 import { bindSound, syncSound, quiet, toggleSound, sample, effect, soundResult, reaction } from './sound.js'
 import { salaryStep } from './movement-notice.js'
 import { focusSeat } from './holdings.js'
@@ -34,10 +35,9 @@ import { chrome, formula, status } from './chrome.js'
 import { panel } from './panel.js'
 import { roomLinks, selectLink } from './invite.js'
 import { dialog, dismiss } from './dialogs.js'
-import { roadClosure } from './commerce.js'
 import { playbackSpeeds, playbackRate } from './camera.js'
 import { selection, updateSelection, inspectTickets, ticketStatus, nextStation } from './lottery.js'
-import { aimChoices, aimResult, directTool } from './targeting.js'
+import { aimChoices, aimResult, directTool, toolReady } from './targeting.js'
 import { drawSheet, selectCell } from './sheets.js'
 import {
   drawMap,
@@ -218,6 +218,22 @@ function go(tab) {
   grid.scrollTo(x, y)
 }
 
+// Only replay the newest missed issue. Rewards live exclusively on the
+// server. Earlier bulletins remain in the room's newspaper archive.
+let missedNews
+function catchUp() {
+  if (S.report || document.hidden || !S.room?.game) return
+  if (missedNews) {
+    if (missedNews.city.round > (stories.latestCity()?.city.round || 0)) stories.enqueue([missedNews])
+    missedNews = null
+  }
+  if (game().phase === 'bail' && mine()) {
+    stories.after(() => {
+      if (!S.report && !document.hidden && !S.dialog && mine() && game().phase === 'bail') dialog('bail')
+    })
+  }
+}
+
 // The ordinary report replaces the board DOM, including popovers and hidden
 // controls. No turn state or takeover request is sent to the server.
 function cover(hide) {
@@ -229,6 +245,7 @@ function cover(hide) {
   document.activeElement?.blur()
   if (hide) {
     quiet()
+    missedNews = stories.latestCity() || missedNews
     stories.clear()
     saveTab()
     restore = {
@@ -287,6 +304,7 @@ function cover(hide) {
     go(playableTab(tab) && (tab !== 'stocks' || S.rules.stocks) ? tab : 'ledger')
     if (isSmallScreen() && restoreMobile) toggleSide(true)
     renderSide()
+    catchUp()
   }
 }
 function showLast() {
@@ -331,13 +349,13 @@ function render(what, old) {
     !g ||
     g.phase !== 'roll' ||
     !mine() ||
-    g.used ||
     newTurn ||
-    (S.modeTravel !== 'walk' && (!r.hand?.includes(S.modeTravel) || roadClosure(g)))
+    (S.modeTravel !== 'walk' && !toolReady(S.modeTravel))
   )
     S.modeTravel = 'walk'
   if (S.aim && (newTurn || !aimChoices().length)) stopAim(false)
   if (newRun || (!g && prev)) {
+    missedNews = null
     quiet()
     syncSound()
     stories.clear()
@@ -351,6 +369,11 @@ function render(what, old) {
     S.pos = me()?.pos || 0
     S.selected = 'B4'
     S.comment = ''
+  }
+  if (g && prev && !newRun && (S.report || document.hidden || S.resuming)) {
+    if ((g.city?.length || 0) > (prev.city?.length || 0))
+      missedNews = freshIssues(g, prev, S.cat).filter((item) => item.city).at(-1) || missedNews
+    if (S.resuming) catchUp()
   }
   if (moved) S.pos = g.last.to
   if (newTurn && mine() && g.phase === 'roll') S.pos = me().pos
@@ -437,7 +460,7 @@ function render(what, old) {
         // Another seat may have acted while the dice were still moving.
         // The admission is real even when its map marker is already stale.
         const current = game()?.activity?.at(-1)?.id === receipt.id
-        if (current || receipt.detained?.length || receipt.kind === 'waived' || receipt.waived) soundResult(g, receipt, moved && !!salaryStep(g.last))
+        if (current || receipt.detained?.length || receipt.kind === 'waived' || receipt.kind === 'bail' || receipt.waived) soundResult(g, receipt, moved && !!salaryStep(g.last))
         if (!current) return
         const mark = () => {
           if (S.room?.code === r.code && game()?.activity?.at(-1)?.id === receipt.id) markResult(receipt)
@@ -468,10 +491,12 @@ function render(what, old) {
       )
         locate(me().pos, false)
     })
+  const controlChanged = r?.paused !== old?.paused || r?.members[r?.you]?.auto !== old?.members[old?.you]?.auto
   if (
     S.dialog &&
-    (newTurn || r?.paused !== old?.paused || r?.members[r?.you]?.auto !== old?.members[old?.you]?.auto) &&
-    /^(tool|target|store|trade|ticket|spin|eventPick|debt|confirmSell|discardCheck|step)/.test(S.dialog) &&
+    (newTurn || controlChanged) &&
+    (/^(tool|target|store|trade|ticket|spin|bail|eventPick|debt|confirmSell|discardCheck|step)/.test(S.dialog) ||
+      (S.dialog === 'receipt' && prev?.phase === 'bail')) &&
     !(S.dialog === 'ticket' && !mine() && prev?.phase !== 'done' &&
       !(prev?.phase === 'lottery' && prev.current === r.you) && g?.phase !== 'done')
   )
@@ -500,7 +525,7 @@ function render(what, old) {
     if (stories.busy()) stories.after(showRanking)
     else if (S.tab === 'map') onArrival(showRanking)
     else afterDice(showRanking)
-  } else if (newTurn && mine() && g.phase !== 'roll') {
+  } else if (mine() && g.phase !== 'roll' && (newTurn || (controlChanged && g.phase === 'bail'))) {
     const { serial, phase } = g
     const open = () => {
       if (
@@ -518,7 +543,7 @@ function render(what, old) {
         return
       }
       if (isSmallScreen()) toggleSide(true)
-      const popup = { lottery: 'ticket', shop: 'store', supply: 'store', spin: 'spin', debt: 'debt', target: 'eventPick' }[
+      const popup = { lottery: 'ticket', shop: 'store', supply: 'store', spin: 'spin', bail: 'bail', debt: 'debt', target: 'eventPick' }[
         phase
       ]
       if (popup) dialog(popup)
@@ -529,6 +554,7 @@ function render(what, old) {
   }
 }
 function reset(reason) {
+  missedNews = null
   quiet()
   stories.clear()
   stopDice(true)
@@ -569,7 +595,7 @@ async function roll() {
 }
 function selectTransport(mode) {
   if (!rollable()) return
-  if (mode !== 'walk' && (game().used || roadClosure(game()) || !S.room.hand?.includes(mode))) return
+  if (mode !== 'walk' && !toolReady(mode)) return
   S.modeTravel = mode
   renderSide()
   if (S.tab === 'map') drawMap(pick, stopAim)
@@ -947,6 +973,11 @@ async function action(a, node) {
       dialog('ticket:' + next.join(','))
       break
     }
+    case 'bailUse':
+    case 'bailKeep':
+      if (mine() && game().phase === 'bail' && !S.actionBusy)
+        await send(key === 'bailUse' ? 'accept' : 'skip')
+      break
     case 'spinNow':
       if (mine() && game().phase === 'spin') await command('accept')
       break
@@ -1203,8 +1234,13 @@ window.addEventListener('hashchange', () => {
 })
 window.addEventListener('blur', onAway)
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) onAway()
-  else updateClock()
+  if (document.hidden) {
+    missedNews = stories.latestCity() || missedNews
+    onAway()
+  } else {
+    updateClock()
+    catchUp()
+  }
 })
 setInterval(() => {
   if (!document.hidden) updateClock()

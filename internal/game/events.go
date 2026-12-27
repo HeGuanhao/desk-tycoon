@@ -303,7 +303,7 @@ func (g *Game) applyEvent(id string, t *eventTargets, report *EventReport) strin
 		q := &g.Players[pick(ids)]
 		q.Wait--
 		if q.Wait == 0 {
-			q.Status, q.WaitSource = "", nil
+			q.Status, q.WaitSource, q.BailPending = "", nil, false
 		}
 		g.change(who, fee, title)
 		return fmt.Sprintf("%s %s少 1 天，剩 %d 天 · %s 获得 %s", q.Name, place, q.Wait, p.Name, eventMoney(fee))

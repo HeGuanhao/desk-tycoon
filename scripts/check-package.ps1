@@ -73,8 +73,10 @@ try {
     if ($config.catalog.events.Count -lt 110 -or $config.catalog.eventMS -ne 3000) { throw 'Incomplete event catalogue.' }
     if ($config.catalog.startCash -ne 3000000 -or $config.catalog.mayorCash -ne 300000 -or $config.catalog.mayorPoints -ne 3 -or
         $config.catalog.mayorInterval -ne 10 -or $config.catalog.takeoverPercent -ne 130 -or $config.catalog.inspectionBonus -ne 30000 -or
-        $config.catalog.cards.Count -ne 14 -or $config.catalog.cards -notcontains 'steal') { throw 'Unexpected economy or tools.' }
-    if ($config.catalog.cityBook.Count -ne 12 -or $config.catalog.showTimes.month -lt 1000) { throw 'Incomplete news and monthly summaries.' }
+        $config.catalog.cards.Count -ne 15 -or $config.catalog.cards -notcontains 'steal' -or
+        $config.catalog.cards -notcontains 'bail' -or $config.catalog.pointPrices.bail -ne 3 -or $config.catalog.bailFee -ne 50000 -or
+        $config.catalog.events.id -notcontains 'bail') { throw 'Unexpected economy or tools.' }
+    if ($config.catalog.cityBook.Count -ne 12 -or $config.catalog.cityInterval -ne 7 -or $config.catalog.showTimes.month -lt 1000) { throw 'Incomplete news and monthly summaries.' }
     if ($config.catalog.buildings.Count -ne 4 -or $config.catalog.buildings.id -notcontains 'lab' -or
         $config.catalog.shopLimit -ne 3 -or $config.catalog.monthLength -ne 30 -or $config.catalog.encouragement -ne 50000) {
         throw 'Missing development, shop or monthly award rules.'
@@ -94,7 +96,7 @@ try {
         $bytes = $client.GetByteArrayAsync($url + $path).GetAwaiter().GetResult()
         if ($bytes.Length -lt 100) { throw "Packaged resource is missing: $path" }
     }
-    foreach ($clip in @('tea', 'effects', 'voice-0', 'voice-1', 'voice-2', 'voice-3', 'voice-more-1', 'voice-more-2', 'voice-more-3', 'voice-draw', 'voice-special-0', 'voice-special-1', 'voice-special-2', 'voice-special-3')) {
+    foreach ($clip in @('tea', 'effects', 'voice-0', 'voice-1', 'voice-2', 'voice-3', 'voice-more-1', 'voice-more-2', 'voice-more-3', 'voice-draw', 'voice-bail', 'voice-special-0', 'voice-special-1', 'voice-special-2', 'voice-special-3')) {
         $bytes = $client.GetByteArrayAsync("$url/audio/$clip.mp3").GetAwaiter().GetResult()
         if ($bytes.Length -lt 10000) { throw "Missing offline audio: $clip" }
     }

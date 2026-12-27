@@ -1,4 +1,12 @@
 // Each cue is [start, length, line]. Indexed by character, not turn order.
+// Four separate, role-indexed takes in one short offline recording.
+export const bailCues = [
+  [0.02, 2.37, '好险好险，还好有张保释卡！'],
+  [2.48, 1.63, '呼，好险啊！'],
+  [4.93, 2.32, '嘿，好险好险！'],
+  [7.38, 2.38, '保释成功，我先走一步啦！'],
+]
+
 export const special = [
   {
     waived: [[0.1, 2.28, '这笔我赖掉啦！'], [2.48, 2.28, '先欠着吧，嘿嘿！']],

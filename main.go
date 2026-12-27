@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"embed"
 	"flag"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"runtime"
 	"sort"
 	"strconv"
@@ -22,6 +24,7 @@ import (
 
 	"github.com/HeGuanhao/desk-tycoon/internal/diagnostic"
 	"github.com/HeGuanhao/desk-tycoon/internal/server"
+	"github.com/HeGuanhao/desk-tycoon/internal/update"
 )
 
 //go:embed web
@@ -114,9 +117,29 @@ func openBrowser(url string) {
 	}
 }
 
-// A second double-click should reopen the existing local service. Never
-// open a browser for a different app that happens to occupy this port.
-func alreadyRunning(base string) bool {
+// A port can belong to a different installation, including a portable
+// copy with its own saves. Keep local paths out of the discovery response.
+func profileID(data string) string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	if data != "" && data != "off" {
+		data, err = filepath.Abs(data)
+		if err != nil {
+			return ""
+		}
+	}
+	key := filepath.Clean(exe) + "\x00" + data
+	if runtime.GOOS == "windows" {
+		key = strings.ToLower(key)
+	}
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(key)))
+}
+
+// Only reuse this exact release and profile. A recognizable but incompatible
+// service gets a retry prompt, never a browser redirect to older game rules.
+func runningGame(base, profile string) (reuse bool, conflict string) {
 	c := http.Client{
 		Timeout:       1500 * time.Millisecond,
 		Transport:     &http.Transport{DisableKeepAlives: true},
@@ -124,10 +147,20 @@ func alreadyRunning(base string) bool {
 	}
 	resp, err := c.Get(base + "/api/config")
 	if err != nil {
-		return false
+		return false, ""
 	}
 	defer resp.Body.Close()
-	return resp.StatusCode == http.StatusOK && resp.Header.Get("X-Desk-Tycoon") == "1"
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("X-Desk-Tycoon") != "1" {
+		return false, ""
+	}
+	tag := resp.Header.Get("X-Desk-Tycoon-Version")
+	if tag == version && profile != "" && resp.Header.Get("X-Desk-Tycoon-Profile") == profile {
+		return true, ""
+	}
+	if !update.Stable(tag) {
+		tag = "版本未知"
+	}
+	return false, tag
 }
 
 // The GUI package saves alongside the executable even when a shortcut
@@ -193,13 +226,28 @@ func main() {
 		}
 	}
 	logDir = *data
-	listener, err := net.Listen("tcp", *addr)
-	if err != nil {
-		localURL := "http://127.0.0.1:" + defaultPort
-		if *open && !*dev && *addr == ":"+defaultPort && len(os.Args) == 1 && alreadyRunning(localURL) {
-			fmt.Println("  已有协作服务在运行。正在打开", localURL)
-			openBrowser(localURL)
-			return
+	profile := profileID(*data)
+	var listener net.Listener
+	for {
+		var err error
+		listener, err = net.Listen("tcp", *addr)
+		if err == nil {
+			break
+		}
+		if *open && !*dev && *addr == ":"+defaultPort && len(os.Args) == 1 {
+			localURL := "http://127.0.0.1:" + defaultPort
+			if reuse, other := runningGame(localURL, profile); reuse {
+				fmt.Println("  已有协作服务在运行。正在打开", localURL)
+				openBrowser(localURL)
+				return
+			} else if other != "" {
+				msg := fmt.Sprintf("[%s] 工位大亨 %s 正在运行，版本或存档位置与本次启动的 %s 不同。\n\n请右键点击通知区域的工位大亨图标，选择「保存并退出」，然后点击「重试」。取消将保留正在运行的游戏。", diagnostic.Instance, other, version)
+				log.Print(msg)
+				if retryLaunch(msg) {
+					continue
+				}
+				return
+			}
 		}
 		startupError(diagnostic.Port, "无法监听 %s，请检查端口占用或使用 -addr :8766 选择其他端口。详细信息 %v", *addr, err)
 	}
@@ -216,6 +264,7 @@ func main() {
 	}
 	app := server.New(web, links)
 	app.Version = version
+	app.ProfileID = profile
 	if *data != "" && *data != "off" {
 		count, err := app.Load(*data)
 		if err != nil {

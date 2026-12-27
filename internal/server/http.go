@@ -28,6 +28,7 @@ import (
 type Server struct {
 	// Desktop metadata is set once before the HTTP server starts.
 	Version     string
+	ProfileID   string
 	Interrupted int64
 	Updates     *update.Manager
 	mu          sync.Mutex
@@ -235,6 +236,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			send(w, req, 200, encode(links))
 		} else {
 			h.Set("X-Desk-Tycoon", "1")
+			if s.ProfileID != "" && update.Local(req) {
+				h.Set("X-Desk-Tycoon-Profile", s.ProfileID)
+			}
 			send(w, req, 200, encode(map[string]any{"catalog": game.Catalog(), "links": links, "gestures": true, "version": s.Version, "localRecovery": update.Local(req), "localUpdates": s.Updates != nil && update.Local(req)}))
 		}
 		return

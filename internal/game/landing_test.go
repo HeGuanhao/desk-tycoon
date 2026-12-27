@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-func TestGateRequiresExactLanding(t *testing.T) {
+func TestGateActivatesOnLandingIncludingEarlyRoadblock(t *testing.T) {
 	for _, gate := range []struct {
 		at, dest int
 		kind     string
@@ -18,7 +18,7 @@ func TestGateRequiresExactLanding(t *testing.T) {
 			}{
 				{3, false, false, false}, {3, false, true, false},
 				{2, false, false, true}, {2, false, true, false},
-				{3, true, false, false}, {3, true, true, false},
+				{3, true, false, true}, {3, true, true, false},
 				{2, true, false, true}, {2, true, true, false},
 			} {
 				for _, planned := range []bool{false, true} {
@@ -59,10 +59,10 @@ func TestGateRequiresExactLanding(t *testing.T) {
 						if p.Status != gate.kind || p.Pos != gate.dest || p.Wait != 3 || p.ReturnLeft != 5 {
 							t.Fatalf("missing detention: %+v", p)
 						}
-					} else if p.Status != "" || p.Wait != 0 || p.Pos != want || p.ReturnLeft != 0 || p.has("proof") != (tc.shield && tc.steps != 2) {
+					} else if p.Status != "" || p.Wait != 0 || p.Pos != want || p.ReturnLeft != 0 || p.has("proof") != (tc.shield && !tc.block && tc.steps != 2) {
 						t.Fatalf("unexpected detention or proof consumed: gate=%s dir=%d tc=%+v player=%+v", gate.kind, dir, tc, p)
 					}
-					if tc.block && tc.steps > 2 && !strings.Contains(m.Outcome, "未触发") {
+					if tc.block && tc.steps > 2 && !strings.Contains(m.Outcome, "路障截停在") {
 						t.Fatalf("missing outcome: %+v", m)
 					}
 				}
@@ -71,7 +71,7 @@ func TestGateRequiresExactLanding(t *testing.T) {
 	}
 }
 
-func TestOwnBlockStopsVehicleBeforeGateWouldActivate(t *testing.T) {
+func TestOwnBlockStopsVehicleAndActivatesGate(t *testing.T) {
 	for _, dice := range [][]int{{3, 4}, {5, 2, 1}} {
 		g := fresh()
 		owner := 0
@@ -83,8 +83,8 @@ func TestOwnBlockStopsVehicleBeforeGateWouldActivate(t *testing.T) {
 		// Avoid the random event beyond the gate.
 		g.Players[0].Pos = 90 - n
 		g.move(n, dice)
-		if !g.Last.Blocked || g.Players[0].Pos != 89 || g.Players[0].Wait != 0 || g.Plots[89].Meeting {
-			t.Fatalf("own block must stop the vehicle without triggering the gate: %+v", g.Last)
+		if !g.Last.Blocked || g.Last.To != 89 || g.Players[0].Pos != Jail || g.Players[0].Wait != 3 || g.Plots[89].Meeting {
+			t.Fatalf("own block must stop the vehicle and trigger the gate: %+v", g.Last)
 		}
 	}
 }

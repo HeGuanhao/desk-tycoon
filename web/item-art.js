@@ -1,6 +1,19 @@
 // The same miniature appears on the card, in the shop and on its detail page.
 // Plain fills keep the drawings self-contained when several copies share a page.
 const art = {
+  bail: `<g transform="rotate(-7 42 36)">
+    <rect x="5" y="10" width="74" height="52" rx="9" fill="#97501c"/>
+    <rect x="5" y="7" width="74" height="52" rx="9" fill="#ffce62"/>
+    <rect x="9" y="11" width="66" height="44" rx="6" fill="#148883" stroke="#ffefb3" stroke-width="1.5"/>
+    <path d="M31 32q-7-9-18-10-1 8 6 11-2 5 5 6 1 7 10 1M52 32q7-9 18-10 1 8-6 11 2 5-5 6-1 7-10 1" fill="#ebffff" stroke="#a5dddb" stroke-width="1.7"/>
+    <g transform="rotate(21 42 33)" stroke="#a35613" stroke-width="2">
+      <path d="M39 29h6v7h7v5h-7v3h6v5h-6v2h-6z" fill="#ffc443"/>
+      <circle cx="42" cy="24" r="10" fill="#ffce62"/>
+      <circle cx="42" cy="24" r="4.6" fill="#127c77" stroke="#fff1a1"/>
+      <path d="M34 23q1-7 9-7m-2 19v13" fill="none" stroke="#fff7b9"/>
+    </g>
+    <path d="m22 13 1.7 4.3L28 19l-4.3 1.7L22 25l-1.7-4.3L16 19l4.3-1.7zm41 27 1.7 4.3L69 46l-4.3 1.7L63 52l-1.7-4.3L57 46l4.3-1.7z" fill="#ffec8f"/>
+  </g>`,
   steal: `<path d="M13 33 10 9q13-4 23 9h18Q62 4 74 9l-3 24" fill="#514565"/>
     <path d="m16 27-1-12 12 6m41 6 1-12-12 6" fill="#ffa993"/>
     <path d="M4 40q4-19 27-24l11 6 11-6q23 5 27 24-13 16-38 18Q17 56 4 40" fill="#ad94d1"/>

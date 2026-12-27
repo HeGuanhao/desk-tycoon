@@ -73,7 +73,7 @@ namespace DeskTycoonSetup
             }
             else
             {
-                Require(o.Desktop && o.Menu && !o.Startup, "unsafe defaults");
+                Require(o.Desktop && !o.Menu && !o.Startup, "unsafe defaults");
                 o.Target = app;
                 o.Data = data;
             }
@@ -81,6 +81,10 @@ namespace DeskTycoonSetup
             if (mode == "inspect")
             {
                 TestMigration(Path.Combine(root, "check-" + Guid.NewGuid().ToString("N")));
+                // The preview is never installed. Use a short example on this
+                // drive so the screenshot shows the full generated folder.
+                o.Target = Profile.InstallPath(Path.Combine(Path.GetPathRoot(root), "游戏"));
+                o.Data = Profile.DataPath(o.Target);
                 using (var form = new Wizard(package, o))
                 {
                     form.ShowInTaskbar = false;
@@ -89,6 +93,13 @@ namespace DeskTycoonSetup
                     form.Opacity = 0;
                     form.Show();
                     System.Windows.Forms.Application.DoEvents();
+                    var choices = form.Controls.OfType<System.Windows.Forms.Panel>()
+                        .SelectMany(panel => panel.Controls.OfType<System.Windows.Forms.CheckBox>()).ToArray();
+                    Require(choices.Length == 3 && choices.All(c => c.Checked == (c.Text == "创建桌面快捷方式"))
+                        && choices.Count(c => c.Checked) == 1, "wizard shortcut defaults");
+                    Require(form.Controls.OfType<System.Windows.Forms.Panel>()
+                        .SelectMany(panel => panel.Controls.OfType<System.Windows.Forms.Label>())
+                        .Any(label => label.Text.EndsWith(o.Target)), "wizard missing full installation directory");
                     using (var frame = new Bitmap(form.Width, form.Height))
                     {
                         form.DrawToBitmap(frame, new Rectangle(Point.Empty, form.Size));
@@ -116,8 +127,8 @@ namespace DeskTycoonSetup
                 if (mode == "repair")
                 {
                     Require(package.Installed, "no test install");
-                    o.Menu = o.Desktop = false;
-                    o.Startup = true;
+                    o.Desktop = false;
+                    o.Menu = o.Startup = true;
                 }
                 var info = package.Install(o);
                 Console.WriteLine("Rooms {0}   Imported {1}   Conflicts {2}", info.Rooms, info.Imported, info.Conflicts);
@@ -130,7 +141,7 @@ namespace DeskTycoonSetup
                 {
                     string dir = Path.Combine(app, folder);
                     bool shortcut = Directory.Exists(dir) && Directory.GetFiles(dir, "*.lnk").Length==1;
-                    Require(shortcut == (mode != "repair"), "shortcut mismatch: " + dir);
+                    Require(shortcut == (folder == "TestDesktop" ? o.Desktop : o.Menu), "shortcut mismatch: " + dir);
                 }
                 using (var run = Registry.CurrentUser.OpenSubKey(Package.Registration + @"\TestRun"))
                 {

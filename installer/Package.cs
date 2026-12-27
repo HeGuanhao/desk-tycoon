@@ -26,7 +26,7 @@ namespace DeskTycoonSetup
         internal string Target;
         internal string Data;
         internal string Source;
-        internal bool Desktop = true, Menu = true, Startup = false;
+        internal bool Desktop = true, Menu = false, Startup = false;
     }
     internal sealed class Package
     {

@@ -221,7 +221,6 @@ func TestDrawSeatsSurviveRolloverAndRestore(t *testing.T) {
 		t.Fatal("draw shares a ticket slice with a live player")
 	}
 	g.Round = 16
-	g.clock.Due = 0
 	g.Rules.CityNews = false
 	data, err := json.Marshal(g.Checkpoint())
 	if err != nil {

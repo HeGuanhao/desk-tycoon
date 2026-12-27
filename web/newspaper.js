@@ -25,8 +25,9 @@ export function cityArt(info) {
   return `<span role="img" aria-label="${esc(info.title)}" class="city-illustration" style="--cx:${((n % 4) * 100) / 3}%;--cy:${Math.floor(n / 4) * 50}%"></span>`
 }
 
+const oldCrossing = (entry) => entry?.id === 'walk' && entry.result?.startsWith('第 ')
 const ruleHint = (info) =>
-  ['cycling', 'market', 'shelter', 'equalizer'].includes(info.id)
+  ['cycling', 'market', 'shelter', 'equalizer', 'walk'].includes(info.id)
     ? '<p class="story-rule">' + esc(info.rule) + '</p>'
     : ''
 export function cityMarkup({ city, info, ms }) {
@@ -142,11 +143,11 @@ export function issueLink(g) {
   const n = g.months?.length || 0
   const next = Math.ceil(g.round / 30) * 30
   const forthcoming = g.phase !== 'done' && next <= g.rounds && (g.months?.at(-1)?.round || 0) < next
-  const meta = forthcoming
-    ? (n ? n + ' 份 · 下份 ' : '下份月报 · 第 ') + next + ' 期'
-    : n
-      ? '已出 ' + n + ' 份月报'
-      : (g.city?.length || 0) + ' 条新闻'
+  const news = duePeriod(g, S.cat?.cityInterval || 7, g.rules.cityNews)
+  const dates = []
+  if (news.round) dates.push('新闻 ' + (news.round === g.round ? '本期末' : news.round + ' 期'))
+  if (forthcoming) dates.push('月报 ' + (next === g.round ? '本期末' : next + ' 期'))
+  const meta = dates.join(' · ') || (g.rules.cityNews ? (g.city?.length || 0) + ' 条新闻 · ' : '') + n + ' 份月报'
   return button(
     'issues',
     `${icon('file', 14)}<b>${g.rules.cityNews ? '新闻与月报' : '园区月报'}</b><span>${meta}</span>${icon('right', 14)}`,
@@ -160,15 +161,17 @@ export function issueArchive(view) {
   const months = g?.months || []
   const city = g?.city || []
   const deck = cat.cityBook || []
-  const page = view || (months.length || !g?.rules?.cityNews ? 'months' : 'news')
+  const latestIsMonth = months.length && (months.at(-1).round >= (city.at(-1)?.round || 0))
+  const page = view || (latestIsMonth || !g?.rules?.cityNews ? 'months' : 'news')
   const tab = (id, label) => button('issues:' + id, label, 'story-chip', `aria-pressed="${page === id}"`)
   const story = (info, entry) => {
     const old = entry?.id === 'lanterns' && entry.until
+    const crossing = oldCrossing(entry)
     return `<article class="story-index-item ${info.good ? 'lucky' : 'twist'}">
     ${cityArt(info)}
-    <div><h4>${old ? '巷口灯会 · 旧版记录' : esc(info.title)} <small>${info.good ? '利好' : '波折'}</small></h4>
-    <span>${entry ? '第 ' + entry.round + ' 期' : '园区新闻'}</span><p>${old ? '旧版临时加租效果已失效。' : esc(info.lead)}</p>
-    <strong>${esc(entry?.result || info.rule)}</strong>${entry ? ruleHint(info) : ''}</div></article>`
+    <div><h4>${esc(info.title)}${old || crossing ? ' · 旧版记录' : ''} <small>${info.good ? '利好' : '波折'}</small></h4>
+    <span>${entry ? '第 ' + entry.round + ' 期' : '园区新闻'}</span><p>${old ? '旧版临时加租效果已失效。' : crossing ? '旧版临时限行已取消。' : esc(info.lead)}</p>
+    <strong>${crossing ? '有车卡即可使用，不补扣道具点。' : esc(entry?.result || info.rule)}</strong>${entry && !crossing ? ruleHint(info) : ''}</div></article>`
   }
   let content
   if (page === 'months') {
@@ -190,7 +193,7 @@ export function issueArchive(view) {
               const info = deck.find((x) => x.id === entry.id)
               return info ? [story(info, entry)] : []
             })
-    content = `<p>园区新闻每隔 12–18 期自动播出，避开发奖、开奖和最后 5 期。每组 5 条中有 4 条利好和 1 条波折，与地面问号各自抽取。${g?.rules?.cityNews ? '' : '本局未开启园区新闻。'}</p>
+    content = `<p>每 7 期末向全员播出一条随机新闻。与其他结算同一期时依次显示。每组 5 条中有 4 条利好和 1 条波折，与地面问号各自抽取。${g?.rules?.cityNews ? '' : '本局未开启园区新闻。'}</p>
       <div class="story-list">${articles.join('') || '<div class="paper-empty">本局还没有新闻。可以先翻阅新闻图鉴。</div>'}</div>`
   }
   return [
@@ -252,9 +255,6 @@ function ongoing(g, cat) {
       ),
     )
   }
-  const last = g.city?.at(-1)
-  if (last?.id === 'walk' && last.round + 1 === g.round)
-    list.push(`<p class="live-walk">${icon('bike', 16)} 小鸭列队过马路 · 本期全员停用车卡</p>`)
   const groups = new Map()
   const note = (src, name, label) => {
     if (!src || !info(src.id) || !g.players[src.who]) return false
@@ -310,7 +310,7 @@ export function districtBrief(g, cat) {
       return `<article class="brief-news" data-news="${esc(e.id)}">
         ${cityArt(info)}
         <div><div class="brief-byline"><b>${archived ? '巷口灯会 · 旧版记录' : esc(info.title)}</b><small>第 ${e.round} 期</small></div>
-        <p>${esc(e.result)}${archived ? '（已失效）' : ''}</p></div>
+        <p>${oldCrossing(e) ? '旧版记录 · 车卡可照常使用' : esc(e.result)}${archived ? '（已失效）' : ''}</p></div>
     </article>`
     })
     .join('')
@@ -320,6 +320,7 @@ export function districtBrief(g, cat) {
     `<section class="district-brief">
     <header><span>${icon('time', 16)} 第 <b>${g.round}</b> / ${g.rounds} 期</span><span>${g.phase === 'done' ? '已结算' : '本期日程'}</span></header>
     <div class="due-grid">
+      ${tile('全员新闻', 'file', cat.cityInterval || 7, 'issues:news', g.rules?.cityNews === false ? '新闻已关闭' : '随机播报', g.rules?.cityNews !== false)}
       ${tile('彩票开奖', 'ticket', cat.drawInterval || 15, 'ticket', enabled ? '奖池 ' + num(g.pot || 0) : '彩票已关闭', enabled)}
       ${tile('经营补贴', 'star', cat.mayorInterval || 10, '', '+' + num(cat.mayorCash || 300000) + ' · +' + (cat.mayorPoints || 3) + ' 道具点')}
       ${tile('园区盘点', 'chart', cat.monthLength || 30, 'issues:months', '鼓励金 ' + num(cat.encouragement || 50000))}
@@ -331,7 +332,7 @@ export function districtBrief(g, cat) {
     <div class="brief-live">${ongoing(g, cat)}</div>`
     }
     <h4>往期全员新闻 ${button('issues:archive', '新闻图鉴 ' + icon('right', 13), 'brief-link')}</h4>
-    <div class="brief-history">${history || '<p class="brief-empty">' + (g.rules?.cityNews === false ? '本局未开启全员新闻' : '暂无新闻，园区通常每隔 12–18 期发布一次') + '</p>'}</div>
+    <div class="brief-history">${history || '<p class="brief-empty">' + (g.rules?.cityNews === false ? '本局未开启全员新闻' : '暂无新闻，固定每 7 期末播出') + '</p>'}</div>
     <footer>${button('issues:months', icon('file', 15) + ' 历次盘点', 'outline')}${button('tab:logs', icon('list', 15) + ' 经营流水', 'outline')}</footer>
   </section>`,
   ]

@@ -68,14 +68,15 @@ export function nearbyRoad(player, plots, returnRoad = {}) {
   return result
 }
 export const directionLabel = (offset) => (offset > 0 ? '前方 ' : '后方 ') + Math.abs(offset) + ' 格'
+export const movementCard = (id) => id === 'plan' || id === 'bike' || id === 'car'
 export function toolReady(id) {
   if (!mine() || !S.room.hand?.includes(id)) return false
   const g = game()
-  if (g.phase === 'debt') return false
+  if (g.phase === 'debt' || g.phase === 'bail') return false
   if (id === 'steal') return !g.used && g.theft?.amount > 0 && ['roll', 'buy', 'upgrade'].includes(g.phase)
   if (id === 'build') return !g.upgradeUsed
   if (id === 'take') return landingCardReady(id)
-  return rollable() && (id === 'plan' || !g.used)
+  return rollable() && (movementCard(id) || !g.used)
 }
 
 export function stopText(pos) {

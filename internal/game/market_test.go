@@ -63,6 +63,82 @@ func TestVehicleCardsUsableEveryTurn(t *testing.T) {
 		}
 	}
 }
+func TestCarThenBikeAfterLegacySave(t *testing.T) {
+	g := New([]string{"甲", "乙"}, 20, 1)
+	g.Rules.DrawFirst = false
+	check(t, g, Action{Type: "card", Card: "car"})
+	if len(g.Last.Dice) != 3 {
+		t.Fatal(g.Last)
+	}
+	if g.Phase == "buy" || g.Phase == "shop" || g.Phase == "lottery" || g.Phase == "supply" {
+		check(t, g, Action{Type: "skip"})
+	}
+	if g.Current != 1 || g.Phase != "roll" {
+		t.Fatal(g.Phase, g.Current)
+	}
+	check(t, g, Action{Type: "card", Card: "plan", Arg: 1})
+	check(t, g, Action{Type: "skip"})
+	if g.Current != 0 || g.Round != 2 || g.Used {
+		t.Fatal("second turn not ready", g.Current, g.Round, g.Phase)
+	}
+	raw, err := json.Marshal(g.Checkpoint())
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := strings.Replace(string(raw), `"players":[{`, `"players":[{"rideReady":7,`, 1)
+	if legacy == string(raw) {
+		t.Fatal("missing player")
+	}
+	var save Checkpoint
+	if err := json.Unmarshal([]byte(legacy), &save); err != nil {
+		t.Fatal(err)
+	}
+	g, err = save.Restore(22)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(t, g, Action{Type: "card", Card: "bike"})
+	if len(g.Last.Dice) != 2 || g.Last.Who != 0 {
+		t.Fatal(g.Last)
+	}
+}
+
+func TestVehicleIsAMoveEvenAfterUsingAnItemOrLoadingRoadNews(t *testing.T) {
+	for _, card := range []string{"bike", "car"} {
+		for _, prior := range []string{"", "meet", "reverse", "steal"} {
+			t.Run(card+"/"+prior, func(t *testing.T) {
+				g := fresh()
+				g.Round = 15
+				g.City = []CityStory{{ID: "walk", Round: 14, Result: "第 15 期全员停用自行车和汽车，可步行、出卡"}}
+				p := &g.Players[0]
+				p.Pos, p.Hand = 0, []string{card, card, "reverse"}
+				if prior != "" {
+					arg := 0
+					if prior == "meet" {
+						arg = 1
+						g.Plots[1].Hazard = ""
+					}
+					p.Hand = append(p.Hand, prior)
+					check(t, g, Action{Type: "card", Card: prior, Arg: arg})
+					rejectProperty(t, g, Action{Type: "card", Card: "reverse"})
+				}
+				g = continueGame(t, g)
+				rejectProperty(t, g, Action{Type: "card", Card: card, Arg: 1})
+				check(t, g, Action{Type: "card", Card: card})
+				if g.Serial != 1 || len(g.Last.Dice) != map[string]int{"bike": 2, "car": 3}[card] || !slices.Equal(g.Players[0].Hand, []string{card, "reverse"}) {
+					t.Fatal("wrong dice, cards or move count", g.Last, g.Players[0].Hand)
+				}
+				if prior == "meet" && (!g.Last.Blocked || g.Last.To != 1) {
+					t.Fatal("vehicle must still respect self-placed roadblocks")
+				}
+				if err := g.Apply(0, Action{Type: "card", Card: card}); err == nil {
+					t.Fatal("second move in a turn")
+				}
+			})
+		}
+	}
+}
+
 func TestStoreCurrencyAndRestore(t *testing.T) {
 	g := New([]string{"甲", "乙"}, 20, 12)
 	p := &g.Players[0]
@@ -115,7 +191,7 @@ func TestNoFreeOrOverBudgetItems(t *testing.T) {
 }
 func TestEventsEligibleAndVaried(t *testing.T) {
 	seen := map[string]bool{}
-	for i := int64(1); i < 650; i++ {
+	for i := int64(1); i < 2400; i++ {
 		g := New([]string{"甲", "乙", "丙"}, 20, i)
 		g.Players[2].Out = true
 		for j, id := range []int{1, 9} {
@@ -148,7 +224,7 @@ func TestEventsEligibleAndVaried(t *testing.T) {
 			}
 		}
 	}
-	for _, id := range []string{"swap", "wind", "fire", "audit", "found", "dividend", "points", "dues", "renovate"} {
+	for _, id := range []string{"swap", "wind", "fire", "audit", "found", "dividend", "points", "dues", "renovate", "bail"} {
 		if !seen[id] {
 			t.Fatal("missing", id)
 		}
@@ -311,6 +387,8 @@ func TestArrivalSummaryIsScopedToOneMove(t *testing.T) {
 		g := New([]string{"甲", "乙"}, 20, 219)
 		g.Current = 1
 		g.Players[1].Hand = nil
+		// A gift may itself be a takeover card. Keep this a rent-only test.
+		g.Used = true
 		g.Plots[1] = Plot{Owner: 0, Level: 1, Building: "house", Hazard: kind}
 		g.move(1, nil)
 		want := map[string]string{"cash": "+80000", "pit": "住院", "bag": "获得", "ticket": "彩票", "detour": "反向"}[kind]

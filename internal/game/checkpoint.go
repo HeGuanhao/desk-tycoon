@@ -118,6 +118,9 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 			}
 		}
 		p.Hand = c.Hands[i]
+		if p.BailPending && (p.Wait == 0 || !p.has("bail") || p.Out) {
+			return nil, invalid
+		}
 		g.Ranking = append(g.Ranking, i)
 	}
 	validMine := func(b *Plot) bool {
@@ -223,10 +226,16 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 		}
 	}
 	p := g.Players[g.Current]
-	if g.Phase != "target" && g.Choice != "" || (g.Phase != "debt" && (p.Stay != nil || g.Debt != nil)) {
+	if g.Phase != "target" && g.Choice != "" || g.Phase != "debt" && g.Debt != nil ||
+		g.Phase != "bail" && (g.Bail != nil || p.BailPending) ||
+		g.Phase != "debt" && g.Phase != "bail" && p.Stay != nil {
 		return nil, invalid
 	}
 	switch g.Phase {
+	case "bail":
+		if !g.validBail() {
+			return nil, invalid
+		}
 	case "debt":
 		if !g.validDebt() {
 			return nil, invalid

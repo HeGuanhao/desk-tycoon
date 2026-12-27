@@ -67,6 +67,30 @@ func TestCheckpointOnRestart(t *testing.T) {
 	}
 	before := encode(r.view(0, now, false).Game)
 	hand := encode(r.g.Players[0].Hand)
+	if app.IdleForUpdate() || app.StopIfIdle() {
+		t.Fatal("online players must prevent a restart even after a successful save")
+	}
+	restarted := load(1)
+	if !restarted.IdleForUpdate() || !restarted.StopIfIdle() || restarted.SavedMatches() != 1 {
+		t.Fatal("offline checkpoint blocked hand-off")
+	}
+	if after, err := os.ReadFile(file); err != nil || !bytes.Equal(content, after) {
+		t.Fatal("idle restart rewrote the file", err)
+	}
+	restarted = load(1)
+	r = restarted.find(code)
+	r.saveFailed = true
+	if restarted.StopIfIdle() {
+		t.Fatal("unflushed writes must prevent a restart")
+	}
+	r.saveFailed = false
+	if !restarted.IdleForUpdate() {
+		t.Fatal("idle pre-check failed")
+	}
+	r.touch(0, now)
+	if restarted.StopIfIdle() || restarted.stopping.Load() {
+		t.Fatal("reconnected while the update was downloading")
+	}
 	r = load(1).find(code)
 	if r == nil || r.speed() != 150 || r.rules != rules || r.version <= old || r.lookup(a) != 0 || r.lookup(b) != 1 || r.lookup(seatKey(a)) != -1 || r.members[0].Online || !r.members[2].Bot {
 		t.Fatal("room metadata or login lost")
@@ -113,6 +137,12 @@ func TestDamagedSaveIsIsolated(t *testing.T) {
 	s := New(fstest.MapFS{}, nil)
 	if n, err := s.Load(dir); n != 0 || err != nil || !s.reserved["123456"] {
 		t.Fatal("bad save blocked startup or was not reserved")
+	}
+	if !s.StopIfIdle() {
+		t.Fatal("a quarantined file cannot be an active player")
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "123456"+fileExt)); err != nil || string(data) != "{" {
+		t.Fatal("damaged save changed", err)
 	}
 }
 func TestQuickSaveCleanupAndRematch(t *testing.T) {

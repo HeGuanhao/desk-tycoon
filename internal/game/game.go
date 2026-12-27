@@ -16,6 +16,7 @@ type Action struct {
 }
 
 type Player struct {
+	BailPending   bool         `json:"bailPending,omitempty"`
 	WaitSource    *EventSource `json:"waitSource,omitempty"`
 	ReverseSource *EventSource `json:"reverseSource,omitempty"`
 	Stay          *HotelStay   `json:"stay,omitempty"`
@@ -115,6 +116,7 @@ type DrawResult struct {
 	Seats     []DrawSeat `json:"seats,omitempty"`
 }
 type Game struct {
+	Bail   *BailOffer      `json:"bail,omitempty"`
 	Debt   *Debt           `json:"debt,omitempty"`
 	Theft  *TheftOffer     `json:"theft,omitempty"`
 	City   []CityStory     `json:"city,omitempty"`
@@ -148,7 +150,7 @@ type Game struct {
 	Round          int             `json:"round"`
 	Rounds         int             `json:"rounds"`
 	Current        int             `json:"current"`
-	Phase          string          `json:"phase"` // roll, debt, buy, upgrade, take, supply, shop, lottery, spin, target, done
+	Phase          string          `json:"phase"` // roll, debt, bail, buy, upgrade, take, supply, shop, lottery, spin, target, done
 
 	Players     []Player         `json:"players"`
 	Plots       [len(Sites)]Plot `json:"plots"`
@@ -188,7 +190,6 @@ func NewWithRules(names []string, rounds int, seed int64, rules Rules) *Game {
 	g.begin()
 	g.revalue()
 	g.openMonth(1)
-	g.scheduleCity(0)
 	return g
 }
 
@@ -221,7 +222,7 @@ func (g *Game) Apply(who int, a Action) error {
 	g.tracking = g.traceAction(a)
 	defer func() { g.tracking = nil }()
 	var err error
-	if g.Phase != "debt" && a.Type == "card" && a.Card == "build" {
+	if g.Phase != "debt" && g.Phase != "bail" && a.Type == "card" && a.Card == "build" {
 		if err := g.upgradeWithCard(a.Arg); err != nil {
 			return err
 		}
@@ -240,6 +241,8 @@ func (g *Game) Apply(who int, a Action) error {
 		return nil
 	}
 	switch g.Phase {
+	case "bail":
+		err = g.decideBail(a)
 	case "debt":
 		err = g.sellForDebt(a)
 	case "roll":
@@ -368,7 +371,6 @@ func (g *Game) endTurn() {
 		return
 	}
 	g.settleAction()
-	previous := g.Current
 	g.Choice = ""
 	g.Offered = nil
 	g.Cost = 0
@@ -376,6 +378,12 @@ func (g *Game) endTurn() {
 		g.finish()
 		return
 	}
+	if !g.offerBail(false) {
+		g.advance(g.Current)
+	}
+}
+
+func (g *Game) advance(previous int) {
 	for {
 		g.Current = (g.Current + 1) % len(g.Players)
 		if g.Current == g.First {
@@ -403,6 +411,9 @@ func (g *Game) endTurn() {
 		}
 		if g.Players[g.Current].Out {
 			continue
+		}
+		if g.Players[g.Current].BailPending && g.offerBail(true) {
+			return
 		}
 		if g.restDay() {
 			if g.Debt != nil {

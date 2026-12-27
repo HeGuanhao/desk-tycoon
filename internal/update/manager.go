@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-var ErrBusy = errors.New("已有房间，已暂停自动安装。结束游戏后可手动更新。")
+var ErrBusy = errors.New("有玩家在线、房间尚未保存或上次异常退出，已暂停自动安装。可在版本与更新中手动更新。")
 
 // One manager per Windows host. The browser may request a check or confirm
 // the exact advertised release, but cannot provide a binary or its location.

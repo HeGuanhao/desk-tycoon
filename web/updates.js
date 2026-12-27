@@ -217,7 +217,7 @@ export function updatesPage(confirm = false) {
    local && u.token
      ? `<div class="release-auto"><div>启动时检查更新<small>关闭后也将关闭自动安装，可随时手动检查。</small></div>
  ${button('updateAuto', '', 'release-toggle', `role="switch" aria-label="启动时检查更新" aria-checked="${!!u.auto}" ${disable}`)}</div>
- ${u.canInstall ? `<div class="release-auto"><div>空闲时自动安装<small>仅启动时生效。有房间、存档异常或刚刚意外退出时只提示。</small></div>
+ ${u.canInstall ? `<div class="release-auto"><div>空闲时自动安装<small>启动时可带离线存档更新。有玩家在线、房间未保存或上次异常退出时只提示。</small></div>
  ${button('updateAutoInstall', '', 'release-toggle', `role="switch" aria-label="空闲时自动安装" aria-checked="${!!u.autoInstall}" ${u.auto ? disable : 'disabled'}`)}</div>` : ''}`
      : ''
  }

@@ -12,6 +12,11 @@ func (g *Game) BotAction() Action {
 		return Action{Type: "card", Card: "steal"}
 	}
 	switch g.Phase {
+	case "bail":
+		if (g.Bail.AtStart || left > 0) && p.Cash >= g.Bail.Total+reserve/2 {
+			return accept
+		}
+		return skip
 	case "debt":
 		return Action{Type: "sell", Arg: g.cheapestTitle(id)}
 	case "spin":
@@ -128,9 +133,9 @@ func (g *Game) BotAction() Action {
 			return Action{Type: "card", Card: "plan", Arg: steps}
 		}
 	}
-	if !g.Used && !g.walkOnly() {
+	if !g.roadAt(next(p.Pos, 1-p.Detour*2)).blocks() {
 		for _, card := range []string{"car", "bike"} {
-			if p.has(card) && !g.roadAt(next(p.Pos, 1-p.Detour*2)).blocks() {
+			if p.has(card) {
 				return Action{Type: "card", Card: card}
 			}
 		}

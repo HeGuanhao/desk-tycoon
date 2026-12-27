@@ -102,6 +102,7 @@ export function makeEventQueue(show, hide, clock = globalThis) {
       if (current || revealing || queue.length) callbacks.push(fn)
       else fn()
     },
+    latestCity: () => [current, ...queue].reverse().find((item) => item?.city),
     busy: () => !!(revealing || (current && !current.compact) || queue.some((item) => !item.compact)),
     clear() {
       clock.clearTimeout(timer)

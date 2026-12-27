@@ -91,11 +91,6 @@ func TestStopForAutomaticUpdateDoesNotInterruptAnyRoom(t *testing.T) {
 		t.Fatal("restart while recovering from a crash")
 	}
 	app.Interrupted = 0
-	app.reserved = map[string]bool{"999999": true}
-	if app.StopIfIdle() {
-		t.Fatal("restart with unreadable save")
-	}
-	app.reserved = nil
 	app.rooms["123456"] = &room{}
 	if app.StopIfIdle() || app.stopping.Load() {
 		t.Fatal("stopped while a room was waiting")

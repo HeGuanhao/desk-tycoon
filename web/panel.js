@@ -2,7 +2,7 @@ import { journal } from './journal.js'
 import { issueLink } from './newspaper.js'
 import { landingCardReady, directTool } from './targeting.js'
 import { briefing } from './holdings.js'
-import { roadClosure, drawReceipt } from './commerce.js'
+import { drawReceipt } from './commerce.js'
 import {
   S,
   icon,
@@ -174,25 +174,18 @@ function goalProgress(g, who) {
 function walkIcon() {
   return '<svg class="ic" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="14" cy="4" r="2"/><path d="M6 13l2-4 5-2 3 4 4 1M13 8l-2 6-5 7m5-7 5 2 1 6"/></svg>'
 }
-function transport(g, r) {
+function transport(r) {
   const option = [
     ['walk', '步行', '1'],
     ['bike', '自行车', '2'],
     ['car', '汽车', '3'],
   ]
-  const closure = roadClosure(g)
   const count = { walk: 1, bike: 2, car: 3 }[S.modeTravel]
   return `<div class="travel">${option
     .map(([a, name, n]) => {
       const owned = r.hand?.filter((id) => id === a).length || 0
-      const can = a === 'walk' || (!g.used && !closure && owned)
-      const tip = can
-        ? n + ' 颗骰子'
-        : closure
-          ? closure
-          : !owned
-            ? '需要' + name + '道具'
-            : '本期已用过主动道具'
+      const can = a === 'walk' || owned > 0
+      const tip = can ? n + ' 颗骰子' : '需要' + name + '卡'
       return button(
         'travel:' + a,
         (a === 'walk' ? walkIcon() : icon(a, 19)) +
@@ -205,7 +198,7 @@ function transport(g, r) {
       )
     })
     .join('')}</div>
-    ${closure || S.modeTravel !== 'walk' ? '<div class="ride-note">' + (closure || '本次消耗 1 张' + S.cat.tools[S.modeTravel].name + '卡') + '</div>' : ''}
+    ${S.modeTravel !== 'walk' ? '<div class="ride-note">消耗 1 张' + S.cat.tools[S.modeTravel].name + '卡 · 不占主动道具次数</div>' : ''}
     <div class="roll-options">${button('roll', icon('arrow', 19) + `掷 ${count} 颗骰子　${count}–${count * 6} 格 <kbd>空格</kbd>`, 'primary main-op roll-now', S.connected ? '' : 'disabled')}
       ${r.hand?.includes('plan') ? button('aim:plan', '指定步数', 'outline plan-now', 'title="用指定步数卡代替掷骰，可选 1–6 格"') : ''}</div>`
 }
@@ -240,7 +233,7 @@ function choose(g, s, p) {
           '</div>' +
           button('aimOff', '取消选择', 'outline aim-launch')
         )
-      return transport(g, r)
+      return transport(r)
     case 'buy':
       if (s.kind === 'large')
         return `<p class="caption">购入连续三格并建造 · ${netFee(g.cost)}</p>${risk}
@@ -268,6 +261,10 @@ function choose(g, s, p) {
       return `<div class="hint-strip">${miniature(s.kind, b)}<span>${esc(g.players[b.owner].name)} · ${displayLevel(b)}<br><small>强制收购 · 保留 ${b.level} 级，免本次费用<br>地价 ${S.cat.takeoverPercent}% ${netFee(g.cost - (b.level - 1) * b.upgradeCost)}${b.level > 1 ? ' ＋ 升级费 ' + netFee((b.level - 1) * b.upgradeCost) : ''}</small></span></div>${risk}
         <div class="decide">${main('use:take:' + s.anchor, '收购 ' + netFee(g.cost), !landingCardReady('take'))}${button('skip', decline, 'outline')}</div>`
     }
+    case 'bail':
+      return '<p class="bail-hint" role="status">保释卡可用 · 可免停 ' + g.bail.days + ' 天</p>' +
+        main('bail', p.cash < g.bail.total ? '查看保释选项 · 还差 ' + netFee(g.bail.total - p.cash)
+          : '选择是否保释 · 合计 ' + netFee(g.bail.total))
     case 'debt':
       return '<div class="cash-warning">' + esc(g.debt.reason) + ' · 应付 ' + netFee(g.debt.amount) +
         '</div>' + main('debt', '选择房产抵债 · 还差 ' + netFee(g.debt.amount - p.cash))

@@ -124,7 +124,6 @@ func TestLongSchedulesAndDrawHistory(t *testing.T) {
 		g.Rules.WealthGoal = MaxWealthGoal
 		g.Rules.Stocks = false
 		g.Rules.CityNews = false
-		g.clock.Due = 0
 		for g.Phase != "done" {
 			previous := g.Round
 			g.Current = len(g.Players) - 1

@@ -59,7 +59,13 @@ func testOneUseObstacle(t *testing.T, mover int) {
 				if g.Current != mover+1 || !g.clearRoad(pos) {
 					t.Fatal("obstacle returned", pos, g.Current)
 				}
-				if r := g.Activity[len(g.Activity)-1]; r.Trap == nil || *r.Trap != *h {
+				// Passing payroll can give a bail card before hitting a mine.
+				// Declining its offer has its own receipt after the move.
+				r := g.Activity[len(g.Activity)-1]
+				if r.Kind == "decline" {
+					r = g.Activity[len(g.Activity)-2]
+				}
+				if r.Trap == nil || *r.Trap != *h {
 					t.Fatal("receipt lost", r)
 				}
 				check(t, g, move)

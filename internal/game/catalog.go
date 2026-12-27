@@ -102,8 +102,8 @@ func makeBoard() (a [Loop]Site) {
 	add("event", "随机事件", "随机发生一条园区事件", 5, 26, 42, 52, 64, 71, 91, 98, 104, 106)
 	add("supply", "后勤补给", "三件道具中免费领取一件", 11, 27, 69, 72, 90)
 	add("lottery", "彩票站", "到站可选 1–3 注，每 15 期末开奖，未中保留号码与购票款", 18, 53, 68, 85, 115)
-	add("hospital", "急诊入口", "步数正好停在此格才送往医院，路过或被路障提前截停不触发，最多休息 3 天，出院后走 5 格返回主路", 6)
-	add("jail", "稽查岗", "步数正好停在此格才送入监狱，路过或被路障提前截停不触发，最多服刑 3 天，出狱后走 5 格返回主路", 89)
+	add("hospital", "急诊入口", "停在此格会送往医院，路障截停也会触发，路过安全，最多休息 3 天，出院后走 5 格返回主路", 6)
+	add("jail", "稽查岗", "停在此格会送入监狱，路障截停也会触发，路过安全，最多服刑 3 天，出狱后走 5 格返回主路", 89)
 	add("detour", "反向路牌", "切换主路行进方向，一直保持到下次反向", 32, 70, 103)
 	for _, s := range Streets {
 		for j := 0; j < s.Size; j++ {
@@ -183,11 +183,12 @@ var Tools = map[string]Tool{
 	"plan":    {"指定步数卡", "代替掷骰，选 1–6 格立即出发。用过其他道具也能指定步数，遇到路障会提前停下。", "steps"},
 	"bike":    {"自行车", "消耗一张自行车卡，掷两颗骰子，走 2–12 格。", ""},
 	"car":     {"汽车", "消耗一张汽车卡，掷三颗骰子，走 3–18 格。", ""},
-	"meet":    {"路障", "在前方或后方 1–6 格放置，不限产权。拦停第一个经过的人，包括自己，随后立即消失。提前截停不触发稽查岗和急诊入口。", "road"},
+	"meet":    {"路障", "在前方或后方 1–6 格放置，不限产权。拦停第一个经过的人，包括自己，随后立即消失。被截停也会触发稽查岗和急诊入口。", "road"},
 	"build":   {"指定升级卡", "自己回合任选一宗自有地产，按正常费用升一级。无主地必须先落脚购买。每回合一次，不占掷骰或其他用卡次数。", "upgrade"},
 	"take":    {"强制收购卡", "停在对手任意等级的住宅、宾馆、加油站或研究中心，可支付基础地价的 130% 加已有楼层的升级费，保留楼级，免去本次费用与停留。公园和待拆建筑除外，占用主动道具次数。", "landing"},
 	"pass":    {"免租卡", "自动抵扣一次住宅租金或一天房费，不能抵扣加油费。", "passive"},
 	"reverse": {"反向卡", "切换自己或一名对手的行进方向，持续到下次反向。用卡后仍可掷骰，回程支路始终单向。", "player"},
+	"bail":    {"保释卡", "住院、入狱或入住宾馆时，可选择付 5 万免去本次全部停留。仍会转移到医院或监狱，宾馆房费另付，每张免租卡抵一天。免处罚卡优先。", "passive"},
 	"proof":   {"免处罚卡", "坐牢或住院时自动使用，免去本次停留。", "passive"},
 	"pit":     {"地雷", "在前方或后方 1–6 格放置，不限产权。经过安全，首位停在该格的人住院 3 天（包括自己），地雷随即消失。免处罚也会消耗地雷。", "road"},
 	"wreck":   {"拆楼卡", "用扳手点中对手的建筑立即拆除，右键取消选楼。原业主全额收回购地和付费升级款，地块重新待售。防拆盾可自动抵挡一次。", "demolish"},
@@ -195,7 +196,7 @@ var Tools = map[string]Tool{
 	"steal":   {"偷窃卡", "自动选最近的在场对手，同距按座次。偷取 5 万加对方每宗房产 1 万，最多 20 万。现金不足只拿现有现金，不卖资产。掷骰前可用，买地或升级差钱时也可补足。", "nearest"},
 	"guard":   {"防拆盾", "自动抵挡一次拆除、降层或街区改造，每张保护一宗地。", "passive"},
 }
-var allCards = []string{"plan", "bike", "car", "meet", "build", "take", "pass", "reverse", "proof", "pit", "lower", "guard", "wreck", "steal"}
+var allCards = []string{"plan", "bike", "car", "meet", "build", "take", "pass", "reverse", "proof", "pit", "lower", "guard", "wreck", "steal", "bail"}
 
 func (g *Game) cards() []string {
 	var out []string
@@ -260,8 +261,8 @@ var Hazards = map[string]string{"cash": "红包", "bag": "道具包", "pit": "�
 func Catalog() any {
 	return map[string]any{
 		"events": EventBook, "eventMS": EventMS,
-		"cityBook": CityBook, "showTimes": BulletinMS, "monthLength": MonthLength, "encouragement": encouragement,
-		"shopLimit": ShopLimit, "rentCaps": rentCaps, "fuelStep": FuelStep, "pointPrices": PointPrices, "shopBonus": ShopBonus, "mayorInterval": MayorInterval, "mayorPoints": MayorPoints, "mayorCash": MayorCash, "startPoints": StartPoints, "cards": allCards, "sites": Sites, "streets": Streets, "districts": Districts, "tools": Tools, "history": History, "stocks": Stocks,
+		"cityInterval": CityInterval, "cityBook": CityBook, "showTimes": BulletinMS, "monthLength": MonthLength, "encouragement": encouragement,
+		"bailFee": BailFee, "shopLimit": ShopLimit, "rentCaps": rentCaps, "fuelStep": FuelStep, "pointPrices": PointPrices, "shopBonus": ShopBonus, "mayorInterval": MayorInterval, "mayorPoints": MayorPoints, "mayorCash": MayorCash, "startPoints": StartPoints, "cards": allCards, "sites": Sites, "streets": Streets, "districts": Districts, "tools": Tools, "history": History, "stocks": Stocks,
 		"buildings": Buildings, "rentRates": rentRates, "hazards": Hazards, "ticketPrice": TicketPrice, "numbers": Numbers, "rules": DefaultRules(),
 		"ticketLimit": TicketLimit, "jackpotBase": JackpotBase, "drawInterval": DrawInterval, "shareLimit": ShareLimit, "priceLimit": PriceLimit, "shockLimit": ShockLimit,
 		"hotelRates": hotelRates, "fuelRates": fuelRates, "parkRate": ParkRate, "parkShare": ParkSharePercent, "parkCap": ParkShareCap, "waitLimit": WaitLimit, "neighbors": parkNeighbors,

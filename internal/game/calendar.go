@@ -1,14 +1,13 @@
 package game
 
-// Only settled reports go to clients. The next issue and the opening
-// balances stay in the private room checkpoint, never in a shared snapshot.
+// Opening balances stay in the private room checkpoint. Old random news
+// dates (calendar.due) are ignored. The next issue depends only on the period.
 const MonthLength = 30
 const encouragement = 50_000
 
 var BulletinMS = map[string]int{"mayor": 3000, "draw": 6000, "city": 4000, "month": 7200}
 
 type Calendar struct {
-	Due      int             `json:"due,omitempty"`
 	Tile     int             `json:"tile,omitempty"`
 	From     int             `json:"from"`
 	Partial  bool            `json:"partial,omitempty"`
@@ -124,10 +123,9 @@ func (g *Game) restoreCalendar(c Calendar) bool {
 		g.revalue()
 		g.openMonth(g.Round)
 		g.clock.Partial = true
-		g.scheduleCity(g.Round - 1)
 		return true
 	}
-	if c.From > g.Round || c.From < 1 || (c.Due != 0 && (!g.Rules.CityNews || c.Due < g.Round || c.Due > g.Rounds-5 || !citySlot(c.Due))) {
+	if c.From > g.Round || c.From < 1 {
 		return false
 	}
 	for _, a := range c.Accounts {

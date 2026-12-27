@@ -175,7 +175,7 @@ func (g *Game) closePeriod() {
 		g.draw()
 	}
 	// Post all ordinary payments and quotes before planning the bulletin.
-	if g.Rules.CityNews && g.Round == g.clock.Due {
+	if g.Rules.CityNews && g.Round%CityInterval == 0 {
 		g.publishCity()
 	}
 	if g.Round%MonthLength == 0 {

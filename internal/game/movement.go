@@ -167,13 +167,11 @@ func (g *Game) resolveLanding(direction int, exact bool) (pending bool) {
 		g.event()
 		return g.Phase == "target"
 	case "hospital", "jail":
-		// A roadblock can shorten a trip. Only the last intended step
-		// activates a gate, even if a block is removed on that step.
-		if exact {
-			g.detain(s.Kind, "正好停在"+s.Name)
-		} else {
-			g.notice(g.Current, 0, "路障提前截停，未触发%s", s.Name)
+		reason := "正好停在"
+		if !exact {
+			reason = "路障截停在"
 		}
+		g.detain(s.Kind, reason+s.Name)
 	case "detour":
 		g.detour()
 	case "lottery":
@@ -246,6 +244,8 @@ func (g *Game) detainAt(who int, status, reason string) bool {
 	}
 	g.checkout(who, "行程变更")
 	p.WaitSource = nil
+	// Event victims make their own choice before their first missed turn.
+	p.BailPending = who != g.Current && p.has("bail")
 	p.Status, p.Wait, p.Pos, p.ReturnLeft = status, min(WaitLimit, p.Wait+3), dest, 5
 	g.notice(who, 0, "%s，%s %d 天，停留最多 3 天。之后走 5 格返回主路", reason, label, p.Wait)
 	return true
@@ -363,12 +363,27 @@ func (g *Game) flipDirection(who int) string {
 }
 func (g *Game) useTool(card string, arg int) error {
 	p := &g.Players[g.Current]
-	// A planned move replaces the roll. It never grants another move.
-	if g.Used && card != "plan" {
-		return fmt.Errorf("本期已使用主动道具，还可以步行或指定步数")
-	}
 	if !p.has(card) {
 		return fmt.Errorf("你没有这件道具")
+	}
+	// Vehicles replace the walk roll. They consume one matching card,
+	// independently of the ordinary item allowance, then leave the roll phase.
+	if card == "bike" || card == "car" {
+		if arg != 0 {
+			return fmt.Errorf("使用车卡无需指定目标")
+		}
+		dice := 2
+		if card == "car" {
+			dice = 3
+		}
+		p.remove(card)
+		g.notice(g.Current, 0, "使用%s", Tools[card].Name)
+		g.cardEffect(g.Current, card, "使用 1 张%s卡，掷 %d 颗骰子", Tools[card].Name, dice)
+		g.dice(dice, 1)
+		return nil
+	}
+	if g.Used && card != "plan" {
+		return fmt.Errorf("本期已使用主动道具，还可步行、使用车卡或指定步数")
 	}
 	if card == "steal" {
 		return g.useSteal(arg)
@@ -387,10 +402,6 @@ func (g *Game) useTool(card string, arg int) error {
 	case "plan":
 		if arg < 1 || arg > 6 {
 			return fmt.Errorf("请选择 1 到 6 步")
-		}
-	case "bike", "car":
-		if g.walkOnly() {
-			return fmt.Errorf("小鸭列队过马路，本期暂停使用车卡")
 		}
 	case "reverse":
 		if arg >= len(g.Players) || g.Players[arg].Out {
@@ -412,12 +423,6 @@ func (g *Game) useTool(card string, arg int) error {
 	case "plan":
 		g.cardEffect(g.Current, card, "指定前进 %d 格", arg)
 		g.move(arg, nil)
-	case "car":
-		g.cardEffect(g.Current, card, "使用 1 张汽车卡，掷 3 颗骰子")
-		g.dice(3, 1)
-	case "bike":
-		g.cardEffect(g.Current, card, "使用 1 张自行车卡，掷 2 颗骰子")
-		g.dice(2, 1)
 	case "reverse":
 		target := g.Players[arg].Name
 		if arg == g.Current {

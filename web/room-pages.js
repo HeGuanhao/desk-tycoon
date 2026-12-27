@@ -2,8 +2,8 @@ import { S, button, colors, esc, host, icon, mine, netFee, rollable } from './ui
 import { portrait, rolePortrait, team } from './people.js'
 import { invitationBlock } from './invite.js'
 import { playbackSpeeds } from './camera.js'
-import { itemSummary, itemSymbol, roadClosure, storeCards } from './commerce.js'
-import { aimChoices, landingCardReady } from './targeting.js'
+import { itemSummary, itemSymbol, storeCards } from './commerce.js'
+import { aimChoices, landingCardReady, movementCard } from './targeting.js'
 
 const close = () => button('dismiss', '关闭', 'outline')
 const footer = (html) => `<div class="dialog-end">${html}</div>`
@@ -98,6 +98,7 @@ export function roomPage() {
 
 function timing(id) {
   if (id === 'steal') return '掷骰前或补款'
+  if (id === 'bail') return '停留时选择'
   const target = S.cat.tools[id].target
   return target === 'passive'
     ? '自动生效'
@@ -114,9 +115,9 @@ function readiness(id, p) {
   const g = S.room.game,
     t = S.cat.tools[id]
   if (p.out || g.phase === 'done') return '已结束'
+  if (id === 'bail' && g.phase === 'bail' && mine()) return '可使用'
   if (t.target === 'passive') return timing(id)
-  if (g.phase === 'debt') return '等待结算'
-  if (roadClosure(g, id)) return '本期道路限行'
+  if (g.phase === 'debt' || g.phase === 'bail') return '等待结算'
   if (id === 'steal' && mine() && g.theft)
     return g.theft.amount ? '可使用' : '对手暂无现金'
   if (id === 'build') {
@@ -124,7 +125,7 @@ function readiness(id, p) {
     if (g.upgradeUsed) return '本回合已升级'
     return aimChoices(id).length ? '可使用' : '查看可升级地产'
   }
-  if (id !== 'plan' && mine() && g.used) return '本期已用卡'
+  if (!movementCard(id) && mine() && g.used) return '本期已用卡'
   if (t.target === 'landing') return landingCardReady(id) ? '可使用' : timing(id)
   if (!rollable()) return '等待掷骰阶段'
   if (t.target && t.target !== 'player' && !aimChoices(id).length) return '暂无目标'
@@ -145,7 +146,7 @@ function bagTile(i, id, p) {
   }[id]
   const direct = owned && mapHint && aimChoices(id).length > 0
   return button(
-    direct ? 'aim:' + id : owned ? 'tool:' + id : 'inspectItem:' + i + ':' + id,
+    owned && id === 'bail' && state === '可使用' ? 'bail' : direct ? 'aim:' + id : owned ? 'tool:' + id : 'inspectItem:' + i + ':' + id,
     `${itemSymbol(id)}<span><b>${S.cat.tools[id].name}</b><small>${itemSummary(id)}</small><em class="${state === '可使用' ? 'available' : ''}">${direct ? mapHint : state}</em></span>
     <strong>×${count}</strong>`,
     'bag-tile' + (count ? '' : ' missing'),
@@ -175,8 +176,8 @@ export function bagPage(i) {
   const tiles = (list) => `<div class="bag-grid">${list.map((id) => bagTile(i, id, p)).join('')}</div>`
   const note = own
     ? g.used && mine()
-      ? '已用主动道具，仍可指定步数或使用指定升级卡。'
-      : '掷骰前可用一件主动道具。指定步数代替掷骰，指定升级独立计次。'
+      ? '已用主动道具，仍可用车卡、指定步数或指定升级。'
+      : '掷骰前可用一件主动道具。车卡和指定步数用于移动，指定升级独立计次。'
     : '仅供查看，不能使用或丢弃其他人的道具。'
   const more =
     own && !p.out && g.phase !== 'done'

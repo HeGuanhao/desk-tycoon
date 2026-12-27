@@ -28,7 +28,12 @@ func TestTheftClosestAndLimitedToCash(t *testing.T) {
 	if r.Kind != "card" || r.Other != 1 || r.Pos != Loop-1 || r.Cash != [4]int{12345, -12345, 0, 0} || g.Effects[0].Card != "steal" {
 		t.Fatal(r, g.Effects)
 	}
-	rejectProperty(t, g, use, Action{Type: "card", Card: "bike"})
+	rejectProperty(t, g, use)
+	bike := continueGame(t, g)
+	check(t, bike, Action{Type: "card", Card: "bike"})
+	if len(bike.Last.Dice) != 2 || bike.Players[0].has("bike") {
+		t.Fatal("theft disabled the bicycle")
+	}
 	g.begin()
 	rejectProperty(t, g, use) // a nearer empty wallet cannot be skipped
 	other.Out = true

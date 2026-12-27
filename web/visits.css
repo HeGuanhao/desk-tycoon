@@ -1,6 +1,73 @@
+.dialog:has(.bail-choice),
 .dialog:has(.service-visit),
 .dialog:has(.event-choice) {
   width: min(446px, 100%);
+}
+.bail-choice {
+  display: grid;
+  gap: 12px;
+  color: #213e36;
+  font-size: 13px;
+}
+.bail-choice header {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 12px;
+  border: 1px solid #c2e6d9;
+  border-radius: 10px;
+  background: linear-gradient(115deg, #edf9f4, #f6fbf5);
+}
+.bail-choice header svg {
+  width: 66px;
+  flex: none;
+  filter: drop-shadow(0 3px 3px #335e4c25);
+}
+.bail-choice header b,
+.bail-hint {
+  color: #086c51;
+  font-weight: 650;
+}
+.bail-choice header b {
+  font-size: 16px;
+}
+.bail-choice p {
+  color: #526b64;
+  line-height: 1.55;
+  margin: 4px 0 0;
+}
+.bail-bill > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 0;
+  font-variant-numeric: tabular-nums;
+}
+.bail-bill strong { white-space: nowrap }
+.bail-bill > div:last-child {
+  margin-top: 5px;
+  padding-top: 10px;
+  border-top: 1px dashed #bfcec9;
+  font-weight: 650;
+}
+.bail-bill > div:last-child strong { font-size: 18px; color: #087359 }
+.bail-choice .bail-balance { margin: 0; font-size: 12px }
+.bail-choice .short { color: #ab4916 }
+.bail-actions {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 1.4fr 1fr;
+}
+.bail-actions button { min-height: 42px; padding: 8px; white-space: normal }
+.service-visit:has(.bail-choice) .visit-wheel { width: clamp(128px, 20dvh, 166px) }
+.service-visit:has(.bail-choice) .service-spin { min-height: 0 }
+@media (max-width: 460px), (max-height: 740px) {
+  .bail-choice { gap: 8px }
+  .bail-choice header { gap: 8px; padding: 9px }
+  .bail-choice header b { font-size: 14px }
+  .bail-choice header svg { width: 48px }
+  .bail-actions button { font-size: 12px; padding: 6px 3px }
 }
 .service-visit,
 .event-choice {
@@ -128,6 +195,7 @@
   .service-complete .wheel-face {
     animation: wheel-rotation calc(1.85s / var(--playback, 1)) cubic-bezier(0.12, 0.54, 0.18, 1) both;
   }
+  .service-complete .bail-choice,
   .service-complete .service-copy,
   .service-complete .service-place > div {
     animation: service-reveal calc(0.26s / var(--playback, 1)) ease-out calc(1.74s / var(--playback, 1))

@@ -77,7 +77,11 @@ func TestBarrierOwnershipAndPlannedMove(t *testing.T) {
 	g.Plots[7].Hazard = ""
 	check(t, g, Action{Type: "card", Card: "meet", Arg: 10})
 	g = continueGame(t, g)
-	rejectProperty(t, g, Action{Type: "card", Card: "bike"})
+	bike := continueGame(t, g)
+	check(t, bike, Action{Type: "card", Card: "bike"})
+	if len(bike.Last.Dice) != 2 || bike.Players[0].has("bike") {
+		t.Fatal("roadblock placement disabled the bicycle")
+	}
 	check(t, g, Action{Type: "card", Card: "plan", Arg: 5})
 	if !g.Last.Blocked || g.Last.To != 10 || g.Plots[10].Meeting || g.Serial != 1 || g.Last.Trap == nil || g.Last.Trap.By != 0 {
 		t.Fatal(g.Last)
@@ -298,6 +302,7 @@ func TestShopVisitPriceAndRewards(t *testing.T) {
 		t.Fatal("passing should pay nothing")
 	}
 	g = fresh()
+	g.Rules.CityNews = false // measure only the ten-period operating grant
 	for round := 1; round <= 20; round++ {
 		g.Round = round
 		g.closePeriod()

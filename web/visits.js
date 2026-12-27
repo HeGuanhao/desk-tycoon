@@ -2,6 +2,7 @@ import { S, game, mine, button, esc, netFee, icon, posName, colors } from './ui.
 import { fuelRange } from './tariffs.js'
 import { miniature } from './symbols.js'
 import { portrait } from './people.js'
+import { itemArt } from './item-art.js'
 
 export const waitLabelFor = (p) =>
   p.wait
@@ -53,6 +54,43 @@ function wheel(roll, count) {
  <path d="M97 4Q97 0 101 0H115Q119 0 119 4L108 23Z" fill="#cb622d" stroke="#fffdf4" stroke-width="2"/>
  </svg>`
 }
+export function bailWindow() {
+  const g = game()
+  if (!mine() || g.phase !== 'bail') return ['保释卡', '当前没有待确认的停留。']
+  return ['保释卡可用', bailPrompt(g)]
+}
+
+// The receipt already lists the first night. Quote only the additional
+// amount to be paid now, including the fee even if all nights were waived.
+function bailPrompt(g, receipt = false) {
+  const { kind, days, fee, rent, passes, total, atStart } = g.bail
+  const hotel = kind === 'hotel'
+  const label = { hospital: '住院', jail: '入狱', hotel: '入住宾馆' }[kind]
+  const cash = g.players[g.current].cash
+  const line = (name, text) => '<div><span>' + name + '</span><strong>' + text + '</strong></div>'
+  const detail = hotel
+    ? '免去本次停留，仍需结清全部房费。'
+    : '已转移至' + (kind === 'hospital' ? '中心医院' : '园区监狱') + '，' +
+      (atStart ? '保释后本回合可掷骰' : '保释后下次行动可掷骰') + '，沿支路走 5 格回到主路。'
+  return `<section class="bail-choice" aria-label="保释卡使用确认">
+    <header>${itemArt('bail')}<div><b>${receipt ? '保释卡可用' : label} · 可免停 ${days} 天</b>
+      <p>${detail}</p></div></header>
+    <div class="bail-bill">
+      ${hotel && !receipt ? line('首日房费', g.visit.waived ? '已用免租卡抵扣' : '已付 ' + netFee(g.visit.paid)) : ''}
+      ${hotel && days > 1 ? line('剩余 ' + (days - 1) + ' 天房费' + (passes ? '（免租卡抵 ' + passes + ' 天）' : ''), netFee(rent)) : ''}
+      ${line('保释金', netFee(fee))}
+      ${line('本次合计', netFee(total))}
+    </div>
+    <p class="bail-balance${cash < total ? ' short' : ''}" role="status">${cash < total
+      ? '现金还差 ' + netFee(total - cash) + '，本次无法保释，卡片会保留。'
+      : '用 1 张保释卡，支付后还剩 ' + netFee(cash - total) + ' 现金。'}</p>
+    <div class="bail-actions">
+      ${button('bailUse', '保释 · 支付 ' + netFee(total), 'primary', cash < total ? 'disabled' : '')}
+      ${button('bailKeep', '留卡 · 停 ' + days + ' 天', 'outline')}
+    </div>
+  </section>`
+}
+
 export function visitWindow(done = false) {
   const g = game(),
     v = done ? S.spinReceipt || g.visit : null
@@ -74,6 +112,7 @@ export function visitWindow(done = false) {
       ? '转动加油转盘'
       : '转动入住转盘'
   const owing = done && g.phase === 'debt' && v.serial === g.serial && ['gas', 'hotel'].includes(g.debt?.kind)
+  const bail = done && !gas && g.phase === 'bail' && mine() && g.bail?.kind === 'hotel' && v.serial === g.serial
   const note = owing ? '现金不足，请选择房产变卖后完成本次支付。' : done
     ? gas
       ? v.step
@@ -84,7 +123,8 @@ export function visitWindow(done = false) {
         : `首日已结算，余下 ${roll - 1} 天按天结算。每次轮到你自动停留，最后一次不重复收费。`
     : gas
       ? `基础油费加转盘每点 ${netFee(S.cat.fuelStep)}，共 ${fuelRange(S.cat, price)}。不影响下次行动。`
-      : '等概率入住 1–3 天。首日房费立即结算，之后每天扣一次，自动休息对应天数。每张免租卡抵一天。'
+      : '等概率入住 1–3 天。首日房费立即结算，之后每天扣一次，自动休息对应天数。每张免租卡抵一天。' +
+        (S.room?.hand?.includes('bail') ? '你有保释卡，转盘结束后可付 5 万免停留，房费另计。' : '')
   const amount = owing ? `<strong>${netFee(g.debt.amount)}</strong>待支付` : done
     ? `<strong>${v.waived ? '免租卡抵扣' : netFee(v.paid)}</strong>${gas ? '本次油费' : '首日实付'}`
     : `<strong>${netFee(price)}</strong>${gas ? '基础油费' : '每日房费'}`
@@ -94,10 +134,10 @@ export function visitWindow(done = false) {
   <div class="service-place">${!done ? miniature('large', b) : icon(gas ? 'car' : 'landmark', 26)}
   <span><b>${posName(anchor)} · ${title}</b><small>${esc(owner.name)} 经营　·　${esc(p.name)} 到访</small></span><div>${amount}</div></div>
   <div class="service-spin">${wheel(roll, gas ? 6 : 3)}</div>
-  <div class="service-copy" role="status"><h3>${lead}</h3><p>${note}</p>
+  ${bail ? bailPrompt(g, true) : `<div class="service-copy" role="status"><h3>${lead}</h3><p>${note}</p>
     ${done && gas && v.step ? `<div class="service-calc">${netFee(price)} + ${roll} × ${netFee(v.step)}　·　应付 ${netFee(price + roll * v.step)}</div>` : done ? `<div class="service-calc">${netFee(price)} × ${roll} ${gas ? '点' : '天'}　·　${gas ? '合计' : '原价合计'} ${netFee(price * roll)}</div>` : ''}
   </div>
-  ${button(owing ? 'debt' : done ? (g.phase === 'done' ? 'results' : 'dismiss') : 'spinNow', owing ? '选择房产抵债' : done ? (g.phase === 'done' ? '查看最终结算' : '知道了') : '转动转盘', 'primary visit-cta')}
+  ${button(owing ? 'debt' : done ? (g.phase === 'done' ? 'results' : 'dismiss') : 'spinNow', owing ? '选择房产抵债' : done ? (g.phase === 'done' ? '查看最终结算' : '知道了') : '转动转盘', 'primary visit-cta')}`}
  </section>`,
   ]
 }

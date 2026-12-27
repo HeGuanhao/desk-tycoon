@@ -9,7 +9,7 @@ const cards = {
   car: ['三颗骰子 · 3–18 格', 'drive'],
   plan: ['自己选走 1–6 格', 'drive'],
   reverse: ['切换自己或对手的方向', 'drive'],
-  meet: ['前后 1–6 格拦停对手', 'hit'],
+  meet: ['前后 1–6 格拦停首位经过者', 'hit'],
   pit: ['前后 1–6 格，踩中住院', 'hit'],
   lower: ['对手的楼降一级', 'hit'],
   wreck: ['点楼即拆 · 全款退还原主', 'hit'],
@@ -19,16 +19,12 @@ const cards = {
   guard: ['自动抵挡一次破坏', 'safe'],
   pass: ['抵一次租金或一天房费', 'safe'],
   proof: ['自动免一次入院或入狱', 'safe'],
+  bail: ['可付 5 万免停留 · 房费另计', 'safe'],
 }
 export const itemSummary = (id) => cards[id][0]
 export function itemSymbol(id) {
   const type = cards[id][1]
   return `<i class="item-icon ${type}">${itemArt(id)}</i>`
-}
-export function roadClosure(g, id) {
-  if (id && id !== 'bike' && id !== 'car') return ''
-  const city = g?.city?.at(-1)
-  return city?.id === 'walk' && city.round + 1 === g.round ? '小鸭过马路 · 本期暂停使用车卡' : ''
 }
 const cta = (a, label, reason = '', skin = 'primary') =>
   button(a, label, skin, reason ? `disabled title="${reason}"` : '')
@@ -102,7 +98,6 @@ export function storeWindow(choice) {
   const block = !free
     ? station ? `下一家商店还有 ${station.steps} 格。停在商店才可购买。` : '仅供查阅'
     : hand.length >= cat.handLimit ? '背包已满，可跳过补给。' : ''
-  const waiting = roadClosure(g, id)
   const price = (k) => free ? '免费' : cat.pointPrices[k] + ' 点'
   const list = ids.map((k) => {
     const count = hand.filter((v) => v === k).length
@@ -122,9 +117,8 @@ export function storeWindow(choice) {
       <div class="market-aside">${free ? '从三件道具中选一件<br>领取或跳过后结束回合' : '到店领 ' + cat.shopBonus + ' 点 · 同款限 1 件<br>最多 3 件 · 第 2/3 件加 1/2 点'}</div></div>
     <div class="store-layout ${free ? 'sample-layout' : ''}"><div class="shelves ${free ? 'free-shelf' : ''}">${list}</div>
     <div class="item-focus">
-     <div class="item-hero">${itemSymbol(id)}<b>${cat.tools[id].name}</b><small>${{ drive: '移动', hit: '干扰', estate: '建设', safe: '防护' }[cards[id][1]]} · ${cat.tools[id].target === 'passive' ? '自动触发' : cat.tools[id].target === 'landing' ? '到达后使用' : id === 'build' ? '自己回合使用' : id === 'plan' ? '代替掷骰' : '掷骰前使用'}</small></div>
-     <div class="market-detail">${cat.tools[id].help}
-     ${waiting ? '<div>' + waiting + '，可先放入背包。</div>' : ''}</div>
+     <div class="item-hero">${itemSymbol(id)}<b>${cat.tools[id].name}</b><small>${{ drive: '移动', hit: '干扰', estate: '建设', safe: '防护' }[cards[id][1]]} · ${id === 'bail' ? '停留时选择' : cat.tools[id].target === 'passive' ? '自动触发' : cat.tools[id].target === 'landing' ? '到达后使用' : id === 'build' ? '自己回合使用' : id === 'plan' ? '代替掷骰' : '掷骰前使用'}</small></div>
+     <div class="market-detail">${cat.tools[id].help}</div>
      <div class="item-cost"><span>背包内已有 ${hand.filter((k) => k === id).length} 件</span><strong>${price(id)}</strong></div>
      ${block ? tip(block) : ''}
     </div></div>

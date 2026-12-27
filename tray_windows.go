@@ -130,6 +130,12 @@ func wide(text string) *uint16 {
 	return p
 }
 
+func retryLaunch(msg string) bool {
+	// MB_RETRYCANCEL | MB_ICONWARNING | MB_SETFOREGROUND
+	answer, _, _ := messageBox.Call(0, uintptr(unsafe.Pointer(wide(msg))), uintptr(unsafe.Pointer(wide("工位大亨 · 检测到其他版本或安装位置"))), 0x05|0x30|0x10000)
+	return answer == 4 // IDRETRY
+}
+
 func showProblem(msg string) {
 	messageBox.Call(0, uintptr(unsafe.Pointer(wide(msg))), uintptr(unsafe.Pointer(wide("工位大亨 · Desk Tycoon"))), 0x10|0x10000)
 }

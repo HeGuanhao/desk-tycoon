@@ -51,21 +51,42 @@ func TestDoubleClickRecognisesOnlyOurServer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ours := httptest.NewServer(server.New(web, nil))
+	profile := profileID(t.TempDir())
+	app := server.New(web, nil)
+	app.Version, app.ProfileID = version, profile
+	ours := httptest.NewServer(app)
 	defer ours.Close()
-	if !alreadyRunning(ours.URL) {
+	if same, conflict := runningGame(ours.URL, profile); !same || conflict != "" {
 		t.Fatal("running server not recognised")
+	}
+	if same, conflict := runningGame(ours.URL, profileID(t.TempDir())); same || conflict == "" {
+		t.Fatal("reused another installation's profile")
+	}
+	for _, tag := range []string{"v1.5.1", "", "malformed"} {
+		old := server.New(web, nil)
+		old.ProfileID, old.Version = profile, tag
+		s := httptest.NewServer(old)
+		same, conflict := runningGame(s.URL, profile)
+		s.Close()
+		if same || conflict == "" || tag == "v1.5.1" && conflict != tag {
+			t.Fatalf("opened outdated service %q or failed to warn", tag)
+		}
+	}
+	lan := httptest.NewRecorder()
+	app.ServeHTTP(lan, httptest.NewRequest("GET", "http://192.0.2.1/api/config", nil))
+	if lan.Header().Get("X-Desk-Tycoon-Profile") != "" {
+		t.Fatal("installation identifier exposed to a LAN guest")
 	}
 	unrelated := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer unrelated.Close()
-	if alreadyRunning(unrelated.URL) {
+	if same, conflict := runningGame(unrelated.URL, profile); same || conflict != "" {
 		t.Fatal("another program must not be opened")
 	}
 	redirect := httptest.NewServer(http.RedirectHandler(ours.URL+"/api/config", http.StatusFound))
 	defer redirect.Close()
-	if alreadyRunning(redirect.URL) {
+	if same, conflict := runningGame(redirect.URL, profile); same || conflict != "" {
 		t.Fatal("redirect mistaken for game")
 	}
 }

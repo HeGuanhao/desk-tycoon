@@ -378,7 +378,7 @@
   }
 }
 
-/* A compact calendar keeps the three clocks visible while browsing news. */
+/* A compact calendar keeps the four clocks visible while browsing news. */
 .dialog:has(.district-brief),
 .dialog:has(.paper-archive) {
   max-height: min(92vh, calc(100dvh - 32px));
@@ -414,7 +414,6 @@
 .district-brief header span:first-child,
 .brief-link,
 .due-card span,
-.live-walk,
 .month-award {
   display: flex;
   align-items: center;
@@ -431,7 +430,7 @@
 }
 .due-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
 }
 .due-card {
@@ -554,11 +553,6 @@ button.due-card:hover {
 .brief-live > * + *,
 .brief-news + .brief-news {
   border-top: 1px solid #edf2ef;
-}
-.live-walk {
-  padding: 11px 13px;
-  margin: 0;
-  font-size: 13px;
 }
 .live-people {
   display: grid;
@@ -752,6 +746,7 @@ button.due-card:hover {
     padding: 13px 11px;
   }
   .due-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
   }
   .due-card {

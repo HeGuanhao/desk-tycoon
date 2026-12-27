@@ -198,9 +198,9 @@ func TestDetentionAndRelease(t *testing.T) {
 func TestToolsMeetAndPass(t *testing.T) {
 	g := fresh()
 	owned(g, 2, 0, 1, "house")
-	g.Players[0].Hand = []string{"meet", "bike"}
+	g.Players[0].Hand = []string{"meet", "reverse"}
 	check(t, g, Action{Type: "card", Card: "meet", Arg: 2})
-	if g.Apply(0, Action{Type: "card", Card: "bike"}) == nil {
+	if g.Apply(0, Action{Type: "card", Card: "reverse"}) == nil {
 		t.Fatal("second active tool")
 	}
 	g.Current = 1

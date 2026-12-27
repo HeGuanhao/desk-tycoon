@@ -177,7 +177,7 @@ func (g *Game) botShop(reserve int) Action {
 		return Action{Type: "skip"}
 	}
 	value := map[string]int{
-		"plan": 85, "pass": 65, "proof": 52, "build": 24, "meet": 44, "pit": 44,
+		"plan": 85, "pass": 65, "proof": 52, "bail": 50, "build": 24, "meet": 44, "pit": 44,
 		"bike": 49, "car": 53, "reverse": 34, "guard": 18, "take": 25, "lower": 29, "wreck": 22, "steal": 40,
 	}
 	if p.Cash < 900_000 {

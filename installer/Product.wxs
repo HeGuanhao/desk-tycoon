@@ -26,7 +26,7 @@
     </Property>
     <Property Id="PROFILEDIR" Secure="yes"/>
     <Property Id="DESKTOPLINK" Secure="yes" Value="1"/>
-    <Property Id="MENULINK" Secure="yes" Value="1"/>
+    <Property Id="MENULINK" Secure="yes" Value="0"/>
     <Property Id="AUTORUN" Secure="yes" Value="0"/>
     <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" Sequence="execute"/>
     <Condition Message="请通过工位大亨安装向导选择安装位置。">Installed OR PROFILEDIR</Condition>

@@ -8,6 +8,8 @@ const labels = {
   take: '收购',
   rent: '交租',
   waived: '免租',
+  bail: '保释',
+  decline: '保留卡片',
   closed: '停业',
   hotel: '宾馆',
   gas: '加油站',

@@ -3,7 +3,7 @@ import { updatesPage } from './web/updates.js'
 import test from 'node:test'
 import { boardView, fromPlan, stopXZ, outline, units, panAfterOrbit } from './web/table-view.js'
 import { T, Batch, disposeGeo } from './web/solid.js'
-import { wheelAngle, eventLots } from './web/visits.js'
+import { wheelAngle, eventLots, bailWindow } from './web/visits.js'
 import { faceNormals, holdArm, pipOrder, releaseTime, throwPose, throwTiming } from './web/throw-path.js'
 import { landingRotation } from './web/throw-stage.js'
 import { sightLines } from './web/sight.js'
@@ -53,7 +53,6 @@ import { mapHint, lotChanges, placeTooltip } from './web/map-info.js'
 import {
   position,
   buyingRoom,
-  roadClosure,
   storeCards,
   ticketPool,
   drawReceipt,
@@ -63,6 +62,7 @@ import {
 import {
   currentProperty,
   landingCardReady,
+  toolReady,
   pathChoices,
   aimChoices,
   aimResult,
@@ -702,18 +702,30 @@ test('property quotes use current asking prices, detours have independent direct
   )
 })
 
-test('vehicle cards have no cooldown, only explicit road closures stop them', () => {
-  assert.equal(roadClosure({ round: 2, rideReady: 5 }), '')
-  const city = [{ id: 'walk', round: 4 }]
-  assert.match(roadClosure({ city, round: 5 }, 'bike'), /小鸭/)
-  assert.equal(roadClosure({ city, round: 5 }, 'plan'), '')
-  assert.equal(roadClosure({ city, round: 6 }, 'car'), '')
+test('车卡只取决于本次移动和持卡，旧冷却、旧新闻和已用主动卡都不能锁车', (t) => {
+  const saved = S.room
+  t.after(() => { S.room = saved })
+  const g = { phase: 'roll', current: 0, round: 5, city: [{ id: 'walk', round: 4 }], players: [{ rideReady: 7 }], used: true }
+  S.room = { game: g, members: [{}, {}], hand: ['bike', 'car', 'reverse'], you: 0 }
+  assert.ok(toolReady('bike') && toolReady('car'))
+  assert.ok(!toolReady('reverse'))
+  S.room.hand.shift()
+  assert.ok(!toolReady('bike') && toolReady('car'))
+  g.phase = 'buy'
+  assert.ok(!toolReady('car'))
+  g.phase = 'roll'
+  g.current = 1
+  assert.ok(!toolReady('car'))
+})
+
+test('商店会根据规则提供道具，股票明细按成本计盈亏', () => {
   const basic = storeCards({})
   for (const id of ['pit', 'proof', 'lower', 'guard', 'wreck']) assert.ok(!basic.includes(id))
   assert.ok(storeCards({ jail: true }).includes('proof'))
   assert.ok(!storeCards({ jail: true }).includes('pit'))
   assert.ok(basic.includes('steal'))
-  assert.equal(storeCards({ hospital: true, damage: true }).length, 14)
+  assert.ok(basic.includes('bail')) // a hotel does not require hospital or jail
+  assert.equal(storeCards({ hospital: true, damage: true }).length, 15)
   assert.deepEqual(position({ shares: [20], basis: [2000] }, 0, 115), {
     shares: 20,
     total: 2300,
@@ -1566,7 +1578,7 @@ test('room details and illustrated inventories are scoped to the selected seat',
   try {
     S.rules = { hospital: true, jail: true, damage: true }
     const ids = storeCards(S.rules)
-    assert.equal(new Set(ids.map(itemSymbol)).size, 14)
+    assert.equal(new Set(ids.map(itemSymbol)).size, 15)
     for (const id of ids) {
       assert.match(itemSymbol(id), /<svg .*viewBox="0 0 84 72"/)
       assert.doesNotMatch(itemSymbol(id), /undefined|<image/)
@@ -1576,7 +1588,6 @@ test('room details and illustrated inventories are scoped to the selected seat',
         ids.map((k) => [k, { name: k, help: 'help', target: k === 'guard' ? 'passive' : '' }]),
       ),
       handLimit: 6,
-      rideRest: { bike: 2, car: 3 },
     }
     const players = [
       { name: '我', cash: 600, points: 6 },
@@ -1867,8 +1878,51 @@ test('the player recap spans a reshuffled first seat, keeps extras separate and 
   assert.doesNotMatch(ownSummary, /0 次移动/)
 })
 
-test('offline sound defaults to mute, clamps bad preferences and has complete cue sheets', () => {
-  assert.equal(readMix((key, fallback) => fallback).enabled, false)
+test('bail prompt shows the real bill, shortage and role-specific reaction', () => {
+  const old = S.room
+  try {
+    const game = {
+      current: 0, phase: 'bail', players: [{ cash: 50000 }],
+      bail: { kind: 'hospital', days: 3, fee: 50000, rent: 0, passes: 0, total: 50000 },
+    }
+    S.room = { you: 0, members: [{}], game }
+    let [title, content] = bailWindow()
+    assert.equal(title, '保释卡可用')
+    assert.match(content, /已转移至中心医院/)
+    assert.match(content, /保释 · 支付 ¥ 50,000/)
+    assert.match(content, /留卡 · 停 3 天/)
+    assert.doesNotMatch(content, /disabled|房费/)
+    game.bail.kind = 'jail'
+    game.bail.atStart = true
+    assert.match(bailWindow()[1], /园区监狱.*本回合可掷骰/)
+    game.bail = { ...game.bail, kind: 'hotel', atStart: false, passes: 1, rent: 60000, total: 110000 }
+    game.visit = { waived: true }
+    content = bailWindow()[1]
+    assert.match(content, /首日房费.*已用免租卡抵扣/)
+    assert.match(content, /剩余 2 天房费（免租卡抵 1 天）/)
+    assert.match(content, /现金还差 ¥ 60,000/)
+    assert.match(content, /data-a="bailUse"[^>]*disabled/)
+    assert.doesNotMatch(content, /data-a="bailKeep"[^>]*disabled/)
+    assert.equal(actionEffect({kind: 'bail'}), 'pass')
+    assert.ok(readFileSync(new URL('./web/audio/voice-bail.mp3', import.meta.url)).length > 10000)
+    for (let who = 0; who < 4; who++) {
+      const [clip] = reactionChoices(who, 'bail')
+      assert.equal(clip.file, 'voice-bail')
+      assert.ok(clip.range[0] >= who * 2.45 && clip.range[0] + clip.range[1] <= (who + 1) * 2.45)
+      assert.match(clip.range[2], /好险|保释成功/)
+      assert.deepEqual(resultVoices({ kind: 'bail', who }), [[who, 'bail']])
+    }
+  } finally {
+    S.room = old
+  }
+})
+
+test('offline sound defaults to on, respects explicit mute and silent channels, clamps bad preferences and has complete cue sheets', () => {
+  assert.deepEqual(readMix((key, fallback) => fallback), { enabled: true, music: 26, effect: 55, voice: 72 })
+  assert.deepEqual(readMix((key) => ({ sound: '0', 'volume.effect': '0' })[key]),
+    { enabled: false, music: 26, effect: 0, voice: 72 })
+  assert.deepEqual(readMix((key) => ({ 'volume.music': '0', 'volume.voice': '0' })[key]),
+    { enabled: true, music: 0, effect: 55, voice: 0 })
   assert.deepEqual(
     readMix(
       (key) => ({ sound: '1', 'volume.music': 'NaN', 'volume.effect': '220', 'volume.voice': '-1' })[key],
@@ -1956,7 +2010,10 @@ test('月报按期末资产排名，每月净赚单独评比，并列不漏人�
   assert.match(tied, /全员并列/)
   assert.doesNotMatch(tied, /净赚最多|净赚最少/)
   const game = { round: 61, rounds: 120, serial: 240, players, months: [month], rules: { cityNews: true } }
-  assert.match(issueLink(game), /下份 90 期/)
+  assert.match(issueLink(game), /新闻 63 期 · 月报 90 期/)
+  assert.match(issueLink({ ...game, round: 63 }), /新闻 本期末/)
+  assert.match(issueLink({ ...game, round: 120 }), /月报 本期末/)
+  assert.doesNotMatch(issueLink({ ...game, rules: { cityNews: false } }), /新闻/)
   const old = { room: S.room, cat: S.cat }
   try {
     S.room = { game }
@@ -2434,7 +2491,7 @@ test('商店即购与只读价目表、三选一免费补给互不串用', () =>
     const g = { phase: 'shop', current: 0, round: 4, offered: ids, shopBought: ['plan'], players: [{ points: 9, pos: 7 }] }
     S.room = { hand: ['plan', 'bike'], game: g, members: [{}], you: 0 }
     S.cat = { tools: Object.fromEntries(ids.map(k => [k, { name:k, help:k + '详情' }])),
-       pointPrices: Object.fromEntries(ids.map(k => [k, k === 'wreck' ? 9 : 3])), rideRest:{}, handLimit:6, shopBonus:3, shopLimit:3 }
+       pointPrices: Object.fromEntries(ids.map(k => [k, k === 'wreck' ? 9 : 3])), handLimit:6, shopBonus:3, shopLimit:3 }
     const shop = storeWindow()[1]
     assert.match(shop, /shopBuy:plan"[^>]*disabled/)
     assert.match(shop, /shopBuy:bike"[^>]*点击购买，4 点"\s*>/)

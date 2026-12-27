@@ -26,7 +26,7 @@ func TestSeatBalance(t *testing.T) {
 					if a.Type == "card" {
 						switch a.Card {
 						case "bike", "car":
-							if g.walkOnly() || !g.Players[who].has(a.Card) {
+							if !g.Players[who].has(a.Card) {
 								t.Fatalf("seed %d invalid vehicle card %s", seed, a.Card)
 							}
 							rides[who]++

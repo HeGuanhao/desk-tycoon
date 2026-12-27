@@ -46,6 +46,8 @@ export function markerLabel(g, r, credits = landingIncome(r)) {
       return r.paid ? '−' + fee + ' → ' + other + '  +' + fee : '本次免付'
     case 'lottery':
       return '已出票  ' + r.picks?.map(pad).join(' · ')
+    case 'bail':
+      return '保释成功 · 免停留'
     case 'waived':
       return '免租卡生效'
     case 'closed':

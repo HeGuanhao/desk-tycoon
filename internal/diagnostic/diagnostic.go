@@ -23,6 +23,7 @@ const (
 	Tray        = "DT-S303"
 	Server      = "DT-S304"
 	Browser     = "DT-S305"
+	Instance    = "DT-S306"
 	Panic       = "DT-G601"
 	Interrupted = "DT-G602"
 	Request     = "DT-G603"

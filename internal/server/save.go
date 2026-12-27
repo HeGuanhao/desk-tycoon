@@ -115,25 +115,35 @@ func (r *room) persist() error {
 	return err
 }
 
-// IdleForUpdate excludes waiting rooms, saved games, unreadable files and
-// recovery after a crash. A second check at hand-off closes the create race.
-func (s *Server) IdleForUpdate() bool {
+// A restored file is not a live session. Unreadable files are reserved
+// separately and never rewritten by the automatic hand-off.
+func (s *Server) IdleForUpdate() bool { return s.checkIdle(false) }
+
+func (s *Server) StopIfIdle() bool { return s.checkIdle(true) }
+
+func (s *Server) checkIdle(stop bool) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.idleLocked()
-}
-
-func (s *Server) idleLocked() bool {
-	return !s.stopping.Load() && len(s.rooms) == 0 && len(s.reserved) == 0 && s.Interrupted == 0
-}
-
-func (s *Server) StopIfIdle() bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !s.idleLocked() {
+	if s.stopping.Load() || s.Interrupted != 0 {
 		return false
 	}
-	s.stopping.Store(true)
+	// Hold every checked room until stopping is committed. A previously
+	// looked-up watch/recovery can otherwise reconnect between the two.
+	for _, r := range s.rooms {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if r.g == nil || r.g.Phase == "done" || r.expired || r.file == "" || !r.saved || r.saveFailed {
+			return false
+		}
+		for _, m := range r.members {
+			if !m.Bot && m.Online {
+				return false
+			}
+		}
+	}
+	if stop {
+		s.stopping.Store(true)
+	}
 	return true
 }
 
