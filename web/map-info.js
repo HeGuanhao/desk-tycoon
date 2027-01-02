@@ -71,8 +71,7 @@ export function mapHint(pos, parcel, g, cat, who = 0) {
   ]
   if (b.building === 'gas' || b.building === 'lab')
     tags.push('每 10 期送' + facilityOutput(b.building, b.level))
-  if (b.building === 'house' && b.rent === cat.rentCaps?.[b.level]) tags.push('本级租金已封顶')
-  if (b.building === 'hotel') tags.push('转盘住 1–3 天，逐日付款')
+  if (b.building === 'hotel') tags.push('转盘住 1–3 天，入住时一次付清')
   if (b.building === 'park')
     tags.push((cat.neighbors?.[id]?.join('、') || '邻街') + ' +' + cat.parkRate * b.level + '%')
   return {

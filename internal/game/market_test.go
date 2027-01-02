@@ -476,3 +476,47 @@ func TestShopRestrictionsAndTakeover(t *testing.T) {
 		}
 	}
 }
+
+func TestIndependentStockOrders(t *testing.T) {
+	g := fresh()
+	order := func(i, n int) Action { return Action{Type: "trade", Arg: i, Qty: n} }
+	rejectProperty(t, g, order(0, 110))
+	rejectProperty(t, g, order(0, 95))
+	check(t, g, order(0, 100))
+	g = continueGame(t, g)
+	rejectProperty(t, g, order(0, -10))
+	rejectProperty(t, g, order(0, 10))
+	for i := 1; i < 4; i++ {
+		check(t, g, order(i, 100))
+	}
+	if g.Players[0].Shares != [4]int{100, 100, 100, 100} || g.Players[0].Worth != 5000000 {
+		t.Fatal(g.Players[0])
+	}
+	g.begin()
+	check(t, g, order(0, -100))
+	rejectProperty(t, g, order(0, 10))
+	check(t, g, order(1, 20))
+	g = continueGame(t, g)
+	rejectProperty(t, g, order(1, -10))
+	check(t, g, order(2, -80))
+	if g.Players[0].Shares != [4]int{0, 120, 20, 100} {
+		t.Fatal(g.Players[0])
+	}
+}
+
+func TestLegacyTradeAndGoal(t *testing.T) {
+	g := fresh()
+	g.OpeningCash = 0
+	g.Rules.WealthGoal = 4000000
+	for i := range g.Players {
+		g.Players[i].Cash = 3000000
+	}
+	g.revalue()
+	check(t, g, Action{Type: "trade", Arg: 2, Qty: 30})
+	g.TradedStocks = [4]bool{}
+	g = continueGame(t, g)
+	if g.TradedStocks != [4]bool{false, false, true, false} || g.Players[0].Worth != 3000000 {
+		t.Fatal(g.TradedStocks, g.Players[0])
+	}
+	check(t, g, Action{Type: "trade", Arg: 0, Qty: 10})
+}

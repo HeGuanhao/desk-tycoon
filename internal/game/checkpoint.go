@@ -3,6 +3,7 @@ package game
 import (
 	"errors"
 	"math/rand"
+	"strings"
 )
 
 // Checkpoint is only written to the host's private save directory. Active
@@ -297,6 +298,23 @@ func (c Checkpoint) Restore(seed int64) (*Game, error) {
 	} else if g.Phase == "buy" || g.Phase == "upgrade" || g.Phase == "take" {
 		if !g.validPropertyOffer() {
 			return nil, invalid
+		}
+	}
+	// Older rooms tracked a single order for the whole turn. Recover its ticker.
+	if g.Traded && g.TradedStocks == [4]bool{} {
+		for j := len(g.Log) - 1; j >= 0 && g.Log[j].Round == g.Round; j-- {
+			entry := g.Log[j]
+			if entry.Who != g.Current {
+				continue
+			}
+			for i, name := range Stocks {
+				if strings.HasPrefix(entry.Text, "买入"+name+" ") || strings.HasPrefix(entry.Text, "卖出"+name+" ") {
+					g.TradedStocks[i] = true
+				}
+			}
+		}
+		if g.TradedStocks == [4]bool{} {
+			g.TradedStocks = [4]bool{true, true, true, true}
 		}
 	}
 	g.MarketVersion = 1

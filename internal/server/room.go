@@ -440,7 +440,7 @@ func (r *room) apply(id int, a request, now time.Time) error {
 		r.schedule(now)
 	case "settings":
 		if a.Rules != nil && !a.Rules.ValidGoal() {
-			return errors.New("总资产目标应为 301 至 9999 万的整数，或选择期满排名")
+			return errors.New("总资产目标应为 501 至 9999 万的整数，或选择期满排名")
 		}
 		if r.g != nil || !settings(a.Limit, a.Rounds) || a.Limit < len(r.members) {
 			return errors.New("人数或周期设置无效")

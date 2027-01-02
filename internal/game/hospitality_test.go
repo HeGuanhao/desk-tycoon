@@ -25,7 +25,7 @@ func TestHotelSkipsExactlyTheSpunActions(t *testing.T) {
 		g := visitService(t, "hotel", 1, days)
 		check(t, g, Action{Type: "accept"})
 		pos := g.Players[0].Pos
-		if got := g.Activity[len(g.Activity)-1]; got.StayDays != days || got.Kind != "hotel" || got.Paid != hotelRates[1] {
+		if got := g.Activity[len(g.Activity)-1]; got.StayDays != days || got.Kind != "hotel" || got.Paid != days*hotelRates[1] {
 			t.Fatalf("missing check-in: %+v", got)
 		}
 		for day := 1; day <= days; day++ {
@@ -43,11 +43,7 @@ func TestHotelSkipsExactlyTheSpunActions(t *testing.T) {
 				t.Fatalf("missing skipped day %d: %+v", day, r)
 			}
 			s := r.StaySteps[0]
-			want := hotelRates[1]
-			if day == days {
-				want = 0
-			}
-			if s.Who != 0 || s.Anchor != 9 || s.Day != day || s.Days != days || s.Paid != want || s.Round != day+1 || s.Early || s.Waived {
+			if s.Who != 0 || s.Anchor != 9 || s.Day != day || s.Days != days || s.Paid != 0 || s.Round != day+1 || s.Early || s.Waived {
 				t.Fatal("wrong day or charge", s)
 			}
 		}
@@ -69,7 +65,7 @@ func TestHotelGraceAndDemolition(t *testing.T) {
 	passOnHouse(t, g)
 	passOnHouse(t, g)
 	r := g.Activity[len(g.Activity)-1]
-	if len(r.StaySteps) != 1 || !r.StaySteps[0].Waived || r.StaySteps[0].Paid != 0 || g.Players[0].Stay.Left != 2 {
+	if len(r.StaySteps) != 1 || r.StaySteps[0].Waived || r.StaySteps[0].Paid != 0 || g.Players[0].Stay.Left != 2 {
 		t.Fatal("waiver must not remove rest day", r.StaySteps)
 	}
 	g.Plots[9].Invested = g.site(9).Price

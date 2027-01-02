@@ -71,7 +71,7 @@ func (g *Game) houseAtLevel(pos, bonus, level int) int {
 	if b.Owner >= 0 {
 		mod += g.streetBonus(pos)
 	}
-	return min(rentCaps[level], (s.Base*rentRates[level]*mod+5000)/10000)
+	return (s.Base*rentRates[level]*mod + 5000) / 10000
 }
 
 func (g *Game) change(who, delta int, format string, args ...any) *Record {
@@ -110,11 +110,11 @@ func (g *Game) trade(stock, qty int) error {
 	if !g.Rules.Stocks {
 		return errors.New("本场未启用股票")
 	}
-	if g.Traded {
-		return errors.New("每期只能交易一笔")
+	if stock < 0 || stock >= len(Stocks) || qty == 0 || qty%Lot != 0 || qty > MaxOrder || qty < -MaxOrder {
+		return fmt.Errorf("每笔买卖 %d 至 %d 股，按 %d 股递增", Lot, MaxOrder, Lot)
 	}
-	if stock < 0 || stock >= len(Stocks) || qty == 0 || qty%Lot != 0 || qty > 50 || qty < -50 {
-		return errors.New("每笔买卖 10 至 50 股，按 10 股递增")
+	if g.TradedStocks[stock] {
+		return errors.New("这只股票本回合已交易，下回合可再次买卖")
 	}
 	p := &g.Players[g.Current]
 	if p.Shares[stock]+qty < 0 {
@@ -127,7 +127,7 @@ func (g *Game) trade(stock, qty int) error {
 	if qty > 0 && cost > g.buyingPower(g.Current) {
 		return fmt.Errorf("股票总仓位上限为总资产的 %d%%，请减少买入股数", ShareLimit)
 	}
-	g.Traded = true
+	g.Traded, g.TradedStocks[stock] = true, true
 	p.adjustShares(stock, qty, g.Prices[stock])
 	verb := "买入"
 	if qty < 0 {

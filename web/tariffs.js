@@ -1,8 +1,7 @@
 // Read the host's tariff table for previews. Settled bills always come from
 // the room, including historical receipts that predate the base fuel fee.
 export function homeRent(cat, price, level, bonus = 0) {
-  const raw = Math.round((Math.floor(price / 10) * cat.rentRates[level] * (100 + bonus)) / 10000)
-  return Math.min(raw, cat.rentCaps?.[level] ?? Infinity)
+  return Math.round((Math.floor(price / 10) * cat.rentRates[level] * (100 + bonus)) / 10000)
 }
 export function fuelRange(cat, base) {
   if (!base) return '暂停收费'

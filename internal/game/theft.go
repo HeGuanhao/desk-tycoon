@@ -57,9 +57,22 @@ func (g *Game) canBridge(phase string, cost int) bool {
 }
 
 // A cash transfer never sells assets, triggers bankruptcy or counts as rent.
-func (g *Game) transferCash(offer TheftOffer, id string) string {
+func (g *Game) transferCash(offer TheftOffer, id string) (result string, protected bool) {
 	who, other := g.Current, offer.Who
 	me, target := g.Players[who].Name, g.Players[other].Name
+	if g.Players[other].remove("bodyguard") {
+		source := eventByID[id].Title
+		if id == "steal" {
+			source = Tools[id].Name
+		}
+		result = fmt.Sprintf("%s的保镖卡挡下了%s的%s", target, me, source)
+		g.notice(other, 0, "保镖卡自动生效，挡下%s的%s，保住%s", me, source, eventMoney(offer.Amount)).usedCard("bodyguard", who)
+		g.cardEffect(other, "bodyguard", "挡下%s的%s，保住%s", me, source, eventMoney(offer.Amount))
+		if id == "steal" {
+			g.notice(who, 0, "使用偷窃卡，被%s的保镖卡挡下", target).usedCard("steal", other)
+		}
+		return result, true
+	}
 	if id == "steal" {
 		// Exactly two ledger entries. Each side can see both names and
 		// the actual transfer, including when the victim ran out of cash.
@@ -70,7 +83,7 @@ func (g *Game) transferCash(offer TheftOffer, id string) string {
 		g.change(other, -offer.Amount, "%s · 被%s偷走现金", source, me)
 		g.change(who, offer.Amount, "%s · 从%s处偷得现金", source, target)
 	}
-	return fmt.Sprintf("%s 从最近的 %s 处偷得 %s", me, target, eventMoney(offer.Amount))
+	return fmt.Sprintf("%s 从最近的 %s 处偷得 %s", me, target, eventMoney(offer.Amount)), false
 }
 
 func (g *Game) useSteal(arg int) error {
@@ -87,7 +100,13 @@ func (g *Game) useSteal(arg int) error {
 	if g.tracking != nil {
 		g.tracking.arg = offer.Who
 	}
-	result := g.transferCash(offer, "steal")
+	result, protected := g.transferCash(offer, "steal")
 	g.cardEffect(g.Current, "steal", "%s", result)
+	// Do not reveal hidden cards in the preview. A blocked attempt may leave
+	// too few cards for the purchase, in which case the offer must close.
+	if protected && g.Phase != "roll" && !g.canBridge(g.Phase, g.Cost) {
+		g.Log[len(g.Log)-1].Text += "，资金不足，跳过本次操作"
+		g.endTurn()
+	}
 	return nil
 }

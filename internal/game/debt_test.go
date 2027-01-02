@@ -38,7 +38,7 @@ func TestSellUntilPaidOrBankrupt(t *testing.T) {
 		g := visitService(t, "hotel", 3, 2)
 		owned(g, 99, 0, 1, "house")
 		if extra {
-			owned(g, 47, 0, 2, "gas")
+			owned(g, 47, 0, 3, "gas")
 		}
 		g.Players[0].Cash = 0
 		g.Last.LogStart = len(g.Log)
@@ -57,7 +57,7 @@ func TestSellUntilPaidOrBankrupt(t *testing.T) {
 			cash += g.value(47) / 2
 			check(t, g, g.BotAction())
 		}
-		want := min(cash, hotelRates[3])
+		want := min(cash, 2*hotelRates[3])
 		if g.Current != 1 || g.Phase != "roll" || g.Debt != nil || g.Players[0].Out == extra || g.Players[0].Cash != cash-want || g.Players[1].Cash != StartCash+want ||
 			g.Visit.Roll != 2 || g.Visit.Paid != want || g.Activity[0].Kind != "hotel" || g.Activity[0].Paid != want {
 			t.Fatal(g.Players, g.Visit, g.Activity)
@@ -65,12 +65,15 @@ func TestSellUntilPaidOrBankrupt(t *testing.T) {
 	}
 }
 
-func TestHotelLaterNightDebtResumesOnce(t *testing.T) {
+func TestLegacyHotelLaterNightDebtResumesOnce(t *testing.T) {
 	g := visitService(t, "hotel", 2, 3)
 	owned(g, 47, 0, 1, "lab")
 	rate := hotelRates[2]
-	g.Players[0].Cash = rate
+	g.Players[0].Cash = 3 * rate
 	check(t, g, Action{Type: "accept"})
+	g.Players[0].Stay.Prepaid = false
+	g.Players[1].RentEarned = rate
+	g.Players[1].Cash -= 2 * rate
 	for _, i := range []int{1, 2} {
 		g.Players[i].Hand = []string{"plan"}
 		check(t, g, Action{Type: "card", Card: "plan", Arg: 1})

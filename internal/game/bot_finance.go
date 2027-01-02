@@ -39,12 +39,12 @@ func (g *Game) botReserve() int {
 func (g *Game) botTrade(reserve int) (Action, bool) {
 	id := g.Current
 	p := &g.Players[id]
-	if !g.Rules.Stocks || g.Traded {
+	if !g.Rules.Stocks {
 		return Action{}, false
 	}
 	sell, urgency := -1, 0
 	for j, n := range p.Shares {
-		if n < Lot {
+		if g.TradedStocks[j] || n < Lot {
 			continue
 		}
 		value := n * g.Prices[j]
@@ -63,7 +63,7 @@ func (g *Game) botTrade(reserve int) (Action, bool) {
 		}
 	}
 	if sell >= 0 {
-		return Action{Type: "trade", Arg: sell, Qty: -min(50, p.Shares[sell])}, true
+		return Action{Type: "trade", Arg: sell, Qty: -min(MaxOrder, p.Shares[sell])}, true
 	}
 	// Keep stocks as a secondary investment. Diversify in small tranches
 	// instead of buying the hot district at any price.
@@ -73,7 +73,7 @@ func (g *Game) botTrade(reserve int) (Action, bool) {
 	budget := min(g.buyingPower(id), p.Cash-reserve-650_000)
 	best, score := -1, -1
 	for j, price := range g.Prices {
-		if budget < Lot*price || price <= 0 || p.Shares[j]*price >= p.Worth/35 {
+		if g.TradedStocks[j] || budget < Lot*price || price <= 0 || p.Shares[j]*price >= p.Worth/35 {
 			continue
 		}
 		h := g.History[j]
@@ -184,7 +184,7 @@ func (g *Game) botShop(reserve int) Action {
 	}
 	value := map[string]int{
 		"plan": 85, "pass": 65, "proof": 52, "bail": 50, "clean": 18, "build": 24, "meet": 44, "pit": 44,
-		"bike": 49, "car": 53, "reverse": 34, "guard": 18, "take": 25, "lower": 29, "wreck": 22, "steal": 40,
+		"bike": 49, "car": 53, "reverse": 34, "guard": 18, "take": 25, "lower": 29, "wreck": 22, "steal": 40, "bodyguard": 42,
 	}
 	if p.Cash < 900_000 {
 		value["steal"] += 62
@@ -195,6 +195,8 @@ func (g *Game) botShop(reserve int) Action {
 	if p.Cash > reserve+350_000 {
 		value["take"] += 30
 	}
+	// Theft scales with the number of titles the target owns.
+	value["bodyguard"] += 3 * min(p.Count, 15)
 	if p.Count >= 3 {
 		value["guard"] += 37
 	}

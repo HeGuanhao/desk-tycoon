@@ -70,7 +70,7 @@ func TestWealthGoalDoesNotInterruptMandatoryBill(t *testing.T) {
 		t.Fatal("skipped bill", g.Phase)
 	}
 	check(t, g, Action{Type: "accept"})
-	if g.Phase == "done" || g.Players[0].Worth >= g.Rules.WealthGoal || g.Visit.Paid != hotelRates[1] {
+	if g.Phase == "done" || g.Players[0].Worth >= g.Rules.WealthGoal || g.Visit.Paid != g.Visit.Roll*hotelRates[1] {
 		t.Fatal("bill missing", g.Phase, g.Log)
 	}
 }

@@ -41,7 +41,7 @@ export function markerLabel(g, r, credits = landingIncome(r)) {
       }
       return r.paid ? '−' + fee + ' → ' + other + '  +' + fee : '本次免付'
     case 'hotel':
-      return '强制住店' + (r.stayDays ? ' ' + r.stayDays + ' 天' : '') + (r.paid ? ' · 首日 −' + fee : '')
+      return '强制住店' + (r.stayDays ? ' ' + r.stayDays + ' 天' : '') + (r.paid ? ' · 入住 −' + fee : '')
     case 'gas':
       return r.paid ? '−' + fee + ' → ' + other + '  +' + fee : '本次免付'
     case 'lottery':

@@ -167,8 +167,9 @@ func (g *Game) applyEvent(id string, t *eventTargets, report *EventReport, links
 		if offer.Amount == 0 {
 			return "最近的对手没有现金"
 		}
-		report.opponent(offer.Who, false)
-		return g.transferCash(offer, id)
+		result, protected := g.transferCash(offer, id)
+		report.opponent(offer.Who, protected)
+		return result
 	case "swap":
 		a := g.rng.Intn(len(t.owners))
 		b := (a + 1 + g.rng.Intn(len(t.owners)-1)) % len(t.owners)
@@ -352,7 +353,7 @@ func (g *Game) applyEvent(id string, t *eventTargets, report *EventReport, links
 		q := &g.Players[id]
 		g.checkout(id, "礼宾员安排离店")
 		p.Points += 2
-		return q.Name + " 提前退房，免余下房费 · " + p.Name + " 获得 2 道具点"
+		return q.Name + " 提前退房，解除停留限制 · " + p.Name + " 获得 2 道具点"
 	case "dues", "dividend", "giveaway", "cake", "lantern", "train", "carnival", "balloons", "rain", "concert", "garden", "wish":
 		return g.groupReward(id, t)
 	default:

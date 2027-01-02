@@ -18,7 +18,7 @@ const (
 // The second and third slots cost one and two additional points.
 var PointPrices = map[string]int{
 	"reverse": 2, "bike": 2, "proof": 3, "meet": 4, "guard": 3, "build": 3,
-	"clean": 3, "bail": 3, "pass": 4, "car": 4, "plan": 4, "pit": 5, "lower": 6, "steal": 6, "take": 8, "wreck": 9,
+	"clean": 3, "bail": 3, "bodyguard": 4, "pass": 4, "car": 4, "plan": 4, "pit": 5, "lower": 6, "steal": 6, "take": 8, "wreck": 9,
 }
 
 func (g *Game) arriveShop() {

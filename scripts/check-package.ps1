@@ -70,10 +70,10 @@ try {
     if (-not $url) { throw 'Server startup timed out.' }
     $config = $client.GetStringAsync("$url/api/config").GetAwaiter().GetResult() | ConvertFrom-Json
     if ($config.catalog.sites.Count -ne 120 -or $config.catalog.numbers -ne 99) { throw 'Invalid game data.' }
-    if ($config.catalog.events.Count -lt 112 -or $config.catalog.eventMS -ne 3000) { throw 'Incomplete event catalogue.' }
-    if ($config.catalog.startCash -ne 3000000 -or $config.catalog.mayorCash -ne 300000 -or $config.catalog.mayorPoints -ne 3 -or
+    if ($config.catalog.events.id -notcontains 'bodyguard' -or $config.catalog.events.Count -lt 113 -or $config.catalog.eventMS -ne 3000) { throw 'Incomplete event catalogue.' }
+    if ($config.catalog.startCash -ne 5000000 -or $config.catalog.mayorCash -ne 300000 -or $config.catalog.mayorPoints -ne 3 -or
         $config.catalog.mayorInterval -ne 10 -or $config.catalog.takeoverPercent -ne 130 -or $config.catalog.inspectionBonus -ne 30000 -or
-        $config.catalog.cards.Count -ne 16 -or $config.catalog.cards -notcontains 'steal' -or
+        $config.catalog.cards.Count -ne 17 -or $config.catalog.pointPrices.bodyguard -ne 4 -or $config.catalog.maxOrder -ne 100 -or $config.catalog.cards -notcontains 'steal' -or
         $config.catalog.cards -notcontains 'bail' -or $config.catalog.pointPrices.bail -ne 3 -or $config.catalog.bailFee -ne 50000 -or
         $config.catalog.cards -notcontains 'clean' -or $config.catalog.pointPrices.clean -ne 3 -or $config.catalog.cleanRange -ne 15 -or
         $config.catalog.events.id -notcontains 'clean' -or $config.catalog.events.id -notcontains 'bail') { throw 'Unexpected economy or tools.' }

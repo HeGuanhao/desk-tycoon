@@ -1,6 +1,13 @@
 // The same miniature appears on the card, in the shop and on its detail page.
 // Plain fills keep the drawings self-contained when several copies share a page.
 const art = {
+  bodyguard: `<g transform="rotate(-7 42 35)">
+    <rect x="17" y="5" width="50" height="60" rx="8" fill="#12857f" stroke="#13475b" stroke-width="3"/>
+    <rect x="20" y="8" width="44" height="54" rx="6" fill="none" stroke="#ffe299" stroke-width="3"/>
+    <path d="M42 14q7 5 17 6v12q0 15-17 23-17-8-17-23V20q10-1 17-6" fill="#ffc34c" stroke="#ffecae" stroke-width="2"/>
+    <g fill="#814522"><ellipse cx="33" cy="32" rx="2.8" ry="3.7"/><ellipse cx="39" cy="27" rx="2.8" ry="3.7"/>
+    <ellipse cx="46" cy="27" rx="2.8" ry="3.7"/><ellipse cx="52" cy="32" rx="2.8" ry="3.7"/>
+    <path d="M34 40q8-15 16 0q3 7-8 4-11 3-8-4"/></g></g>`,
   clean: `<g transform="rotate(6 42 35)">
     <rect x="6" y="8" width="72" height="55" rx="10" fill="#ac5b25"/>
     <rect x="6" y="5" width="72" height="55" rx="10" fill="#ffc954"/>

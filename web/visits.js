@@ -11,7 +11,7 @@ export const waitLabelFor = (p) =>
       ? '住店 · 停 ' + p.stay.left + ' 次'
       : ''
 export const visitSummary = (g, v) =>
-  `${esc(g.players[v.who].name)} · ${v.kind === 'gas' ? v.roll + ' 点 · 加油费' : '入住 ' + v.roll + ' 天'} · ${v.waived ? '首日免租' : netFee(v.paid)}`
+  `${esc(g.players[v.who].name)} · ${v.kind === 'gas' ? v.roll + ' 点 · 加油费' : '入住 ' + v.roll + ' 天'} · ${v.waived ? '入住免租' : netFee(v.paid)}`
 export function estateRate(b) {
   if (b.level > 0) {
     if (b.building === 'hotel') return netFee(b.rent) + ' / 天'
@@ -69,15 +69,15 @@ function bailPrompt(g, receipt = false) {
   const cash = g.players[g.current].cash
   const line = (name, text) => '<div><span>' + name + '</span><strong>' + text + '</strong></div>'
   const detail = hotel
-    ? '免去本次停留，仍需结清全部房费。'
+    ? '免去本次停留。'
     : '已转移至' + (kind === 'hospital' ? '中心医院' : '园区监狱') + '，' +
       (atStart ? '保释后本回合可掷骰' : '保释后下次行动可掷骰') + '，沿支路走 5 格回到主路。'
   return `<section class="bail-choice" aria-label="保释卡使用确认">
     <header>${itemArt('bail')}<div><b>${receipt ? '保释卡可用' : label} · 可免停 ${days} 天</b>
       <p>${detail}</p></div></header>
     <div class="bail-bill">
-      ${hotel && !receipt ? line('首日房费', g.visit.waived ? '已用免租卡抵扣' : '已付 ' + netFee(g.visit.paid)) : ''}
-      ${hotel && days > 1 ? line('剩余 ' + (days - 1) + ' 天房费' + (passes ? '（免租卡抵 ' + passes + ' 天）' : ''), netFee(rent)) : ''}
+      ${hotel && !receipt ? line('入住房费', g.visit.waived ? '已用免租卡抵扣' : '已付 ' + netFee(g.visit.paid)) : ''}
+      ${hotel && (rent || passes) > 0 ? line('剩余 ' + (days - 1) + ' 天房费' + (passes ? '（免租卡抵 ' + passes + ' 天）' : ''), netFee(rent)) : ''}
       ${line('保释金', netFee(fee))}
       ${line('本次合计', netFee(total))}
     </div>
@@ -120,13 +120,13 @@ export function visitWindow(done = false) {
         : '该笔按当时的油价结算。'
       : roll === 1
         ? '本次房费已结清。下次轮到你会自动停留一次，再下一次才能掷骰。'
-        : `首日已结算，余下 ${roll - 1} 天按天结算。每次轮到你自动停留，最后一次不重复收费。`
+        : `房费已一次结清，接下来自动停留 ${roll} 天。`
     : gas
       ? `基础油费加转盘每点 ${netFee(S.cat.fuelStep)}，共 ${fuelRange(S.cat, price)}。不影响下次行动。`
-      : '等概率入住 1–3 天。首日房费立即结算，之后每天扣一次，自动休息对应天数。每张免租卡抵一天。' +
+      : '等概率入住 1–3 天。入住时一次结清全部房费，自动休息对应天数。每张免租卡抵一天。' +
         (S.room?.hand?.includes('bail') ? '你有保释卡，转盘结束后可付 5 万免停留，房费另计。' : '')
   const amount = owing ? `<strong>${netFee(g.debt.amount)}</strong>待支付` : done
-    ? `<strong>${v.waived ? '免租卡抵扣' : netFee(v.paid)}</strong>${gas ? '本次油费' : '首日实付'}`
+    ? `<strong>${v.waived ? '免租卡抵扣' : netFee(v.paid)}</strong>${gas ? '本次油费' : '入住实付'}`
     : `<strong>${netFee(price)}</strong>${gas ? '基础油费' : '每日房费'}`
   return [
     title + (done ? ' · 结算单' : gas ? ' · 加油结算' : ' · 办理入住'),
@@ -262,7 +262,7 @@ export function stayPanel(g, who) {
       (_, i) => `<i class="${i < s.days - s.left ? 'spent' : ''}"></i>`,
     ).join('')
     return `<section class="stay-panel" role="status">${icon('landmark', 20)}<div><strong>${esc(posName(s.anchor))} · 强制住店</strong>
-    <small>还需停 ${s.left} 次行动 · ${s.left > 1 ? '下次房费 ' + netFee(s.rate) : '房费已结清'}</small><span>${days}</span></div>${button('recap', '明细', 'green')}</section>`
+    <small>还需停 ${s.left} 次行动 · ${g.debt?.kind === 'hotel' && g.current === who ? '待结清房费' : !s.prepaid && s.left > 1 ? '下次房费 ' + netFee(s.rate) : '房费已结清'}</small><span>${days}</span></div>${button('recap', '明细', 'green')}</section>`
   }
   // A one-day stay can be consumed inside a single server update. Keep its
   // receipt visible until the player next acts, including across reloads.

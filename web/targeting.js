@@ -72,6 +72,7 @@ export function toolReady(id) {
   if (!mine() || !S.room.hand?.includes(id)) return false
   const g = game()
   if (g.phase === 'debt' || g.phase === 'bail') return false
+  if (S.cat?.tools?.[id]?.target === 'passive') return false
   if (id === 'steal') return g.theft?.amount > 0 && ['roll', 'buy', 'upgrade'].includes(g.phase)
   if (id === 'clean') return rollable() && !!g.cleanTargets?.length
   if (id === 'build') return true

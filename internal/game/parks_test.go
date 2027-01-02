@@ -100,7 +100,7 @@ func TestOverlappingParksShareOneCap(t *testing.T) {
 	owned(g, 29, 2, 1, "park")
 	owned(g, 34, 0, 3, "park")
 	b := g.Plots[19]
-	fee := (min(rentCaps[5], g.site(19).Base*360*160/10000) - g.site(19).Base*360/100) / 10
+	fee := ParkShareCap
 	if b.ParkBonus != 60 || b.ParkFee != fee || b.ParkFee > ParkShareCap {
 		t.Fatal("missing overlapping parks", b, parkNeighbors)
 	}

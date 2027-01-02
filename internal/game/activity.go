@@ -157,7 +157,7 @@ func (g *Game) settleAction() {
 			r.Text = fmt.Sprintf("%s转到 %d 点，付加油费 %d，不限行", s.Name, v.Roll, v.Paid)
 		} else {
 			r.StayDays = v.Roll
-			r.Text = fmt.Sprintf("%s强制入住 %d 天，首日房费 %d", s.Name, v.Roll, v.Paid)
+			r.Text = fmt.Sprintf("%s强制入住 %d 天，实付房费 %d", s.Name, v.Roll, v.Paid)
 			r.Waived = v.Waived
 			if v.Waived {
 				r.Text += "（免租卡）"
@@ -301,7 +301,11 @@ func (g *Game) finishAction() {
 		r.Text = "使用" + Tools[t.card].Name
 		if t.card == "steal" {
 			r.Other, r.Pos = t.arg, g.Players[t.arg].Pos
-			r.Text = fmt.Sprintf("使用偷窃卡，从%s处偷得 %s", g.Players[t.arg].Name, eventMoney(r.Cash[g.Current]))
+			if r.Cash[g.Current] == 0 {
+				r.Text = r.Notes[len(r.Notes)-1].Text
+			} else {
+				r.Text = fmt.Sprintf("使用偷窃卡，从%s处偷得 %s", g.Players[t.arg].Name, eventMoney(r.Cash[g.Current]))
+			}
 		} else if t.card == "reverse" {
 			r.Other = t.arg
 			r.Pos = g.Players[t.arg].Pos

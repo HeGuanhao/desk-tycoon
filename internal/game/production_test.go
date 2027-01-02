@@ -114,17 +114,18 @@ func TestFeesHaveSeparateBandsAndOldBookingsKeepRate(t *testing.T) {
 	for l := 1; l <= 5; l++ {
 		owned(g, 19, 1, l, "house")
 		r := g.rent(19)
-		if r <= last || r != rentCaps[l] || g.Plots[19].ParkFee != 0 {
-			t.Fatal("cap", l, g.Plots[19])
+		if r <= last || r <= g.houseRent(19, 0) || g.Plots[19].ParkFee == 0 {
+			t.Fatal("park bonus", l, g.Plots[19])
 		}
 		last = r
 	}
-	if rentCaps[5] >= hotelRates[1] || fuelRates[3]+6*FuelStep >= hotelRates[3] || hotelRates[3]*3 > 450000 {
+	if last <= 68000 || fuelRates[3]+6*FuelStep >= hotelRates[3] || hotelRates[3]*3 > 450000 {
 		t.Fatal("travel fee bands")
 	}
 	for _, old := range []int{68000, 124000, 182000} {
 		g := visitService(t, "hotel", 3, 3)
 		check(t, g, Action{Type: "accept"})
+		g.Players[0].Stay.Prepaid = false
 		g.Players[0].Stay.Rate = old
 		g = continueGame(t, g)
 		cash := g.Players[0].Cash
@@ -172,7 +173,7 @@ func TestOperatingGrantEveryTenIncludingLast(t *testing.T) {
 	g.Rules = Rules{}
 	g.Players[0].Cash, g.Players[1].Cash = 0, 0
 	g.Players[2].Out = true
-	if StartCash != 3_000_000 || g.Players[2].Cash != StartCash {
+	if StartCash != 5_000_000 || g.Players[2].Cash != StartCash {
 		t.Fatal("opening cash")
 	}
 	for n := 1; n <= g.Rounds; n++ {

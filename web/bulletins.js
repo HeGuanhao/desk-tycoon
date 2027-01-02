@@ -137,11 +137,11 @@ export function stayMarkup({ stay: s, actor, place, ms }) {
       ? '强制入住 ' + s.days + ' 天'
       : '停留 ' + s.day + '/' + s.days + ' 天 · 跳过行动'
   const tip = s.early
-    ? '剩余房费取消，解除住店限制'
+    ? '解除住店限制'
     : s.arrival
-      ? '首日' + (s.paid ? '房费 ' + netFee(s.paid) : '未扣款') + ' · 将停 ' + s.days + ' 次'
+      ? '入住' + (s.paid ? '房费 ' + netFee(s.paid) : '未扣款') + ' · 将停 ' + s.days + ' 次'
       : left
-        ? (s.waived ? '免租卡抵扣一天' : '房费 ' + netFee(s.paid)) + ' · 还要停 ' + left + ' 次'
+        ? (s.waived ? '免租卡抵扣一天' : s.paid ? '房费 ' + netFee(s.paid) : '房费已结清') + ' · 还要停 ' + left + ' 次'
         : '房费已结清，下次可正常行动'
   return `<article class="effect-slip stay-slip" data-stay="${s.who}" style="--story-time:${ms}ms;--story-edge:${colors[s.who]}">
     <div class="stay-sleeper">${portrait(s.who, 43)}${s.early || left === 0 ? '' : '<span>Z<span>z</span></span>'}</div>

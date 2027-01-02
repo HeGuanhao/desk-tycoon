@@ -148,18 +148,28 @@ func (g *Game) validDebt() bool {
 				return false
 			}
 		}
-		return p.Stay == nil && b.Building == "house" && d.Amount <= rentCaps[b.Level]
+		// A park sold to cover this bill may no longer be on the board.
+		bonus := g.parkBonus(p.Pos)
+		if d.Sold > 0 {
+			for i, sides := range parkNeighbors {
+				street := Sites[p.Pos].Street
+				if g.Plots[i].Owner < 0 && (sides[0] == street || sides[1] == street) {
+					bonus += 3 * ParkRate
+				}
+			}
+		}
+		return p.Stay == nil && b.Building == "house" && d.Amount <= g.houseRent(p.Pos, bonus)
 	case "event":
 		n := len(g.Events)
 		return p.Stay == nil && d.To == -1 && n > 0 && g.Events[n-1].Who == g.Current && g.Events[n-1].Serial == g.Serial && d.Amount <= 110_000
 	case "gas", "hotel":
 		v := g.Visit
 		return v != nil && v.Serial == g.Serial && v.Who == g.Current && v.Owner == d.To && v.Anchor == Sites[p.Pos].Anchor &&
-			v.Kind == d.Kind && b.Building == d.Kind && ((d.Kind == "hotel" && p.Stay != nil && p.Stay.Rate == d.Amount) ||
+			v.Kind == d.Kind && b.Building == d.Kind && ((d.Kind == "hotel" && p.Stay != nil && p.Stay.Rate == v.Rate && v.Roll == p.Stay.Days && ((!p.Stay.Prepaid && d.Amount == v.Rate) || (p.Stay.Prepaid && v.Passes >= 0 && d.Amount == v.hotelBill()))) ||
 			(d.Kind == "gas" && p.Stay == nil && v.Rate+v.Step*v.Roll == d.Amount))
 	case "stay":
 		s, n := p.Stay, d.Night
-		return s != nil && n != nil && b.Building == "hotel" && n.Who == g.Current && n.Round == g.Round && n.Anchor == s.Anchor &&
+		return s != nil && !s.Prepaid && n != nil && b.Building == "hotel" && n.Who == g.Current && n.Round == g.Round && n.Anchor == s.Anchor &&
 			n.Days == s.Days && n.Day == s.Days-s.Left && d.Amount == s.Rate
 	}
 	return false

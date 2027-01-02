@@ -114,7 +114,7 @@ func TestBotDecisions(t *testing.T) {
 					visits[kind]++
 					peak[kind] = max(peak[kind], r.Paid)
 					if kind == "hotel" {
-						peakLodge = max(peakLodge, r.Paid*r.StayDays)
+						peakLodge = max(peakLodge, r.Paid)
 					}
 				}
 				for _, day := range r.StaySteps {

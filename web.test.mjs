@@ -728,7 +728,8 @@ test('商店会根据规则提供道具，股票明细按成本计盈亏', () =>
   assert.ok(basic.includes('steal'))
   assert.ok(basic.includes('bail')) // a hotel does not require hospital or jail
   assert.ok(basic.includes('clean'))
-  assert.equal(storeCards({ hospital: true, damage: true }).length, 16)
+  assert.ok(basic.includes('bodyguard'))
+  assert.equal(storeCards({ hospital: true, damage: true }).length, 17)
   assert.deepEqual(position({ shares: [20], basis: [2000] }, 0, 115), {
     shares: 20,
     total: 2300,
@@ -1091,13 +1092,12 @@ test('tier comparisons distinguish nightly rates, rent caps, free lab and gas ba
     hotelRates: [0, 78000, 86000, 94000],
     fuelRates: [0, 50000, 54000, 58000],
     rentRates: [0, 100, 120, 140, 160, 180],
-    rentCaps: [0, 27000, 32000, 37000, 41000, 45000],
   }
   assert.deepEqual(
     [1, 2, 3, 4, 5].map((n) => tierRent(cat, '住宅', n, 200000)),
     [20000, 24000, 28000, 32000, 36000],
   )
-  assert.equal(tierRent(cat, '住宅', 5, 260000), 45000)
+  assert.equal(tierRent(cat, '住宅', 5, 260000), 46800)
   assert.equal(tierRent(cat, '宾馆', 1, 520000), 78000)
   assert.equal(tierRent(cat, '公园', 2, 520000), 0)
   assert.equal(tierRent(cat, '研究中心', 3, 520000), 0)
@@ -1901,7 +1901,7 @@ test('bail prompt shows the real bill, shortage and role-specific reaction', () 
     game.bail = { ...game.bail, kind: 'hotel', atStart: false, passes: 1, rent: 60000, total: 110000 }
     game.visit = { waived: true }
     content = bailWindow()[1]
-    assert.match(content, /首日房费.*已用免租卡抵扣/)
+    assert.match(content, /入住房费.*已用免租卡抵扣/)
     assert.match(content, /剩余 2 天房费（免租卡抵 1 天）/)
     assert.match(content, /现金还差 ¥ 60,000/)
     assert.match(content, /data-a="bailUse"[^>]*disabled/)
@@ -2191,10 +2191,10 @@ test('说明书共用离线文字，公园每级加租，分成封顶，渲染�
   assert.match(paragraphs(chapters.find((c) => c.id === 'garden').body), /<table>/)
   assert.doesNotMatch(paragraphs('**<script>**\n\n<img src=x>'), /<script>|<img/)
   assert.deepEqual(parkExample(43200, 2), [56160, 54864, 1296])
-  assert.deepEqual(parkExample(68000, 3), [68000, 68000, 0])
+  assert.deepEqual(parkExample(68000, 3), [98600, 96600, 2000])
   for (const level of [1, 2, 3]) {
     const [paid, landlord, owner] = parkExample(57600, level)
-    assert.equal(paid, Math.min(68000, 57600 + 8640 * level))
+    assert.equal(paid, 57600 + 8640 * level)
     assert.equal(landlord + owner, paid)
     assert.ok(owner <= 2000)
   }
@@ -2249,7 +2249,7 @@ test('one-use road markers clear on the exact square and reveal its original ser
 
 import { gardenFloor, gardenPieces } from './web/diorama.js'
 import { districtBrief, duePeriod } from './web/newspaper.js'
-import { shopOffer, storeWindow } from './web/commerce.js'
+import { shopOffer, storeWindow, stockWindow } from './web/commerce.js'
 import { fuelRange, homeRent, facilityOutput } from './web/tariffs.js'
 import { resultVoices, eventVoices } from './web/sound.js'
 
@@ -2366,12 +2366,11 @@ test('开奖使用封存的四席票根，仅中奖者变换姿势，历史回�
   assert.ok(players.every((p) => p.tickets[0] === 97))
 })
 
-test('商店逐件加价并锁定已购款，住宅封顶、油费与资产页均使用房间配置', () => {
+test('商店逐件加价并锁定已购款，住宅租金、油费与资产页均使用房间配置', () => {
   const cat = {
     shopLimit: 3,
     pointPrices: { bike: 2, meet: 4, pit: 5 },
     rentRates: [0, 100, 120, 140, 160, 180],
-    rentCaps: [0, 27000, 32000, 37000, 41000, 45000],
     fuelStep: 2000,
   }
   const offer = (id, sold, n = 9, full = false) => shopOffer(id, sold, n, full, cat)
@@ -2381,7 +2380,7 @@ test('商店逐件加价并锁定已购款，住宅封顶、油费与资产页�
   assert.equal(offer('pit', ['bike', 'meet']).cost, 7)
   assert.equal(offer('pit', ['bike', 'meet'], 5).reason, '差 2 点')
   assert.equal(offer('pit', [], 9, true).reason, '背包满')
-  assert.equal(homeRent(cat, 220000, 5, 240), 45000)
+  assert.equal(homeRent(cat, 220000, 5, 240), 134640)
   assert.equal(homeRent(cat, 180000, 2, 20), 25920)
   assert.equal(fuelRange(cat, 58000), '6.0–7.0 万')
   assert.equal(facilityOutput('lab', 3), '3 道具点')
@@ -2829,4 +2828,24 @@ test('连用清洁卡看当前目标，清扫记录仅关联使用者和陷阱�
   assert.doesNotMatch(journal(g, 2), /清洁卡/)
   g.phase = 'buy'
   assert.ok(!toolReady('clean'))
+})
+
+test('股票按只锁定，买卖数量从 10 股到 100 股', () => {
+  const before = { room: S.room, cat: S.cat }
+  try {
+    S.cat = { stocks: ['甲股', '乙股'], districts: ['甲区', '乙区'], lot: 10, maxOrder: 100, shareLimit: 15, priceLimit: 3, shockLimit: 8 }
+    S.room = { you: 0, members: [{}], game: {
+      current: 0, phase: 'roll', traded: true, tradedStocks: [true, false],
+      prices: [1000, 1200], history: [[980, 1000], [1250, 1200]],
+      players: [{ cash: 4780000, worth: 5000000, shares: [100, 100] }],
+    } }
+    const locked = stockWindow(0, 100)[1]
+    assert.match(locked, /这只股票本回合已交易/)
+    for (const n of [100, -100]) assert.match(locked, new RegExp('data-a="order:0:' + n + '"[^>]*disabled'))
+    const free = stockWindow(1, 100)[1]
+    assert.match(free, /本笔可买 100 股/)
+    for (const n of [100, -100]) assert.doesNotMatch(free, new RegExp('data-a="order:1:' + n + '"[^>]*disabled'))
+    assert.equal((free.match(/data-a="trade:1:\d+"/g) || []).length, 11)
+    assert.deepEqual(resultVoices({ kind: 'card', who: 0, other: 1, card: 'steal', notes: [{ card: 'bodyguard' }] }), [[0, 'bad'], [1, 'good']])
+  } finally { Object.assign(S, before) }
 })

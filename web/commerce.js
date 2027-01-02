@@ -17,6 +17,7 @@ const cards = {
   steal: ['偷最近对手现金 · 上限 20 万', 'hit'],
   take: ['落点可收购 · 不限等级', 'estate'],
   build: ['任选自有地付费升级', 'estate'],
+  bodyguard: ['自动挡下一次偷窃', 'safe'],
   guard: ['自动抵挡一次破坏', 'safe'],
   pass: ['抵一次租金或一天房费', 'safe'],
   proof: ['自动免一次入院或入狱', 'safe'],
@@ -174,14 +175,15 @@ export function stockWindow(id, qty) {
     cat = S.cat
   const i = Number.isInteger(id) && cat.stocks[id] ? id : 0
   const price = g.prices[i],
-    lots = [10, 20, 30, 40, 50],
-    q = lots.includes(qty) ? qty : 10
+    lots = Array.from({ length: cat.maxOrder / cat.lot }, (_, n) => (n + 1) * cat.lot),
+    q = lots.includes(qty) ? qty : cat.lot
   const { shares, profit, average } = position(p, i, price)
   const cost = price * q,
     cash = p?.cash || 0
-  const block = !rollable() ? '在自己的回合掷骰前可交易一笔' : g.traded ? '本期已交易，下期可继续买卖' : ''
+  const traded = (j) => mine() && g.tradedStocks?.[j]
+  const block = !rollable() ? '请在自己的回合掷骰前交易' : traded(i) ? '这只股票本回合已交易，下回合可再次买卖' : ''
   const { market, cap, budget } = buyingRoom(p, g.prices, cat.shareLimit)
-  const maxShares = Math.min(50, Math.floor(budget / (price * cat.lot)) * cat.lot)
+  const maxShares = Math.min(cat.maxOrder, Math.floor(budget / (price * cat.lot)) * cat.lot)
   const settled = g.shockRound?.[i] > 0 && g.shockRound[i] === g.round
   const capMove = Math.floor((price * cat.priceLimit) / 100)
   const reason = cost > cash ? '现金不足' : cost > budget ? '已超仓位上限' : ''
@@ -199,9 +201,9 @@ export function stockWindow(id, qty) {
       const d = g.prices[j] - g.history[j].at(-2)
       return button(
         'trade:' + j + ':' + q,
-        `${name}<small class="${trend(d)}">${num(g.prices[j])}　${d > 0 ? '+' : ''}${((d / g.history[j].at(-2)) * 100).toFixed(1)}%</small>`,
+        `${name}${traded(j) ? ' ✓' : ''}<small class="${trend(d)}">${num(g.prices[j])}　${d > 0 ? '+' : ''}${((d / g.history[j].at(-2)) * 100).toFixed(1)}%</small>`,
         'stock-choice',
-        `aria-pressed="${i === j}"`,
+        `aria-pressed="${i === j}" title="${traded(j) ? '本回合已交易' : name}"`,
       )
     })
     .join('')
@@ -221,7 +223,7 @@ export function stockWindow(id, qty) {
  <div class="between"><b>持仓 ${netFee(market)} <small>/ ${netFee(cap)}</small></b><small>总资产的 ${cat.shareLimit}% 为买入上限</small></div>
  <div class="position-meter"><i style="width:${Math.min(100, (market * 100) / Math.max(1, cap))}%"></i></div>
  </section>
- <div class="between"><b>交易数量</b><small>每期 1 笔 · 本笔可买 ${block ? 0 : maxShares} 股</small></div>
+ <div class="between"><b>交易数量</b><small>每回合每只限 1 笔 · 本笔可买 ${block ? 0 : maxShares} 股</small></div>
     <div class="trade-lots">${lots.map((n) => button('trade:' + i + ':' + n, n + ' 股', '', `aria-pressed="${q === n}"`)).join('')}</div>
     <p class="trade-sum">${q} 股 × ${netFee(price)}<strong>${netFee(cost)}</strong></p>
     <div class="trade-actions">${cta('order:' + i + ':' + q, reason ? '买入 · ' + reason : '买入 · 付 ' + netFee(cost), block || reason)}

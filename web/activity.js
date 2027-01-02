@@ -112,11 +112,11 @@ export function shortResult(g, r, you, sites) {
       return name + '付给' + other + '租金 ' + num(r.paid || 0) + ' · ' + where
     case 'hotel':
       if (r.stayDays)
-        return name + '在' + where + '强制住店 ' + r.stayDays + ' 天 · 首日房费 ' + num(r.paid || 0)
+        return name + '在' + where + '强制住店 ' + r.stayDays + ' 天 · 入住房费 ' + num(r.paid || 0)
     // Older saves may lack the number of nights.
     case 'gas':
       return r.paid
-        ? name + '付给' + other + (r.kind === 'gas' ? '加油费' : '首日房费') + price
+        ? name + '付给' + other + (r.kind === 'gas' ? '加油费' : '入住房费') + price
         : name + '到达' + where + ' · 本次免付'
     case 'lottery':
       return name + '买了 ' + (r.picks || []).map(pad).join('、') + ' 号'

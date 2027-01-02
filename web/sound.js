@@ -446,7 +446,7 @@ export const actionEffect = (r) =>
     bail: 'pass',
     discard: 'card',
     card:
-      { lower: 'damage', reverse: 'reverse', wreck: 'stamp', meet: 'block', pit: 'block', steal: 'cash' }[r.card] || 'card',
+      { lower: 'damage', reverse: 'reverse', wreck: 'stamp', meet: 'block', pit: 'block', steal: r.notes?.some((n) => n.card === 'bodyguard') ? 'pass' : 'cash' }[r.card] || 'card',
   })[r.kind]
 export function resultVoices(r) {
   const { kind, who, other, card, trap } = r
@@ -478,6 +478,7 @@ export function resultVoices(r) {
         const damaged = r.changes?.some((c) => c.pos === r.pos && c.level < c.before)
         return damaged ? pair(who, 'card', other, 'bad') : pair(who, 'bad', other, 'good')
       }
+      if (card === 'steal' && r.notes?.some((n) => n.card === 'bodyguard')) return pair(who, 'bad', other, 'good')
       if (card === 'reverse' || card === 'steal') return pair(who, 'card', other, 'bad')
       return [[who, 'card']]
   }

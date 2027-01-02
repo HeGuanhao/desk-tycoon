@@ -222,7 +222,7 @@ function choose(g, s, p) {
     : cashLeft < 150000 ? '支付后只剩 ' + netFee(cashLeft) + ' 现金，请留意后续租金' : ''
   const bridge = g.theft?.amount > 0 && cashLeft < 0 && ['buy', 'upgrade'].includes(g.phase)
   const risk = (warning ? '<p class="cash-warning">' + warning + '</p>' : '') +
-    (bridge ? sub('tool:steal', '用偷窃卡补款 · +' + netFee(g.theft.amount)) : '')
+    (bridge ? sub('tool:steal', '尝试偷窃补款 · 预计 +' + netFee(g.theft.amount)) : '')
   const decide = (body, label, cost) => {
     const no = g.cost > p.cash
     return (
@@ -247,7 +247,7 @@ function choose(g, s, p) {
     case 'buy':
       if (s.kind === 'large')
         return `<p class="caption">购入连续三格并建造 · ${netFee(g.cost)}</p>${risk}
-        <div class="big-choice">${S.cat.buildings.map((a, i) => button('accept:' + i, miniature('large', { owner: r.you, level: 1, building: a.id }) + '<b>' + a.name + '</b><small>' + ['按天收房费', '持续加租', '收油费 · 送车', '生产道具点'][i] + '</small>', 'outline', `title="${esc(a.effect)}" ${p.cash < g.cost ? 'disabled' : ''}`)).join('')}</div>
+        <div class="big-choice">${S.cat.buildings.map((a, i) => button('accept:' + i, miniature('large', { owner: r.you, level: 1, building: a.id }) + '<b>' + a.name + '</b><small>' + ['入住收全款', '持续加租', '收油费 · 送车', '生产道具点'][i] + '</small>', 'outline', `title="${esc(a.effect)}" ${p.cash < g.cost ? 'disabled' : ''}`)).join('')}</div>
         <div class="between">${button('property:' + p.pos, '查看不同建筑收益', 'green')}${cancel}</div>`
       return decide(
         `<div class="hint-strip">${miniature('small', { owner: r.you, building: 'house', level: 1 })}<span>购入并新建独栋平房<br><small>${s.street} · 基准租金 ${num(s.base)}</small></span></div>`,

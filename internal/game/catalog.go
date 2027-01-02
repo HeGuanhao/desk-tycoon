@@ -5,12 +5,13 @@ package game
 import "fmt"
 
 const (
-	StartCash     = 3_000_000
+	StartCash     = 5_000_000
 	Salary        = 80_000
 	ReverseSalary = 50_000
 	StopSalary    = 150_000
 	HandLimit     = 6
 	Lot           = 10
+	MaxOrder      = 100
 	TicketPrice   = 10_000
 	Numbers       = 99
 	Loop          = 120
@@ -31,7 +32,14 @@ func (r Rules) ValidGoal() bool {
 // A room created before the new opening balance keeps its original target.
 func (g *Game) validSavedGoal() bool {
 	target := g.Rules.WealthGoal
-	return g.Rules.ValidGoal() || (g.LandVersion < 2 && target > 1_200_000 && target <= StartCash && target%10_000 == 0)
+	if g.OpeningCash != 0 {
+		return g.OpeningCash == StartCash && g.Rules.ValidGoal()
+	}
+	legacyCash := 3_000_000
+	if g.LandVersion < 2 {
+		legacyCash = 1_200_000
+	}
+	return target == 0 || (target > legacyCash && target <= MaxWealthGoal && target%10_000 == 0)
 }
 
 type Rules struct {
@@ -182,24 +190,25 @@ type Tool struct {
 }
 
 var Tools = map[string]Tool{
-	"plan":    {"指定步数卡", "代替掷骰，选 1–6 格立即出发。每回合只移动一次，遇到路障会提前停下。", "steps"},
-	"bike":    {"自行车", "消耗一张自行车卡，掷两颗骰子，走 2–12 格。", ""},
-	"car":     {"汽车", "消耗一张汽车卡，掷三颗骰子，走 3–18 格。", ""},
-	"clean":   {"清洁卡", "掷骰前，按当前行进方向清除前方 1–15 格内全部礼包、红包、路障和地雷。清理不会领取奖励，也不会触发陷阱。没有目标时保留卡片。", "sweep"},
-	"meet":    {"路障", "在前方或后方 1–6 格放置，不限产权。拦停第一个经过的人，包括自己，随后立即消失。被截停也会触发稽查岗和急诊入口。", "road"},
-	"build":   {"指定升级卡", "自己回合任选一宗自有地产，按正常费用升一级。无主地必须先落脚购买。可连续用多张，每张升一级，不消耗移动机会。", "upgrade"},
-	"take":    {"强制收购卡", "停在对手任意等级的住宅、宾馆、加油站或研究中心，可支付基础地价的 130% 加已有楼层的升级费，保留楼级，免去本次费用与停留。公园和待拆建筑除外。", "landing"},
-	"pass":    {"免租卡", "自动抵扣一次住宅租金或一天房费，不能抵扣加油费。", "passive"},
-	"reverse": {"反向卡", "切换自己或一名对手的行进方向，持续到下次反向。用卡后仍可掷骰，回程支路始终单向。", "player"},
-	"bail":    {"保释卡", "住院、入狱或入住宾馆时，可选择付 5 万免去本次全部停留。仍会转移到医院或监狱，宾馆房费另付，每张免租卡抵一天。免处罚卡优先。", "passive"},
-	"proof":   {"免处罚卡", "坐牢或住院时自动使用，免去本次停留。", "passive"},
-	"pit":     {"地雷", "在前方或后方 1–6 格放置，不限产权。经过安全，首位停在该格的人住院 3 天（包括自己），地雷随即消失。免处罚也会消耗地雷。", "road"},
-	"wreck":   {"拆楼卡", "用扳手点中对手的建筑立即拆除，右键取消选楼。原业主全额收回购地和付费升级款，地块重新待售。防拆盾可自动抵挡一次。", "demolish"},
-	"lower":   {"降级卡", "立即让对手的一栋建筑降低一级，降至零级时拆除，原业主收回购地和付费升级款，地块无主待售。", "occupied"},
-	"steal":   {"偷窃卡", "自动选最近的在场对手，同距按座次。偷取 5 万加对方每宗房产 1 万，最多 20 万。现金不足只拿现有现金，不卖资产。掷骰前可用，买地或升级差钱时也可补足。", "nearest"},
-	"guard":   {"防拆盾", "自动抵挡一次拆除、降层或街区改造，每张保护一宗地。", "passive"},
+	"plan":      {"指定步数卡", "代替掷骰，选 1–6 格立即出发。每回合只移动一次，遇到路障会提前停下。", "steps"},
+	"bike":      {"自行车", "消耗一张自行车卡，掷两颗骰子，走 2–12 格。", ""},
+	"car":       {"汽车", "消耗一张汽车卡，掷三颗骰子，走 3–18 格。", ""},
+	"bodyguard": {"保镖卡", "自动抵挡一次偷窃卡或「浣熊跑腿」的偷窃。双方现金不变，每次消耗一张。", "passive"},
+	"clean":     {"清洁卡", "掷骰前，按当前行进方向清除前方 1–15 格内全部礼包、红包、路障和地雷。清理不会领取奖励，也不会触发陷阱。没有目标时保留卡片。", "sweep"},
+	"meet":      {"路障", "在前方或后方 1–6 格放置，不限产权。拦停第一个经过的人，包括自己，随后立即消失。被截停也会触发稽查岗和急诊入口。", "road"},
+	"build":     {"指定升级卡", "自己回合任选一宗自有地产，按正常费用升一级。无主地必须先落脚购买。可连续用多张，每张升一级，不消耗移动机会。", "upgrade"},
+	"take":      {"强制收购卡", "停在对手任意等级的住宅、宾馆、加油站或研究中心，可支付基础地价的 130% 加已有楼层的升级费，保留楼级，免去本次费用与停留。公园和待拆建筑除外。", "landing"},
+	"pass":      {"免租卡", "自动抵扣一次住宅租金或一天房费，不能抵扣加油费。", "passive"},
+	"reverse":   {"反向卡", "切换自己或一名对手的行进方向，持续到下次反向。用卡后仍可掷骰，回程支路始终单向。", "player"},
+	"bail":      {"保释卡", "住院、入狱或入住宾馆时，可选择付 5 万免去本次全部停留。仍会转移到医院或监狱，宾馆房费另付，每张免租卡抵一天。免处罚卡优先。", "passive"},
+	"proof":     {"免处罚卡", "坐牢或住院时自动使用，免去本次停留。", "passive"},
+	"pit":       {"地雷", "在前方或后方 1–6 格放置，不限产权。经过安全，首位停在该格的人住院 3 天（包括自己），地雷随即消失。免处罚也会消耗地雷。", "road"},
+	"wreck":     {"拆楼卡", "用扳手点中对手的建筑立即拆除，右键取消选楼。原业主全额收回购地和付费升级款，地块重新待售。防拆盾可自动抵挡一次。", "demolish"},
+	"lower":     {"降级卡", "立即让对手的一栋建筑降低一级，降至零级时拆除，原业主收回购地和付费升级款，地块无主待售。", "occupied"},
+	"steal":     {"偷窃卡", "自动选最近的在场对手，同距按座次。偷取 5 万加对方每宗房产 1 万，最多 20 万。现金不足只拿现有现金，不卖资产。被保镖卡挡下仍消耗偷窃卡。掷骰前可用，买地或升级差钱时也可补足。", "nearest"},
+	"guard":     {"防拆盾", "自动抵挡一次拆除、降层或街区改造，每张保护一宗地。", "passive"},
 }
-var allCards = []string{"plan", "bike", "car", "meet", "build", "take", "pass", "reverse", "proof", "pit", "lower", "guard", "wreck", "steal", "bail", "clean"}
+var allCards = []string{"plan", "bike", "car", "meet", "build", "take", "pass", "reverse", "proof", "pit", "lower", "guard", "wreck", "steal", "bail", "clean", "bodyguard"}
 
 func (g *Game) cards() []string {
 	var out []string
@@ -236,12 +245,8 @@ type Building struct {
 // Level zero is an empty plot. The viewer uses the same level rates as settlement.
 var rentRates = [...]int{0, 100, 150, 210, 280, 360}
 
-// Include every simultaneous street, park, district and festival bonus.
-// Upgrades raise the ceiling even on a fully developed street.
-var rentCaps = [...]int{0, 25_000, 34_000, 44_000, 56_000, 68_000}
-
 var Buildings = []Building{
-	{"hotel", "宾馆", "转盘入住 1–3 天，逐日付房费，每天停一次行动"},
+	{"hotel", "宾馆", "转盘入住 1–3 天，入住时一次结清房费，每天停一次行动"},
 	{"park", "公园", "建成即为两侧最近的住宅街加租 15% / 30% / 45%，分得加租部分的 10%，每笔合计最多 2,000。访客免租"},
 	{"gas", "加油站", "收基础油费加转盘每点 2,000，不限行。每 10 期送车卡，一级自行车，二级汽车，三级各一张"},
 	{"lab", "研究中心", "不收租，落脚免费。每 10 期末按等级产出 1、2、3 道具点"},
@@ -266,11 +271,11 @@ func Catalog() any {
 		"events": EventBook, "eventMS": EventMS,
 		"cityInterval": CityInterval, "cityBook": CityBook, "showTimes": BulletinMS, "monthLength": MonthLength, "encouragement": encouragement,
 		"cleanRange": CleanRange, "cleanNames": cleanNames,
-		"bailFee": BailFee, "shopLimit": ShopLimit, "rentCaps": rentCaps, "fuelStep": FuelStep, "pointPrices": PointPrices, "shopBonus": ShopBonus, "mayorInterval": MayorInterval, "mayorPoints": MayorPoints, "mayorCash": MayorCash, "startPoints": StartPoints, "cards": allCards, "sites": Sites, "streets": Streets, "districts": Districts, "tools": Tools, "history": History, "stocks": Stocks,
+		"bailFee": BailFee, "shopLimit": ShopLimit, "fuelStep": FuelStep, "pointPrices": PointPrices, "shopBonus": ShopBonus, "mayorInterval": MayorInterval, "mayorPoints": MayorPoints, "mayorCash": MayorCash, "startPoints": StartPoints, "cards": allCards, "sites": Sites, "streets": Streets, "districts": Districts, "tools": Tools, "history": History, "stocks": Stocks,
 		"buildings": Buildings, "rentRates": rentRates, "hazards": Hazards, "ticketPrice": TicketPrice, "numbers": Numbers, "rules": DefaultRules(),
 		"ticketLimit": TicketLimit, "jackpotBase": JackpotBase, "drawInterval": DrawInterval, "shareLimit": ShareLimit, "priceLimit": PriceLimit, "shockLimit": ShockLimit,
 		"hotelRates": hotelRates, "fuelRates": fuelRates, "parkRate": ParkRate, "parkShare": ParkSharePercent, "parkCap": ParkShareCap, "waitLimit": WaitLimit, "neighbors": parkNeighbors,
-		"startCash": StartCash, "maxWealthGoal": MaxWealthGoal, "handLimit": HandLimit, "lot": Lot,
+		"startCash": StartCash, "maxWealthGoal": MaxWealthGoal, "handLimit": HandLimit, "lot": Lot, "maxOrder": MaxOrder,
 		"inspectionBonus": InspectionBonus, "takeoverPercent": takeoverPercent,
 	}
 }

@@ -102,7 +102,7 @@ func TestBailPaysAllSpunNightsAndUsesPassesOnce(t *testing.T) {
 			rate := hotelRates[2]
 			rent := max(days-passes, 0) * rate
 			remaining := rent - g.Visit.Paid
-			if g.Phase != "bail" || g.Bail.Rent != remaining || g.Bail.Passes != min(max(0, passes-1), days-1) ||
+			if g.Phase != "bail" || g.Bail.Rent != remaining || g.Bail.Passes != 0 ||
 				g.Bail.Total != BailFee+remaining || g.Bail.Kind != "hotel" || g.Bail.Days != days || p.Cash != StartCash-g.Visit.Paid {
 				t.Fatal("bad room quote", days, passes, g.Bail, g.Visit)
 			}
@@ -126,18 +126,18 @@ func TestBailCannotAvoidMandatoryHotelDebt(t *testing.T) {
 	g := visitService(t, "hotel", 3, 3)
 	owned(g, 1, 0, 1, "house")
 	g.Players[0].Hand = []string{"bail"}
-	g.Players[0].Cash = hotelRates[3] - 1
+	g.Players[0].Cash = 3*hotelRates[3] - g.value(1)/2 + 1
 	check(t, g, Action{Type: "accept"})
 	if g.Phase != "debt" || g.Bail != nil {
 		t.Fatal(g.Phase, g.Bail)
 	}
 	check(t, g, Action{Type: "sell", Arg: 1})
-	if g.Phase != "bail" || g.Bail.Total != BailFee+2*hotelRates[3] || g.Players[1].RentEarned != hotelRates[3] {
+	if g.Phase != "bail" || g.Bail.Total != BailFee || g.Players[1].RentEarned != 3*hotelRates[3] {
 		t.Fatal(g.Phase, g.Bail)
 	}
 	rejectProperty(t, g, Action{Type: "accept"})
 	check(t, g, Action{Type: "skip"})
-	if g.Players[0].Stay.Left != 3 || !g.Players[0].has("bail") || g.Players[1].RentEarned != hotelRates[3] {
+	if g.Players[0].Stay.Left != 3 || !g.Players[0].has("bail") || g.Players[1].RentEarned != 3*hotelRates[3] {
 		t.Fatal("wrong fallback")
 	}
 }

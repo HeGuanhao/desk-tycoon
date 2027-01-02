@@ -28,22 +28,23 @@ func visitService(t *testing.T, kind string, level, want int) *Game {
 	return g
 }
 
-func TestHotelBillsOnceEachDay(t *testing.T) {
+func TestHotelBillsEntireStayAtCheckIn(t *testing.T) {
 	for level := 1; level <= 3; level++ {
 		for days := 1; days <= 3; days++ {
 			g := visitService(t, "hotel", level, days)
 			check(t, g, Action{Type: "accept"})
 			p := &g.Players[0]
 			rate := hotelRates[level]
-			if g.Visit.Roll != days || g.Visit.Paid != rate || p.Stay.Left != days || p.Cash != StartCash-rate || g.Current != 1 {
+			if g.Visit.Roll != days || g.Visit.Paid != days*rate || p.Stay.Left != days || p.Cash != StartCash-days*rate || g.Current != 1 {
 				t.Fatal("check in", g.Visit, p.Stay)
 			}
 			if g.Apply(0, Action{Type: "accept"}) == nil {
 				t.Fatal("double spin")
 			}
 			g.Current = 0
+			g.Plots[9].Level = 3
 			for j := 1; j <= days; j++ {
-				if !g.restDay() || p.Cash != StartCash-min(j+1, days)*rate {
+				if !g.restDay() || p.Cash != StartCash-days*rate {
 					t.Fatal(days, j, p.Cash)
 				}
 			}
@@ -57,12 +58,12 @@ func TestHotelWaiverExitAndDebt(t *testing.T) {
 	g := visitService(t, "hotel", 1, 3)
 	g.Players[0].Hand = []string{"pass"}
 	check(t, g, Action{Type: "accept"})
-	if !g.Visit.Waived || g.Visit.Paid != 0 || g.Players[0].Stay.Left != 3 {
+	if g.Visit.Passes != 1 || g.Visit.Paid != 2*hotelRates[1] || g.Players[0].Stay.Left != 3 {
 		t.Fatal("waiver")
 	}
 	g.Current = 0
 	g.restDay()
-	if g.Players[1].RentEarned != hotelRates[1] {
+	if g.Players[1].RentEarned != 2*hotelRates[1] {
 		t.Fatal("waiver should cover one night")
 	}
 	g.convertPark(9)
@@ -79,7 +80,7 @@ func TestHotelWaiverExitAndDebt(t *testing.T) {
 	g.Players[0].Cash = hotelRates[2] + 210
 	check(t, g, Action{Type: "accept"})
 	g.Current = 0
-	if !g.restDay() || !g.Players[0].Out || g.Players[0].Stay != nil || g.Players[1].RentEarned != hotelRates[2]+210 {
+	if !g.Players[0].Out || g.Players[0].Stay != nil || g.Players[1].RentEarned != hotelRates[2]+210 {
 		t.Fatal("bad debt")
 	}
 }

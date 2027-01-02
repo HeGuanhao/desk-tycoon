@@ -113,7 +113,7 @@ try {
         if ($snap.game.players[0].cash -ne $script:before.game.players[0].cash -or $snap.game.phase -ne $script:before.game.phase -or
             $snap.game.cost -ne $script:before.game.cost -or $snap.you -ne 0 -or $snap.game.serial -ne $script:before.game.serial) { throw 'Legacy room state changed' }
         $fresh = Invoke-GameApi create @{name='新版验证';role=3;limit=2;rounds=150;quick=$true}
-        if ($fresh.game.players[0].cash -ne 3000000 -or $fresh.members[0].role -ne 3) { throw 'Wrong new room rules' }
+        if ($fresh.game.players[0].cash -ne 5000000 -or $fresh.members[0].role -ne 3) { throw 'Wrong new room rules' }
         if (!(Test-Path -LiteralPath (Join-Path $data 'preferences.json'))) { throw 'Missing managed preferences.' }
         Write-Output 'Verified legacy token, pending decision, price, cash, host settings and new game.'
     }

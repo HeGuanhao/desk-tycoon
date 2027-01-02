@@ -63,16 +63,17 @@ func (g *Game) parkBonus(i int) int {
 	return sum
 }
 
-// Left counts future missed actions. The first night is charged at check-in,
-// so a three-night stay has three skipped actions and three (not four) bills.
+// Left counts missed actions. Older saves without Prepaid still bill nightly.
 type HotelStay struct {
-	Anchor int `json:"anchor"`
-	Rate   int `json:"rate"`
-	Days   int `json:"days"`
-	Left   int `json:"left"`
+	Prepaid bool `json:"prepaid,omitempty"`
+	Anchor  int  `json:"anchor"`
+	Rate    int  `json:"rate"`
+	Days    int  `json:"days"`
+	Left    int  `json:"left"`
 }
 
 type ServiceReceipt struct {
+	Passes int    `json:"passes,omitempty"`
 	Serial int    `json:"serial"`
 	Round  int    `json:"round"`
 	Who    int    `json:"who"`
@@ -113,12 +114,22 @@ func (g *Game) resolveVisit() error {
 		g.charge(id, Debt{Kind: "gas", To: b.Owner, Amount: r.Rate + r.Step*r.Roll, Reason: fmt.Sprintf("%s加油费 · 基础费 %d + %d 点 × %d", Sites[i].Name, r.Rate, r.Roll, r.Step)})
 	} else {
 		r.Roll = 1 + g.rng.Intn(3)
-		p.Stay = &HotelStay{Anchor: i, Rate: r.Rate, Days: r.Roll, Left: r.Roll}
-		r.Waived = g.billNight(id, b.Owner, *p.Stay)
+		p.Stay = &HotelStay{Prepaid: true, Anchor: i, Rate: r.Rate, Days: r.Roll, Left: r.Roll}
+		for r.Passes < r.Roll && p.remove("pass") {
+			r.Passes++
+			g.notice(id, 0, "使用免租卡，抵扣一天房费").usedCard("pass", b.Owner).Plot = i
+			g.cardEffect(id, "pass", "抵扣一天房费，节省 %d", r.Rate)
+		}
+		r.Waived = r.Passes == r.Roll
+		if !r.Waived {
+			g.charge(id, Debt{Kind: "hotel", To: b.Owner, Amount: r.hotelBill(), Reason: fmt.Sprintf("%s宾馆房费 · 入住 %d 天，计费 %d 天", Sites[i].Name, r.Roll, r.Roll-r.Passes)})
+		}
 	}
 	r.Paid = g.Players[b.Owner].RentEarned - earned
 	return nil
 }
+
+func (r ServiceReceipt) hotelBill() int { return (r.Roll - r.Passes) * r.Rate }
 
 func (g *Game) billNight(id, owner int, s HotelStay) bool {
 	label := fmt.Sprintf("%s宾馆房费 · 第 %d/%d 天", Sites[s.Anchor].Name, s.Days-s.Left+1, s.Days)
@@ -212,14 +223,16 @@ func (g *Game) restDay() bool {
 		g.notice(id, 0, "%s宾馆 · 停留 %d/%d 天，本次跳过行动，已结清，下次可掷骰", Sites[s.Anchor].Name, step.Day, s.Days)
 	} else {
 		g.notice(id, 0, "%s宾馆 · 停留 %d/%d 天，本次跳过行动，还需停留 %d 天", Sites[s.Anchor].Name, step.Day, s.Days, s.Left)
-		owner := g.Plots[s.Anchor].Owner
-		before := g.Players[owner].RentEarned
-		step.Waived = g.billNight(id, owner, *s)
-		if g.Debt != nil {
-			g.Debt.Kind, g.Debt.Night = "stay", &step
-			return true
+		if !s.Prepaid {
+			owner := g.Plots[s.Anchor].Owner
+			before := g.Players[owner].RentEarned
+			step.Waived = g.billNight(id, owner, *s)
+			if g.Debt != nil {
+				g.Debt.Kind, g.Debt.Night = "stay", &step
+				return true
+			}
+			step.Paid = g.Players[owner].RentEarned - before
 		}
-		step.Paid = g.Players[owner].RentEarned - before
 	}
 	g.recordStay(step)
 	return true

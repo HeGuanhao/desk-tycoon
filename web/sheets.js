@@ -295,7 +295,7 @@ function stocks() {
   const chart = `<div class="chart-panel"><div class="between"><b>${catalog.stocks[id]}　<span class="muted">价格走势</span></b><span>常规 ±${catalog.priceLimit}% · ◆ 消息最高 ±${catalog.shockLimit}% · 含 ${catalog.history[id].length} 个开局参考价</span></div>
     ${stockChart(id)}</div>`
   const hint =
-    '持仓盈亏 = 当前市值 − 持仓成本。掷骰前可买卖一笔，四只股票合计最多按总资产的 ' +
+    '持仓盈亏 = 当前市值 − 持仓成本。掷骰前每只股票可买卖一笔，每笔最多 100 股，四只股票合计最多按总资产的 ' +
     catalog.shareLimit +
     '% 买入。'
   return shell(

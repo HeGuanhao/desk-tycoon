@@ -74,13 +74,13 @@ function examples(id) {
       ? `<div id="trial"><label>试算一笔租金 <select id="park-level" aria-label="公园等级"><option value="1">一级公园</option><option value="2" selected>二级公园</option><option value="3">三级公园</option></select></label>
     <label>五级原租金 <select id="base" aria-label="住宅原租金"><option value="36000">36,000</option><option value="43200" selected>43,200</option><option value="57600">57,600</option><option value="68000">68,000</option></select></label>
     <output id="calc" aria-live="polite"></output>
-    <small>按五级住宅、一座他人公园、无其他加成、足额收租试算。封顶 68,000。</small></div>`
+    <small>按五级住宅、一座他人公园、无其他加成、足额收租试算。</small></div>`
       : ''
   return `<div class="levels">${modelsRow}</div>${charge}`
 }
 
 export function parkExample(base, level) {
-  const extra = Math.max(0, Math.min(68000 - base, Math.round((base * 15 * level) / 100)))
+  const extra = Math.round((base * 15 * level) / 100)
   const fee = Math.min(2000, Math.floor(extra / 10))
   return [base + extra, base + extra - fee, fee]
 }

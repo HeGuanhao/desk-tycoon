@@ -20,6 +20,10 @@ func TestJournalCoversAllCards(t *testing.T) {
 				g.Plots[1].Hazard = "bag"
 			case "bike", "car", "steal":
 				a.Arg = 0
+			case "bodyguard":
+				g.Current = 1
+				g.Players[1].Hand = []string{"steal"}
+				a = Action{Type: "card", Card: "steal"}
 			case "guard":
 				owned(g, 1, 0, 2, "house")
 				g.Current = 1
@@ -50,7 +54,7 @@ func TestJournalCoversAllCards(t *testing.T) {
 			}
 			r := receipts[0]
 			switch card {
-			case "reverse", "pass", "take", "lower", "wreck", "guard":
+			case "reverse", "pass", "take", "lower", "wreck", "guard", "bodyguard":
 				if r.Related&2 == 0 || r.Related&1 != 0 {
 					t.Fatalf("other seat missing or actor counted twice: %+v", r)
 				}

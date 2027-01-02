@@ -7,8 +7,7 @@ import (
 
 const BailFee = 50_000
 
-// The first hotel night was settled by the wheel (or its debt screen).
-// The optional purchase must cover every remaining night without borrowing.
+// Only legacy bookings can have outstanding nights.
 type BailOffer struct {
 	Kind    string `json:"kind"`
 	Days    int    `json:"days"`
@@ -33,10 +32,19 @@ func (g *Game) bailQuote() *BailOffer {
 	if s == nil || s.Left != s.Days || v == nil || v.Kind != "hotel" ||
 		v.Who != g.Current || v.Anchor != s.Anchor || v.Serial != g.Serial ||
 		v.Roll != s.Days || v.Rate != s.Rate || !g.hotelOpenFor(g.Current) ||
-		v.Owner != g.Plots[s.Anchor].Owner || v.Waived && v.Paid != 0 || !v.Waived && v.Paid != v.Rate {
+		v.Owner != g.Plots[s.Anchor].Owner {
 		return nil
 	}
 	b.Kind, b.Days = "hotel", s.Days
+	if s.Prepaid {
+		if v.Passes < 0 || v.Passes > s.Days || v.Paid != v.hotelBill() {
+			return nil
+		}
+		return b
+	}
+	if v.Waived && v.Paid != 0 || !v.Waived && v.Paid != v.Rate {
+		return nil
+	}
 	for _, id := range p.Hand {
 		if id == "pass" && b.Passes < s.Days-1 {
 			b.Passes++
@@ -83,7 +91,7 @@ func (g *Game) decideBail(a Action) error {
 			// The server, not the client, determines what is payable. Use
 			// the same pass, rent and receipt logic as an ordinary stay.
 			r.Other, r.Paid, r.Pos = g.Plots[s.Anchor].Owner, b.Rent, s.Anchor
-			for night := *s; night.Left > 1; {
+			for night := *s; !s.Prepaid && night.Left > 1; {
 				night.Left--
 				g.billNight(id, r.Other, night)
 			}

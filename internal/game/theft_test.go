@@ -2,6 +2,7 @@ package game
 
 import (
 	"math/rand"
+	"strings"
 	"testing"
 )
 
@@ -156,6 +157,84 @@ func TestMultipleStealsCanCoverAPurchaseAfterAnotherCard(t *testing.T) {
 		r := g.Activity[len(g.Activity)-1]
 		if g.Players[0].Cash != 0 || g.Players[1].Cash != 0 || r.Paid != cost || r.Cash[0] != 90_000-cost || g.Plots[1].Owner != 0 {
 			t.Fatal("wrong combined cash impact", r)
+		}
+	}
+}
+
+func TestBodyguardSourcesAndAutomaticDefense(t *testing.T) {
+	g := fresh()
+	g.move(7, nil)
+	check(t, g, Action{Type: "shop", Card: "bodyguard"})
+	if g.Players[0].Points != StartPoints+ShopBonus-4 || !g.Players[0].has("bodyguard") || Tools["bodyguard"].Target != "passive" {
+		t.Fatal("shop", g.Players[0])
+	}
+
+	g = eventScenario("bodyguard")
+	targets := g.eventTargets()
+	g.resolveEvent("bodyguard", &targets)
+	if !g.Players[0].has("bodyguard") {
+		t.Fatal(g.Events)
+	}
+	g.Players[1].Hand = []string{"bodyguard", "bodyguard"}
+	before := g.Players[0].Cash
+	g.Serial++
+	g.resolveEvent("pickpocket", &targets)
+	if g.Players[0].Cash != before || g.Players[1].Cash != StartCash || len(g.Players[1].Hand) != 1 || g.Events[1].Duel == nil || g.Events[1].Duel.Winner != 1 || !strings.Contains(g.Events[1].Result, "保镖卡") {
+		t.Fatal("event defense", g.Events)
+	}
+
+	g = fresh()
+	g.Players[0].Hand = []string{"steal", "steal", "steal"}
+	g.Players[1].Hand = []string{"bodyguard", "bodyguard"}
+	use := Action{Type: "card", Card: "steal"}
+	g.Players[1].Cash = 0
+	g.revalue()
+	rejectProperty(t, g, use)
+	g.Players[1].Cash = StartCash
+	for n := 1; n >= 0; n-- {
+		check(t, g, use)
+		r := g.Activity[len(g.Activity)-1]
+		if len(g.Players[1].Hand) != n || len(g.Players[0].Hand) != n+1 || g.Players[0].Cash != StartCash || g.Players[1].Cash != StartCash || r.Cash != [4]int{} || !strings.Contains(r.Text, "保镖卡") {
+			t.Fatal("card defense", r, g.Players)
+		}
+		g = continueGame(t, g)
+	}
+	check(t, g, use)
+	if g.Players[1].Cash != StartCash-50000 || g.Players[0].Cash != StartCash+50000 {
+		t.Fatal("protection lingered")
+	}
+}
+
+func TestBodyguardDuringPropertyDecision(t *testing.T) {
+	for _, upgrade := range []bool{false, true} {
+		for _, spare := range []bool{false, true} {
+			g := fresh()
+			cost := g.ask(1)
+			if upgrade {
+				owned(g, 1, 0, 1, "house")
+				cost = g.improvementCost(1)
+			}
+			g.Players[0].Cash = cost - 10000
+			g.Players[0].Hand = []string{"plan", "steal"}
+			if spare {
+				g.Players[0].Hand = append(g.Players[0].Hand, "steal")
+			}
+			g.Players[1].Hand = []string{"bodyguard"}
+			check(t, g, Action{Type: "card", Card: "plan", Arg: 1})
+			check(t, g, Action{Type: "card", Card: "steal"})
+			g = continueGame(t, g)
+			if spare {
+				if g.Theft == nil || g.Current != 0 {
+					t.Fatal("lost remaining bridge")
+				}
+				check(t, g, Action{Type: "card", Card: "steal"})
+				check(t, g, Action{Type: "accept"})
+			} else if g.Players[0].Cash != cost-10000 || g.Players[1].Cash != StartCash || !strings.Contains(g.Activity[0].Text, "保镖卡") {
+				t.Fatal(g.Activity)
+			}
+			if g.Current != 1 || g.Phase != "roll" {
+				t.Fatal("stuck property decision", g.Phase)
+			}
 		}
 	}
 }

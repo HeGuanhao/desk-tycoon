@@ -96,7 +96,7 @@ node --test web.test.mjs
 正式版的构建命令会嵌入网页、版本和多尺寸托盘图标，目标是 Windows x64。使用 Go 的 `-H=windowsgui` 隐藏终端。可从支持 Go 的平台在项目根目录运行以下命令。
 
 ```sh
-go run ./cmd/package-windows -version v1.6.3
+go run ./cmd/package-windows -version v1.7.0
 ```
 
 版本号可换成要发布的标签，留空为 `dev`。输出目录 `dist/` 包含可执行文件、带快速说明和 Three.js 许可的 ZIP，以及两个文件的 SHA-256 校验值。网页资源从 `web/` 嵌入，更新前端后需要重新构建。
@@ -112,7 +112,7 @@ windres.exe -I resources -i resources/icon.rc -O coff -o icon_windows_amd64.syso
 在 Windows 的 PowerShell 7 中运行以下命令可验证校验值、图形界面子系统、解压后的版本、回环端口启动和离线资源。验证使用临时端口、禁用存档，不会修改正在玩的对局。
 
 ```powershell
-./scripts/check-package.ps1 -Version v1.6.3
+./scripts/check-package.ps1 -Version v1.7.0
 ```
 
 ### Windows 安装包
@@ -120,8 +120,8 @@ windres.exe -I resources -i resources/icon.rc -O coff -o icon_windows_amd64.syso
 在 Windows 64 位主机上用 PowerShell 7 构建。工具包括 .NET Framework 4.x 的 64 位 C# 编译器和 WiX 3.14.1 的 `candle.exe`、`light.exe`。将 `WIX_BIN` 指向 WiX 的工具目录，或通过 `-WixPath` 指定。默认查找 `%USERPROFILE%\.nuget\packages\wix\3.14.1\tools`。运行时无需 WiX 或 Go。
 
 ```powershell
-./scripts/build-installer.ps1 -Version v1.6.3 -Directory dist
-./scripts/test-installer.ps1 -Version v1.6.3 -Directory dist
+./scripts/build-installer.ps1 -Version v1.7.0 -Directory dist
+./scripts/test-installer.ps1 -Version v1.7.0 -Directory dist
 ```
 
 [构建脚本](../scripts/build-installer.ps1)核对 ZIP 和独立 EXE 的校验值、版本及二进制一致性，再封装安装文件。输出 `desk-tycoon-setup-windows-x64.exe` 和同名 `.sha256`。安装包中的游戏和便携版共用一个二进制。全新安装默认只勾选桌面快捷方式，维护安装时沿用之前的选择。安装位置从所选父目录推导，数据固定使用同级的 `desk-tycoon-data`。安装向导只匹配已知旧版目录，确认后先备份、再复制缺少的文件。既有数据优先，保留旧版原件，不导入自动安装许可。
@@ -150,7 +150,7 @@ try {
 
 ## GitHub 版本发布
 
-先在主分支检查本次修改和 [发布说明](release.md)，更新其中的版本与下载链接。推送形如 `v1.6.3` 的正式标签后，[发布工作流](../.github/workflows/release.yml) 依次执行三项任务。
+先在主分支检查本次修改和 [发布说明](release.md)，更新其中的版本与下载链接。推送形如 `v1.7.0` 的正式标签后，[发布工作流](../.github/workflows/release.yml) 依次执行三项任务。
 
 1. Windows 机器执行 Go 静态检查、后端测试、浏览器规则测试、打包和实际启动验证。只上传这一份 EXE、ZIP 和 `SHA256SUMS.txt` 供后续任务使用。
 2. 签名任务使用独立的 `desk-tycoon-release` 环境。先编译 [签名工具](../cmd/sign-update/)，校验 Windows 产物，再仅给签名步骤注入环境密钥。工具会对最终 EXE 计算摘要，生成 `desk-tycoon-update.json`，并用程序内置公钥立即验签。签名后禁止重新构建 EXE。
@@ -158,10 +158,10 @@ try {
 4. 工作流发布五项附件后，从相同标签下载上面三项 Windows 产物与签名清单，按下节命令验签并执行安装测试。使用该份 ZIP 与 EXE 生成向导，上传安装包和独立摘要，再核对 GitHub 返回的两个文件摘要。保留便携更新清单和校验文件原样。
 
 ```powershell
-./scripts/check-package.ps1 -Version v1.6.3 -Directory dist -RequireSignature
-./scripts/test-installer.ps1 -Version v1.6.3 -Directory dist
-./scripts/build-installer.ps1 -Version v1.6.3 -Directory dist
-gh release upload v1.6.3 dist/desk-tycoon-setup-windows-x64.exe dist/desk-tycoon-setup-windows-x64.exe.sha256
+./scripts/check-package.ps1 -Version v1.7.0 -Directory dist -RequireSignature
+./scripts/test-installer.ps1 -Version v1.7.0 -Directory dist
+./scripts/build-installer.ps1 -Version v1.7.0 -Directory dist
+gh release upload v1.7.0 dist/desk-tycoon-setup-windows-x64.exe dist/desk-tycoon-setup-windows-x64.exe.sha256
 ```
 如签名任务失败，先核实密钥与公钥是否匹配。若已生成草稿但发布前检查失败，核对草稿和工作流日志，修复后重新验证所有附件。保持已公开版本的附件和标签不变，修订使用新版本号。
 
@@ -170,8 +170,8 @@ gh release upload v1.6.3 dist/desk-tycoon-setup-windows-x64.exe dist/desk-tycoon
 从同一正式版下载 `desk-tycoon.exe`、`desk-tycoon-update.json`、`desk-tycoon-windows-x64.zip` 和 `SHA256SUMS.txt`，放在 `dist` 目录。使用可信来源的仓库代码及内置公钥。下面的第一条命令只读取清单和 EXE，不需要私钥，也不运行下载的程序。第二条命令先验签，再检查 ZIP、校验值和 Windows 实际启动。
 
 ```powershell
-go run ./cmd/sign-update -verify -version v1.6.3 -dir dist
-./scripts/check-package.ps1 -Version v1.6.3 -Directory dist -RequireSignature
+go run ./cmd/sign-update -verify -version v1.7.0 -dir dist
+./scripts/check-package.ps1 -Version v1.7.0 -Directory dist -RequireSignature
 ```
 
 Ed25519 清单绑定正式游戏 EXE 的版本、长度及 SHA-256。安装向导、ZIP 和演示视频不在该清单中。向导另附 SHA-256。清单签名也不改变 Windows Authenticode 的发布者状态。
@@ -207,4 +207,4 @@ Ed25519 清单绑定正式游戏 EXE 的版本、长度及 SHA-256。安装向�
 
 ## 实机演示
 
-[首页动图](demo/play.gif) 和 [完整视频](demo/desk-tycoon-3d.mp4) 使用 v1.6.3 客户端与本机测试房间录制。片头和片尾由游戏中的四个立体角色直接演出。演示用不同的预设进度展示选角、载具、指定升级选地、连续用卡、反向清扫、财务中心收支、路障与保释、宾馆结算、全员新闻和地产变化。MP4 使用 H.264 和 AAC，1600 × 900，30 帧/秒，带章节。正式构建不包含录制用的预设局面。
+[首页动图](demo/play.gif) 和 [完整视频](demo/desk-tycoon-3d.mp4) 使用 v1.7.0 客户端与本机测试房间录制。片头和片尾由游戏中的四个立体角色直接演出。演示用不同的预设进度展示选角、载具、指定升级选地、连续用卡、反向清扫、财务中心收支、路障与保释、宾馆结算、全员新闻和地产变化。MP4 使用 H.264 和 AAC，1600 × 900，30 帧/秒，带章节。正式构建不包含录制用的预设局面。

@@ -160,30 +160,32 @@ type Game struct {
 	Current        int             `json:"current"`
 	Phase          string          `json:"phase"` // roll, debt, bail, buy, upgrade, take, supply, shop, lottery, spin, target, done
 
-	Players     []Player         `json:"players"`
-	Plots       [len(Sites)]Plot `json:"plots"`
-	ReturnRoad  map[int]*Plot    `json:"returnRoad,omitempty"`
-	History     [4][]int         `json:"history"`
-	ShockRound  [4]int           `json:"shockRound"`
-	Prices      [4]int           `json:"prices"`
-	Pot         int              `json:"pot"`
-	LastDraw    int              `json:"lastDraw"`
-	Offered     []string         `json:"offered"`
-	Cost        int              `json:"cost"`
-	Used        bool             `json:"used"` // turn history only, never a card limit
-	Traded      bool             `json:"traded"`
-	Last        *Move            `json:"last"`
-	Log         []Record         `json:"log"`
-	Ranking     []int            `json:"ranking"`
-	rng         *rand.Rand
-	development [4]int
+	Players      []Player         `json:"players"`
+	Plots        [len(Sites)]Plot `json:"plots"`
+	ReturnRoad   map[int]*Plot    `json:"returnRoad,omitempty"`
+	History      [4][]int         `json:"history"`
+	ShockRound   [4]int           `json:"shockRound"`
+	Prices       [4]int           `json:"prices"`
+	Pot          int              `json:"pot"`
+	LastDraw     int              `json:"lastDraw"`
+	Offered      []string         `json:"offered"`
+	Cost         int              `json:"cost"`
+	Used         bool             `json:"used"` // turn history only, never a card limit
+	OpeningCash  int              `json:"openingCash,omitempty"`
+	Traded       bool             `json:"traded"` // any order this turn, also present in older saves
+	TradedStocks [4]bool          `json:"tradedStocks"`
+	Last         *Move            `json:"last"`
+	Log          []Record         `json:"log"`
+	Ranking      []int            `json:"ranking"`
+	rng          *rand.Rand
+	development  [4]int
 }
 
 func New(names []string, rounds int, seed int64) *Game {
 	return NewWithRules(names, rounds, seed, DefaultRules())
 }
 func NewWithRules(names []string, rounds int, seed int64, rules Rules) *Game {
-	g := &Game{LandVersion: 2, MarketVersion: 1, Rules: rules, Rounds: rounds, Round: 1, FinanceVersion: 1, Pot: JackpotBase, Guarantee: JackpotBase, rng: rand.New(rand.NewSource(seed))}
+	g := &Game{OpeningCash: StartCash, LandVersion: 2, MarketVersion: 1, Rules: rules, Rounds: rounds, Round: 1, FinanceVersion: 1, Pot: JackpotBase, Guarantee: JackpotBase, rng: rand.New(rand.NewSource(seed))}
 	g.History = openingHistory(seed)
 	g.Prices = openingPrices
 	for i := range g.Plots {
@@ -233,6 +235,7 @@ func (g *Game) begin() {
 	g.UpgradeUsed, g.ShopAwarded = false, false
 	g.ShopBought = nil
 	g.Used, g.Traded = false, false
+	g.TradedStocks = [4]bool{}
 	g.Offered = nil
 	g.Cost = 0
 	g.Choice = ""

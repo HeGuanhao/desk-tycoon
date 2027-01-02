@@ -40,10 +40,10 @@ func TestBotTradesOnBasisAndReservesCash(t *testing.T) {
 		t.Fatalf("unexpected order: %+v", a)
 	}
 	check(t, g, a)
-	if _, ok := g.botTrade(g.botReserve()); ok {
-		t.Fatal("second order in one turn")
+	if next, ok := g.botTrade(g.botReserve()); !ok || next.Arg == a.Arg {
+		t.Fatal("expected another ticker", next)
 	}
-	g.Traded = false
+	g.begin()
 	g.Round = g.Rounds
 	g.Players[0].Shares = [4]int{}
 	g.revalue()

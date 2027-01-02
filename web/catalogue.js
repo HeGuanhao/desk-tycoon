@@ -9,7 +9,7 @@ import { xy, withProjection, withLighting } from './town.js'
 const kinds = Object.keys(tiers)
 const details = {
   住宅: '同一街区每多一宗自己的小地，租金增加 20%。',
-  宾馆: '转动转盘入住 1–3 天，按天支付房费，每天停一次行动。',
+  宾馆: '转动转盘入住 1–3 天，入住时一次结清房费，每天停一次行动。',
   公园: '落脚免费。两侧邻街每级加租 15%，每笔分成合计最多 2,000。',
   加油站: '基础油费加转盘每点 2,000。不限行，每 10 期给站主发车卡。',
   研究中心: '落脚免费。每逢第 10、20、30…期末，按等级给业主发道具点。',
@@ -88,7 +88,7 @@ function comparison(catalog, type, level, site) {
  <p>${details[type]}</p>
  <div class="tier-head"><span>${example ? esc(example.name) : '示例'} · 地价 ${num(price)}</span><span>${type === '公园' ? '邻街加租' : type === '宾馆' ? '每日房费' : isSmall ? '基础租金' : lab ? '每 10 期产出' : '油费区间'}</span></div>
  <div class="tier-list">${data}</div>
- <div class="tier-extra">${park ? '公园分成' : gas ? '每 10 期送车' : lab ? '落脚收费' : isSmall ? '全部加成后上限' : '住满 3 天总房费'}<strong>${park ? '加租部分的 10%' : isSmall ? num(catalog.rentCaps[level]) : gas ? facilityOutput('gas', level) : lab ? '免费' : num(catalog.hotelRates[level] * 3)}</strong></div>
+ <div class="tier-extra">${park ? '公园分成' : gas ? '每 10 期送车' : lab ? '落脚收费' : isSmall ? '同街每多一宗' : '住满 3 天总房费'}<strong>${park ? '加租部分的 10%' : isSmall ? '+20%' : gas ? facilityOutput('gas', level) : lab ? '免费' : num(catalog.hotelRates[level] * 3)}</strong></div>
  <p class="viewer-note">${type === '公园' && example ? '影响 ' + catalog.neighbors[example.anchor].join('、') + '。' : isSmall ? '基础租金未计同街、公园加成。' : lab || park ? '建成即生效，无须踩中。' : '停在对手的营业地块才收费。'}切换等级仅供预览。</p>`
 }
 
